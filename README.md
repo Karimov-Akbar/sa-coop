@@ -19,6 +19,9 @@ SA:COOP is a mod for GTA San Andreas that lets two, three or four players go thr
 network. One player is the host: the game runs on their save, and they start the missions. The others connect to them
 and play in the same world as characters of their own, with their own money, skills and look.
 
+For phones there is [SA:COOP for Android](https://github.com/Karimov-Akbar/sa-coop-android), the same mod for GTA San Andreas
+on Android. Phones and computers play together.
+
 ![CJ and the partner in a green jacket at a wall they have just tagged](docs/images/hero.jpg)
 
 ## What the mod does
