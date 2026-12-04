@@ -79,7 +79,9 @@ bool ClientConfig::Load(const std::wstring& coopDirectory) {
     voiceToggle = ini.GetBool("voice", "toggle", voiceToggle);
     voiceVolume = ini.GetFloat("voice", "volume", voiceVolume);
     micGain = ini.GetFloat("voice", "mic_gain", micGain);
-    voiceProximity = ini.GetBool("voice", "proximity", voiceProximity);
+    // a number since #155 (2: past 60 m or in another interior nobody is heard); a word as GetBool reads it is 1 or 0
+    if (!ini.Get("voice", "proximity", "").empty())
+        voiceProximity = ini.GetBool("voice", "proximity", false) ? 1 : std::clamp(ini.GetInt("voice", "proximity", 0), 0, 2);
     micDevice = ini.GetInt("voice", "mic_device", micDevice);
     speakerDevice = ini.GetInt("voice", "speaker_device", speakerDevice);
 

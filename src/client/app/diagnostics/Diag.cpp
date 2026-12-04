@@ -48,20 +48,26 @@ bool __cdecl HookInitialiseEssentialsAfterRW() {
 
 // The game runs 96 scripts at most (CTheScripts::ScriptsArray): a new one with every slot taken crashed the partner's game
 // at the end of a host's cutscene (CTheScripts::StartNewScript read the empty free list, #15). Nearly full, the log
-// tells which ones run, once each time it gets there.
+// tells which ones run, once each time it gets there. CLEO's scripts run in the same list but CLEO makes them itself,
+// out of the pool: counted apart (one player's 86 "of 96" on 17.11 had about half of them from CLEO mods, #145).
 uint64_t g_scriptsCheckMs = 0;
 bool g_scriptsFull = false;
 void CheckScripts() {
     if (NowMs() - g_scriptsCheckMs < 2000) return;
     g_scriptsCheckMs = NowMs();
-    int n = 0;
+    const uintptr_t pool = 0xA8B430;  // CTheScripts::ScriptsArray, 0xE0 bytes a script
+    int n = 0, others = 0;
     std::string names;
-    for (void* s = game::Ref<void*>(0xA8B42C); s && n < 200; s = game::Field<void*>(s, 0x00)) {  // CTheScripts::pActiveScripts
+    for (void* s = game::Ref<void*>(0xA8B42C); s && n + others < 400; s = game::Field<void*>(s, 0x00)) {  // pActiveScripts
+        if ((uintptr_t)s < pool || (uintptr_t)s >= pool + 96 * 0xE0) {
+            ++others;
+            continue;
+        }
         ++n;
         names += std::string(game::Field<char[8]>(s, 0x08), strnlen(game::Field<char[8]>(s, 0x08), 8)) + ' ';
     }
     bool full = n > 85;
-    if (full && !g_scriptsFull) LOGW("%d of 96 scripts run: %s", n, names.c_str());
+    if (full && !g_scriptsFull) LOGW("%d of 96 scripts run (and %d of CLEO's): %s", n, others, names.c_str());
     g_scriptsFull = full;
 }
 

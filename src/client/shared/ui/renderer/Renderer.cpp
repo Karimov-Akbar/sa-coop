@@ -138,6 +138,14 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
     bi.bmiHeader.biCompression = BI_RGB;
     void* bits = nullptr;
     HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp || !bits) {  // GDI has no handle or memory for it: no atlas, not a write to nowhere (as DrawIcon)
+        LOGE("CreateDIBSection for font failed");
+        if (bmp) DeleteObject(bmp);
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+        DeleteDC(dc);
+        return false;
+    }
     HGDIOBJ oldBmp = SelectObject(dc, bmp);
     memset(bits, 0, (size_t)texW * texH * 4);
     SetTextColor(dc, RGB(255, 255, 255));

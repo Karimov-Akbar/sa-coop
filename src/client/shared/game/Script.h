@@ -8,6 +8,7 @@
 //
 // Opcode numbers follow the Sanny Builder SA database (SASCM.ini / plugin-sdk Commands enum).
 #include <cstdint>
+#include <vector>
 #include <cstring>
 
 namespace game::script {
@@ -121,5 +122,10 @@ bool ArgValue(const uint8_t* arg, int32_t& value);
 bool Running();  // one of our commands runs now (a game function it calls may ask)
 // tests: our commands count as a mission script's (m_bIsMission) while on, as the host's mission would run them
 void AsMission(bool on);
+
+// The live objects our own commands made (CREATE_OBJECT, CREATE_OBJECT_NO_OFFSET): the copies of the other games' and
+// the props of our emotes. Each is a mission's object to the game (CObject::m_nObjectType 2), which a save keeps:
+// app/patches keeps them out of it.
+std::vector<void*> MadeObjects();
 
 }  // namespace game::script

@@ -14,6 +14,7 @@
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
 #include "entities/player/Players.h"
+#include "entities/profile/Profile.h"
 #include "entities/session/Flow.h"
 #include "features/anims/Emotes.h"
 #include "features/story/contest/Contest.h"
@@ -220,6 +221,36 @@ void __cdecl HookShutDownForRestart() {
 // now, while the engine and its plugins are up. A skinned clump left to RwEngineStop is destroyed when the clump plugin
 // closes, after the skin plugin freed its free list (_rwFreeListFreeReal on a null list, 0x801D58): the host's game
 // crashed so on closing twice on 13.11, with own skins loaded, whose model info CModelInfo::ShutDown never sees.
+// The game closes, its world still up (WinMain's call of CGame::Shutdown). The partner's profile goes to the server as
+// it is now (the last one sent was up to 30 s old), and the connection ends as a leave: the others saw this player's
+// copy stand for 15-20 s, till the timeout. The host's server is asked to stop (flow::OnGameExit).
+void LeaveOnExit() {
+    static bool done = false;
+    if (std::exchange(done, true)) return;
+    if (Net().Online()) {
+        if (IsPlayerReady()) SaveProfileNow();
+        Net().Close();
+    }
+    flow::OnGameExit();
+}
+
+VoidFn g_origGameShutdown = nullptr;
+void __cdecl HookGameShutdown() {
+    LeaveOnExit();
+    g_origGameShutdown();
+}
+
+// MixSets' SkipShutdown takes WinMain's calls of CGame::Shutdown, of the audio's shutdown and of RwTerminate out (0x748E6B,
+// 0x748E75, 0x748E82): with it the hook above never ran, a partner closing its game "lost connection" at the host's and
+// the host's server was left to be killed (the bots' run of 18.11, MixSets in the game). A game closed from the menu's
+// screen has no CGame::Shutdown either. The game's last event comes in both (WinMain -> RsEventHandler(rsTERMINATE)).
+using EventFn = int(__cdecl*)(int, void*);
+EventFn g_origTerminateEvent = nullptr;
+int __cdecl HookTerminateEvent(int ev, void* param) {
+    LeaveOnExit();
+    return g_origTerminateEvent(ev, param);
+}
+
 VoidFn g_origShutdownRenderWare = nullptr;
 void __cdecl HookShutdownRenderWare() {
     LOGI("CGame::ShutdownRenderWare: the game closes");
@@ -303,6 +334,9 @@ void CommonFrame() {
             patches::FixPluginWrappers();  // the first frame: the ASI plugins are loaded
             ReclaimCrashFilter();
         }
+    } else if (static uint64_t lastReclaim = 0; NowMs() - lastReclaim > 5000) {
+        lastReclaim = NowMs();
+        ReclaimCrashFilter();  // over a plugin that put its own on later (CrashHandler.h)
     }
     static uint64_t lastPlacement = 0;
     if (NowMs() - lastPlacement > 1000) {
@@ -402,7 +436,8 @@ void WriteDefaultConfig(const std::wstring& path) {
         "; Громкость напарника и усиление микрофона. Значение 1.0 оставляет их без изменений.\r\n"
         "volume = 1.0\r\n"
         "mic_gain = 1.0\r\n"
-        "; Чем дальше напарник, тем тише его слышно, но совсем он не пропадает.\r\n"
+        "; 1: чем дальше напарник, тем тише его слышно, но совсем он не пропадает. 2: дальше 60 м\r\n"
+        "; и в другом помещении его не слышно. 0: громкость не зависит от расстояния.\r\n"
         "proximity = 1\r\n"
         "\r\n"
         "[keys]\r\n"
@@ -606,36 +641,48 @@ bool OnKeyDown(int vk, bool repeat) {
     return false;
 }
 
-std::wstring UserFilesDir() {
-    const char* p = (const char*)0xC92368;  // gta_user_dir_path
-    std::string s(p);
-    if (s.empty()) return L"";
-    int n = MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, nullptr, 0);
+// A slot's file as the game itself names it (C_PcSave::GenerateGameFilename: DefaultPCSaveFileName, the slot, ".b"),
+// past our own redirection of slot 8. The folder used to be read from the game's buffer (gta_user_dir_path, 0xC92368),
+// and with a build that keeps its saves elsewhere the F9 window showed every slot empty while the game's own menu had
+// them (#144, 17.11; how that build moves them is not known: the name the game loads by holds whatever it did).
+std::wstring SlotPath(int slot) {
+    char name[MAX_PATH + 32] = {};
+    if (g_origGenerateGameFilename) g_origGenerateGameFilename(nullptr, nullptr, slot - 1, name);
+    else snprintf(name, sizeof name, "%s%d.b", (const char*)0xC16F18, slot);  // not hooked yet: DefaultPCSaveFileName
+    int n = MultiByteToWideChar(CP_ACP, 0, name, -1, nullptr, 0);
     std::wstring w(n, L'\0');
-    MultiByteToWideChar(CP_ACP, 0, s.c_str(), -1, w.data(), n);
+    MultiByteToWideChar(CP_ACP, 0, name, -1, w.data(), n);
     w.resize(wcslen(w.c_str()));
-    if (!w.empty() && w.back() != L'\\') w += L'\\';
     return w;
 }
 
-std::wstring SlotPath(int slot) { return UserFilesDir() + L"GTASAsf" + std::to_wstring(slot) + L".b"; }
+// the folder of the saves, with '\'; empty before the game has set its user files up
+std::wstring UserFilesDir() {
+    std::wstring p = SlotPath(1);
+    size_t slash = p.find_last_of(L'\\');
+    return slash == std::wstring::npos ? L"" : p.substr(0, slash + 1);
+}
 
-static std::string ToAnsiPath(const std::wstring& w) {
+// false: the path has a character the system's code page has not (the game opens files by ANSI names)
+static bool Ansi(const std::wstring& w, std::string& s) {
     BOOL bad = FALSE;
     int n = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.c_str(), -1, nullptr, 0, nullptr, &bad);
-    std::string s(n, '\0');
+    s.assign(n, '\0');
     WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, w.c_str(), -1, s.data(), n, nullptr, &bad);
     s.resize(strlen(s.c_str()));
-    if (bad) {
-        // fall back to the 8.3 short name which is always ASCII
-        wchar_t shortPath[MAX_PATH];
-        if (GetShortPathNameW(w.c_str(), shortPath, MAX_PATH)) {
-            n = WideCharToMultiByte(CP_ACP, 0, shortPath, -1, nullptr, 0, nullptr, nullptr);
-            s.assign(n, '\0');
-            WideCharToMultiByte(CP_ACP, 0, shortPath, -1, s.data(), n, nullptr, nullptr);
-            s.resize(strlen(s.c_str()));
-        }
-    }
+    return !bad;
+}
+
+// A game folder with such characters (a Cyrillic name on an English Windows): the 8.3 short name, which only a file
+// that exists has, and only on a volume that keeps short names; else the path from the game's folder, the current one
+// while the game runs (the mod's own folders are plain). With neither the game cannot open it, as before.
+static std::string ToAnsiPath(const std::wstring& w) {
+    std::string s, other;
+    if (Ansi(w, s)) return s;
+    wchar_t shortPath[MAX_PATH];
+    if (DWORD n = GetShortPathNameW(w.c_str(), shortPath, MAX_PATH); n && n < MAX_PATH && Ansi(shortPath, other)) return other;
+    const std::wstring& game = Cfg().gameDir;
+    if (!game.empty() && !_wcsnicmp(w.c_str(), game.c_str(), game.size()) && Ansi(w.substr(game.size()), other)) return other;
     return s;
 }
 
@@ -682,6 +729,8 @@ bool LoadSaveFile(const std::wstring& path) {
         g_redirectPath.clear();
         return false;
     }
+    // a path from the game's folder (ToAnsiPath's last resort) opens only with that folder current, from here to the load
+    if (g_redirectPath.size() < 2 || g_redirectPath[1] != ':') SetCurrentDirectoryW(Cfg().gameDir.c_str());
     const uintptr_t mm = game::addr::MenuManager;
     // CGenericGameStorage::CheckSlotDataValid(slot) — reads the file through GenerateGameFilename
     bool valid = game::Call<0x5D1380, bool>(flow::kRedirectSlot);
@@ -728,8 +777,15 @@ bool SaveWorldSnapshot(std::vector<uint8_t>& out) {
     if (!IsPlayerReady() || IsOnMission() || game::FindPlayerPed(0)->InVehicle()) return false;
     std::wstring tmp = Cfg().coopDir + L"world\\host_snapshot.b";
     EnsureDirectory(Cfg().coopDir + L"world");
+    // there before its name is asked for: a short name is of a file that exists, and with none the first snapshot of a
+    // game folder outside the code page never came (the partner waited for a world for ever)
+    if (!FileExists(tmp)) WriteFileBytes(tmp, "", 0, false);
     std::string ansi = ToAnsiPath(tmp);
     if (ansi.size() >= 250) return false;
+    // a path from the game's folder (ToAnsiPath's last resort) opens only with that folder current
+    wchar_t was[MAX_PATH];
+    DWORD wasLen = ansi.size() < 2 || ansi[1] != ':' ? GetCurrentDirectoryW(MAX_PATH, was) : 0;
+    if (wasLen) SetCurrentDirectoryW(Cfg().gameDir.c_str());
     // CGenericGameStorage::ms_SaveFileName — GenericSave writes to this path
     char* saveName = (char*)0xC16DB8;
     char backup[260];
@@ -741,9 +797,16 @@ bool SaveWorldSnapshot(std::vector<uint8_t>& out) {
                                                   {game::addr::OldKeyState, 0x270}, {0xB73418, 0x28}};
     std::vector<uint8_t> kept;
     for (auto [at, size] : input) kept.insert(kept.end(), (uint8_t*)at, (uint8_t*)at + size);
+    // A save its player did not ask for, at the first moment one may be made: a host's game closed with no report as CJ
+    // got off the prologue's bike (#153), the moment of the first such save. If the game ends in it the log's last line
+    // says so, and a fault in any plugin's part of it goes to crash.log.
+    LOGI("World snapshot: saving the world for the partners");
     g_snapshot = true;
+    WatchAllModules(true);
     bool ok = game::Call<0x5D13E0, bool>(0);  // CGenericGameStorage::GenericSave
+    WatchAllModules(false);
     g_snapshot = false;
+    if (wasLen && wasLen < MAX_PATH) SetCurrentDirectoryW(was);
     for (size_t pos = 0; auto [at, size] : input) memcpy((void*)at, kept.data() + pos, size), pos += size;
     memcpy(saveName, backup, sizeof(backup));
     if (!ok) {
@@ -766,6 +829,29 @@ void Init(void* hModule) {
     if (!cfg.verboseLog) log::SetMinLevel(log::Level::Info);
     if (RunBySamp()) {  // nothing of ours in SA-MP's game: not even the crash filter
         LOGI("The game is started by SA-MP or open.mp: SA:COOP stays off");
+        return;
+    }
+    // Under modloader the mod's own files are the game's to it: the peds.ide of the skin packs took the place of
+    // data\peds.ide and the game fell on its loading screen with no model of male01 (0x40890A, 17.11), 196 models of
+    // the packs replaced the game's people of the same names and the pack rapping.ifp the game's RAPPING. Whatever
+    // files the mod gets later, it has to lie in the game's own folder. The game is closed after the message: with the
+    // mod off it went on and fell on that loading screen all the same, the packs still being modloader's (the stand,
+    // 18.11). Ended at once: this is DllMain at the game's start, nothing is there to save yet, and the other plugins'
+    // leaving code is not run under the loader's lock.
+    if (std::wstring under = ModuleDir() + L"modloader\\"; !_wcsnicmp(coopDir.c_str(), under.c_str(), under.size())) {
+        LOGE("SA:COOP lies in the modloader folder (%s): modloader takes its files for the game's. The game is closed.",
+             WideToUtf8(coopDir).c_str());
+        MessageBoxW(nullptr,
+                    TR(L"SA:COOP лежит в папке modloader. Так игра вылетает при загрузке: modloader принимает файлы мода "
+                       L"за файлы игры.\n\n"
+                       L"Перенесите coop.asi и папку coop в папку игры, рядом с gta_sa.exe.\n\n"
+                       L"Игра сейчас закроется.",
+                       L"SA:COOP is inside the modloader folder. The game crashes on loading this way: modloader takes "
+                       L"the mod's files for the game's own.\n\n"
+                       L"Move coop.asi and the coop folder into the game folder, next to gta_sa.exe.\n\n"
+                       L"The game will close now."),
+                    L"SA:COOP", MB_ICONWARNING);
+        TerminateProcess(GetCurrentProcess(), 0);
         return;
     }
     InstallCrashHandler(coopDir);
@@ -812,6 +898,8 @@ void Init(void* hModule) {
     mem::HookFn(0x53C550, &HookShutDownForRestart, &g_origShutDownForRestart, "CGame::ShutDownForRestart");
     mem::HookFn(0x53C680, &HookInitialiseWhenRestarting, &g_origInitWhenRestarting, "CGame::InitialiseWhenRestarting");
     mem::HookFn(0x53BB80, &HookShutdownRenderWare, &g_origShutdownRenderWare, "CGame::ShutdownRenderWare");  // RwTerminate only
+    mem::RedirectCallFn(0x748E6B, &HookGameShutdown, &g_origGameShutdown);  // WinMain -> CGame::Shutdown
+    mem::RedirectCallFn(0x748E9C, &HookTerminateEvent, &g_origTerminateEvent);  // WinMain -> RsEventHandler(rsTERMINATE)
 
     for (auto* m : Modules()) {
         LOGI("Module: %s", m->Name());
@@ -838,16 +926,21 @@ void Init(void* hModule) {
     net.onHostChanged = [](uint8_t id) {
         for (auto* m : Modules()) m->OnHostChanged(id);
     };
-    net.onWorld = [](const std::vector<uint8_t>& data, const std::string&) { flow::OnWorldReceived(data); };
+    net.onWorld = [](const std::vector<uint8_t>& data, const std::string& label) {
+        // The label the host uploaded it with (flow::Update). Only the world of a save the host loaded is another one. A
+        // fresh snapshot after the stored one (the host could not save in a car when we joined) is the game we play:
+        // taken for another world, it reloaded ours the moment the host left its car (the bots' run of 18.11)
+        flow::OnWorldReceived(data, label != "host loaded");
+    };
     net.onWorldWanted = [] { flow::RequestFreshWorld(); };
     net.onWorldNewGame = [] { flow::OnNewGameFromHost(); };
     net.onWorldWait = [] { flow::OnHostInPrologue(); };
     net.onWorldNone = [] { flow::OnWorldNone(); };
-    net.onInvite = [](const std::string& code) {
+    // Not the code itself: the chat's lines go to coop.log, which players post, and the code holds the host's address
+    // and the name of its signalling channel. A stream shows the chat as well.
+    net.onInvite = [](const std::string&) {
         if (Net().IsHost())
-            ui::TheChat().AddSystem(Format(TR("Код для друга: %s. Скопировать его можно в окне F9.",
-                                              "Code for your friend: %s. You can copy it in the F9 window."),
-                                           code.c_str()));
+            ui::TheChat().AddSystem(TR("Код для друга готов. Он в окне F9.", "The code for your friend is ready. It is in the F9 window."));
     };
 
     // auto-connect (launcher / test setups) is performed on the first main-menu frame:

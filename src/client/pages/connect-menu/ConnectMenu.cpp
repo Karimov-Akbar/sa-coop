@@ -275,13 +275,25 @@ void RenderConnectMenu() {
                 g.Text(FONT_NORMAL, cx, cy, TR("Узнаём внешний адрес...", "Finding out the external address..."), kSaMuted, TEXT_SHADOW);
                 cy += bh;
             } else {
-                g.Text(FONT_BIG, cx, cy, code, kGold, TEXT_OUTLINE);
+                // the code's 20 characters are wider than the window's column in the big capitals: the menu's then
+                FontId codeFont = g.TextWidth(FONT_BIG, code) <= cw ? FONT_BIG : FONT_MENU;
+                g.Text(codeFont, cx, cy + (bh - g.LineHeight(codeFont)) * 0.5f, code, kGold, TEXT_OUTLINE);
                 cy += bh + 2 * s;
                 bool copied = NowMs() - g_copiedMs < 1500;
                 if (item("copy", cx, cy, copied ? TR("Скопировано", "Copied") : TR("Скопировать", "Copy"), true, copied))
                     CopyToClipboard(code);
                 cy += rowH;
             }
+            // for a friend in the same network (a phone on the same Wi-Fi): the address to type in place of the code,
+            // which leads through the router's outer address and back (30.11.2026: such a join fell again and again)
+            static std::string lan;
+            static uint64_t lanMs = 0;
+            if (!lanMs || NowMs() - lanMs > 3000) {
+                lanMs = NowMs();
+                uint32_t ip = nat::LocalIp();
+                lan = ip && nat::IsPrivateIp(ip) ? Format("%s:%d", nat::IpToString(ip).c_str(), Cfg().port) : std::string();
+            }
+            if (!lan.empty()) para(Format(TR("В той же сети: %s", "In the same network: %s"), lan.c_str()), kSaMuted);
             cy += 20 * s;
         }
         caption(cx, host ? Format(TR("Игроки: %d из %d", "Players: %d of %d"), 1 + (int)net.Peers().size(), Cfg().maxPlayers)
@@ -331,8 +343,8 @@ void RenderConnectMenu() {
         }
         cy += barH + 16 * s;
         nat::Endpoint ep;
-        uint8_t key = 0;
-        if (phase == flow::Phase::Connecting && nat::ParseInviteCode(Trim(Narrow(g_addr)), ep, key))
+        uint64_t secret = 0;
+        if (phase == flow::Phase::Connecting && nat::ParseInviteCode(Trim(Narrow(g_addr)), ep, secret))
             para(TR("Подключение по коду может занять до 20 секунд.", "Connecting by code can take up to 20 seconds."), kSaMuted,
                  FONT_SMALL, true);
         if (phase == flow::Phase::WaitingWorld && p < 0)
@@ -366,7 +378,7 @@ void RenderConnectMenu() {
             const char* paste = TR("Вставить", "Paste");
             float pw = g.TextWidth(FONT_MENU, paste) + room * 1.9f;
             enter |= w::TextBox("addr", cx, cy, cw - pw, rowH, g_addr, 64, false, false,
-                                TR("например, 2QMY-7KAP-JR8Y", "for example, 2QMY-7KAP-JR8Y"));
+                                "4QMY7-KAPJR-8Y2TD-N6WXZ");  // how a code looks; with "for example" it did not fit the box
             if (item("paste", cx + cw - g.TextWidth(FONT_MENU, paste), cy, paste)) {
                 std::wstring clip = Widen(Trim(Narrow(w::ClipboardText())));
                 if (!clip.empty()) g_addr = clip.substr(0, 64);

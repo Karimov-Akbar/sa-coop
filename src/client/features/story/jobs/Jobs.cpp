@@ -181,10 +181,46 @@ int Kickstart(uint16_t op, CPlayerPed* me, CPed* helper) {
 }
 
 // BLOOD: its one LOCATE_CHAR_ANY_MEANS_3D $PLAYER, the checkpoint (+15 s on the clock, +300 health to its player's car):
-// the other player's car through it takes it too
+// the other player's car through it takes it too. So does it the repair (LOCATE_CHAR_ANY_MEANS_OBJECT_2D $PLAYER, the
+// spanner, 5 m: +500), which only our player's took (29.11). The health the script adds right after (GET_CAR_HEALTH and
+// SET_CAR_HEALTH of 34@, its player's car) is the other car's then (BloodBefore), and goes to its game (Tell::repair).
+constexpr int kBloodCar = 34;
+CPed* g_bloodBy = nullptr;  // the copy of the player whose car took the last one, this command run
+uint8_t g_bloodTo = 0xFF;
+uint64_t g_bloodMs = 0;
+int g_bloodHealth = -1;     // the health the script set for that car: to send
 int BloodRing(uint16_t op, CPlayerPed* me, CPed* helper) {
-    if (op != 0x00FE || Int(0) != GetPedRef(me) || !CarOf(helper)) return -1;
-    return Within(helper->GetPosition(), {Float(1), Float(2), Float(3)}, Float(4), Float(5), Float(6)) ? 1 : -1;
+    if ((op != 0x00FE && op != 0x0471) || Int(0) != GetPedRef(me) || !CarOf(helper)) return -1;
+    CVector at = {Float(1), Float(2), Float(3)};
+    CVector box = {Float(4), Float(5), Float(6)};
+    if (op == 0x0471) {
+        CObject* spanner = GetObject(Int(1));
+        if (!spanner) return -1;
+        at = spanner->GetPosition(), box = {Float(2), Float(3), 0.0f};
+    }
+    if (!Within(helper->GetPosition(), at, box.x, box.y, box.z)) return -1;
+    const RemotePlayer* rp = Players::Instance().FindByPed(helper);
+    if (rp && !Within(me->GetPosition(), at, box.x, box.y, box.z))  // ours there as well: its own, as before
+        g_bloodBy = helper, g_bloodTo = rp->id, g_bloodMs = NowMs();
+    return 1;
+}
+
+// 34@ of GET_CAR_HEALTH and SET_CAR_HEALTH set to the copy of the car that took it, the same moment
+int32_t* BloodBefore(uint16_t op, const uint8_t* ip, int32_t& now) {
+    if ((op != 0x0227 && op != 0x0224) || !g_bloodBy) return nullptr;
+    CVehicle* car = NowMs() - g_bloodMs < 200 && IsPedValid(g_bloodBy) ? CarOf(g_bloodBy) : nullptr;
+    int32_t* var = game::script::OutVar(ip + 2);
+    if (!car || var != (int32_t*)(kMissionLocals + kBloodCar * 4)) {
+        if (!car) g_bloodBy = nullptr;
+        return nullptr;
+    }
+    if (op == 0x0224) {  // its health: the last one of the pair
+        int32_t health = -1;
+        if (game::script::ArgValue(game::script::NextArg(ip + 2), health)) g_bloodHealth = health;
+        g_bloodBy = nullptr;
+    }
+    now = GetVehicleRef(car);
+    return var;
 }
 
 // QUARRY: the other player's dozer copy pushes our rocks and bombs here (a physical car in our world), and the script counts
@@ -593,6 +629,14 @@ std::vector<Tell> Update(const std::string& joined, const std::string& owned) {
     RangeJoined(joined == "shrange");
     if (owned != "pimp") g_pimpOwn = -1;  // a job of ours with the other player in it no more
     std::vector<Tell> tell;
+    if (g_bloodHealth >= 0) {
+        if (owned == "blood") {
+            Tell t;
+            t.repair = g_bloodHealth, t.to = g_bloodTo;
+            tell.push_back(t);
+        }
+        g_bloodHealth = -1;
+    }
     bool burglary = joined == "burgjb", owning = owned == "burgjb";
     if (burglary != g_houses) {
         if (burglary || !OwnBurglary()) Cmd(0x09E6).I(burglary ? 1 : 0).Run();  // ENABLE_BURGLARY_HOUSES (ours keeps them)
@@ -675,9 +719,15 @@ void WorldLoaded() {  // the entrances were made anew with hours of their own: n
 }
 
 int32_t* BeforeCommand(void* script, uint16_t op, const uint8_t* ip, int32_t& was) {
-    if (op != 0x01E9 && op != 0x01EA && op != 0x05CA && op != 0x05E2) return nullptr;
+    if (op != 0x01E9 && op != 0x01EA && op != 0x05CA && op != 0x05E2 && op != 0x0227 && op != 0x0224) return nullptr;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || !SideLeading()) return nullptr;
+    if (Named(script, "blood")) {
+        int32_t now = 0;
+        int32_t* var = BloodBefore(op, ip, now);
+        if (var) was = *var, *var = now;
+        return var;
+    }
     for (CPed* helper : Helpers()) {
         int32_t* var = nullptr;
         int32_t now = 0;
@@ -714,7 +764,7 @@ int AnswerFor(void* script, uint16_t op, CPlayerPed* me, CPed* helper) {
 
 int Answer(void* script, uint16_t op) {
     if (op != 0x0106 && op != 0x00F4 && op != 0x0103 && op != 0x00F2 && op != 0x0202 && op != 0x0205 && op != 0x0100 && op != 0x00FE &&
-        op != 0x00DD && op != 0x0021 && op != 0x0023 && op != 0x02E0 && op != 0x00DB && op != 0x0104)
+        op != 0x00DD && op != 0x0021 && op != 0x0023 && op != 0x02E0 && op != 0x00DB && op != 0x0104 && op != 0x0471)
         return -1;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || !SideLeading()) return -1;

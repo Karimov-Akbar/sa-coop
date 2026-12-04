@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace coop::ui {
@@ -43,6 +44,16 @@ public:
 
     InputState& State() { return m_state; }
     void EndFrame();  // clears per-frame events
+
+    // What was typed since the last call, for the chat: it reads in the game's step (CommonFrame), the windows read
+    // where they are drawn. A frame mod drawing frames between the game's 30 Hz steps (#167) had the keys of a frame
+    // that was only drawn cleared before the chat's turn.
+    struct Typed {
+        std::vector<int> keyDowns;
+        std::vector<wchar_t> chars;
+        int wheel = 0;
+    };
+    Typed TakeTyped() { return std::exchange(m_typed, {}); }
     void UpdateMouse(float backBufferW, float backBufferH);
 
     void* Hwnd() const { return m_hwnd; }
@@ -60,6 +71,7 @@ private:
     float m_gameX = 0, m_gameY = 0;  // in client pixels
     bool m_gameLmb = false;
     InputState m_state;
+    Typed m_typed;
 };
 
 Input& In();

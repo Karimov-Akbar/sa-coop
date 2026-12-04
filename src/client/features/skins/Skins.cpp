@@ -409,7 +409,7 @@ bool IsChosen(const Skin& s) { return s.file.empty() ? s.model && s.model == Sta
 
 bool AnyChosen() { return StandardChosen() || !OwnChosen().empty(); }
 
-void LetUnusedGo() { skin::LetUnusedGo(OwnChosen()); }
+void LetUnusedGo(const Skin* shown) { skin::LetUnusedGo(OwnChosen(), shown ? shown->file : std::string()); }
 
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;

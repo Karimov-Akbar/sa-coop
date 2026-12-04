@@ -217,6 +217,16 @@ struct MuscleFrom {
     ~MuscleFrom() { Ref<float>(0xB793DC) = saved; }
 };
 
+// A piece of clothing is a .dff (model key) or .txd (texture key) of models\player.img. The builder trusts the keys it
+// is given: CClothesBuilder::RequestTxd and RequestGeometry look the name up in player.img and, with none there, stream
+// whatever their stack held for an offset and a size, and the streamer reads it for ever (a partner's game hung as it
+// built the host's copy, #163, 29.11). Another game's look (a player's clothes mod, another version) is checked first.
+bool ClothesPieceKnown(uint32_t key, bool model);  // 0: none worn, always known
+// The pieces this game lacks taken off (an accessory both its model and its texture, models 5-9 with textures 13-17, a
+// tattoo its texture, textures 4-12). How many were; -1 when the body itself is one (models 0-4, textures 0-3): such a
+// look is not put on at all, the description is left as it came.
+int TakeOffUnknownClothes(CPedClothesDesc& d);
+
 struct CEntity {
     // CPlaceable
     void* vtable;                       // 0x00
@@ -511,6 +521,8 @@ bool IsValidModel(int model);
 bool IsVehicleModel(int model);
 bool IsPedModel(int model);
 bool IsObjectModel(int model);  // known here and neither a ped nor a vehicle: what CREATE_OBJECT and pickups can use
+// A weapon type this game has: its own (up to the parachute, 46), or past them one of a limit adjuster's weapon table.
+bool WeaponInTable(int type);
 // A person's skinned clump rigged as CJ's models are: bones 301 and 302 at the upper arms, the helpers
 // CPed::ShoulderBoneRotation turns (the game does it to CJ's models alone). Others have them on the chest.
 bool ShoulderHelpers(void* clump);

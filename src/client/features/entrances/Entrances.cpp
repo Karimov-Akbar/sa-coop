@@ -6,12 +6,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <vector>
 
 #include "common/api/protocol/Protocol.h"
 #include "common/lib/log/Log.h"
 #include "entities/mission/Mission.h"
 #include "entities/session/Flow.h"
+#include "entities/session/Overlay.h"
 #include "common/lib/util/Util.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/game/Game.h"
@@ -39,6 +41,8 @@ void Center(uintptr_t e, float& x, float& y) {  // of CEntryExit::m_recEntrance
 
 std::vector<int32_t> g_sent;  // host: what the partner has, -1 for a free slot
 uint64_t g_scanMs = 0;
+std::map<int, uint16_t> g_hostFlags;  // partner beside a phone host: its flags by our entrance, again after a load of ours
+uint32_t g_restarts = 0;
 
 // The host's mission can shut an interior behind its own CJ ("Cleaning the Hood" switches LACRAK off once CJ and Ryder
 // are out of the crack den): a partner still inside was locked in, and a reload of the host's world put it back there
@@ -46,8 +50,38 @@ uint64_t g_scanMs = 0;
 void KeepWayOut(CPoolHeader* pool) {
     int8_t area = FindPlayerPed(0)->AreaCode();
     if (area == 0) return;
-    for (int i = 0; i < pool->size; ++i)
-        if (pool->byteMap[i] >= 0 && Ref<int8_t>(Entry(pool, i) + 0x32) == area) *Flags(pool, i) |= 0x4000;  // m_nArea, ENABLE_ACCESS
+    for (int i = 0; i < pool->size; ++i) {
+        if (pool->byteMap[i] < 0 || Ref<int8_t>(Entry(pool, i) + 0x32) != area || (*Flags(pool, i) & 0x4000)) continue;  // m_nArea
+        if (overlay::Active()) overlay::Keep(Flags(pool, i), 2);
+        *Flags(pool, i) |= 0x4000;  // ENABLE_ACCESS
+    }
+}
+
+// Our player has come into an interior: the entrances by it go to the log. A house with no marker on its way out and no
+// way out was reported twice (Verdant Meadows, 10.11 and 17.11, the second time by a host playing alone), and nothing
+// in a log said what its way out held: the cause is not found.
+void LogDoorsInside(CPoolHeader* pool) {
+    static int8_t was = 0;
+    CPlayerPed* me = FindPlayerPed(0);
+    int8_t area = me->AreaCode();
+    if (area == was || Ref<int32_t>(0x96A7CC) != 0) return;  // CEntryExitManager::ms_exitEnterState: still walking in
+    was = area;
+    if (area == 0) return;
+    CVector p = me->GetPosition();
+    for (int i = 0, n = 0; i < pool->size && n < 8; ++i) {
+        float x, y;
+        if (pool->byteMap[i] < 0) continue;
+        uintptr_t e = Entry(pool, i);
+        Center(e, x, y);
+        if (std::fabs(x - p.x) > 30.0f || std::fabs(y - p.y) > 30.0f) continue;
+        ++n;
+        uintptr_t link = Ref<uintptr_t>(e + 0x38);  // m_pLink
+        LOGI("In interior %d, entrance %d (%.8s) at %.1f,%.1f,%.1f: flags %04X, area %d, hours %d-%d, link %d", area, i,
+             (const char*)e, x, y, Ref<float>(e + 0x18) - 1.0f, *Flags(pool, i), Ref<int8_t>(e + 0x32), Ref<uint8_t>(e + 0x34),
+             Ref<uint8_t>(e + 0x35), link ? (int)((link - (uintptr_t)pool->objects) / 0x3C) : -1);
+    }
+    LOGI("In interior %d at %.1f,%.1f,%.1f: all entrances off %d, controls off %04X, drawn area %d", area, p.x, p.y, p.z,
+         Ref<int8_t>(0x96A7C8), GetPad(0)->DisablePlayerControls, Ref<int32_t>(0xB72914));  // ms_bDisabled, CGame::currArea
 }
 
 class Entrances : public Module {
@@ -65,30 +99,47 @@ public:
                 float x = r.F32(), y = r.F32();
                 uint16_t flags = r.U16();
                 if (!r.Ok()) return;
+                // The nearest of that name: the house of Verdant Meadows has its way in and its way out under one name
+                // (DESHOUS) 1.8 m apart on the map, its room lying under it, and the first one found took the flags
+                // of both: the way out got the door's (shut until the house is bought), the door got none (18.11).
+                int at = -1;
+                float best = 2.0f;
                 for (int i = 0; i < pool->size; ++i) {
                     float ex, ey;
                     if (pool->byteMap[i] < 0 || _strnicmp(name, (const char*)Entry(pool, i), 8)) continue;
                     Center(Entry(pool, i), ex, ey);
-                    if (std::fabs(ex - x) > 2.0f || std::fabs(ey - y) > 2.0f) continue;
-                    uint16_t* f = Flags(pool, i);
-                    // a gym's door, which the host's GYM thread shuts on any mission of its outdoors (a taxi fare): the
-                    // partner's own stays open but in the host's story mission (#34)
-                    if (!_strnicmp(name, "GYM", 3) && !(flags & 0x4000) && !HostMissionRecent(0)) flags |= *f & 0x4000;
-                    if (n < 10) LOGD("Entrance %d (%.8s): flags %04X -> %04X", i, name, *f, flags);
-                    *f = (uint16_t)((*f & kOwnBits) | (flags & ~kOwnBits));
-                    break;
+                    float d = std::max(std::fabs(ex - x), std::fabs(ey - y));
+                    if (d <= best) best = d, at = i;
                 }
+                if (at < 0) continue;
+                uint16_t* f = Flags(pool, at);
+                // a gym's door, which the host's GYM thread shuts on any mission of its outdoors (a taxi fare): the
+                // partner's own stays open but in the host's story mission (#34)
+                if (!_strnicmp(name, "GYM", 3) && !(flags & 0x4000) && !HostMissionRecent(0)) flags |= *f & 0x4000;
+                if (n < 10) LOGD("Entrance %d (%.8s): flags %04X -> %04X", at, name, *f, flags);
+                // beside a phone host our world is our own save: ours stay in our saves, back at the session's end
+                if (overlay::Active()) overlay::Keep(f, 2), g_hostFlags[at] = flags;
+                *f = (uint16_t)((*f & kOwnBits) | (flags & ~kOwnBits));
             }
             LOGD("Entrances: %d from the host", n);
         });
     }
-    void OnSessionEnd() override { g_sent.clear(); }
+    void OnSessionEnd() override {
+        g_sent.clear();
+        g_hostFlags.clear();
+    }
     void OnGameStarted() override { g_sent.clear(); }
     void OnPeerResync(uint8_t) override { g_sent.clear(); }  // the next scan sends them all
 
     void OnPostProcess() override {
         CPoolHeader* pool = Pool();
         if (!Net().Online() || !core::IsPlayerReady() || !pool) return;
+        LogDoorsInside(pool);
+        if (!Net().IsHost() && g_restarts != overlay::Restarts()) {  // a load of ours beside a phone host: its flags again
+            g_restarts = overlay::Restarts();
+            for (auto& [i, flags] : g_hostFlags)
+                if (i < pool->size && pool->byteMap[i] >= 0) overlay::Keep(Flags(pool, i), 2), *Flags(pool, i) = (uint16_t)((*Flags(pool, i) & kOwnBits) | (flags & ~kOwnBits));
+        }
         if (!Net().IsHost()) return KeepWayOut(pool);
         if (NowMs() - g_scanMs < 500) return;
         g_scanMs = NowMs();

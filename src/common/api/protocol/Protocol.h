@@ -99,7 +99,8 @@ enum MsgId : uint8_t {
     G_RESYNC = 95,            // reliable: "my game (re)started", the others announce their vehicles and peds again
     G_OBJ_CREATE = 100,       // reliable: an object of the host's mission (its last u8: 1 liftable, 2 in the host's hands)
     G_OBJ_REMOVE = 101,       // reliable: it is gone (or broke)
-    G_OBJ_SYNC = 102,         // unreliable: it moved (and the same flags byte, i8 its interior)
+    G_OBJ_SYNC = 102,         // unreliable: it moved (and the same flags byte, i8 its interior; attached to a vehicle, then
+                              // u16 that vehicle's model, vec3 its place, vec3 offset, vec3 angles, 4 x f32 quaternion)
     G_PICKUP_EVENT = 103,     // reliable: a pickup was collected, a tag painted; host: the tags and collectibles as they are
                               // (to a restarted partner), its mission's SET_TAG_STATUS_IN_AREA
     G_PICKUP_CREATE = 104,    // reliable: a pickup appeared (loot, the host's mission)
@@ -132,14 +133,17 @@ enum MsgId : uint8_t {
     G_TAKE_WHEEL = 188,       // reliable: u16 vehicle, u8 to (its driver): the sender's mission drives the sender's player in
                               // that car (TASK_CAR_DRIVE_TO_COORD), the driver moves over to a free seat (Players.cpp)
     G_STEALTH = 187,          // reliable: u8 victim, u8 the knife's animation group: our player knifed that player from
-                              // behind (a stealth kill, decided in the attacker's game), the victim's game plays its part
+                              // behind (a stealth kill, decided in the attacker's game), the victim's game plays its part;
+                              // victim 0xFE: a person, u8 its owner and u16 its net id follow
     G_EXPORT = 186,           // reliable: the docks' export list (Exports.cpp): i8 the car of the list just delivered (-1: the host
                               // says the list), i32 what it paid, bytes the list: stage, all done, 10 x delivered, 42 x imports
     G_MISSION_FX = 185,       // reliable, host -> partner: an effect of the story mission's script: u8 op (1 make, 2 play, 3 stop, 4 play
                               // and kill, 5 kill), i32 its handle there; make: u16 command, str name, u8 kind, u16 id of what it
                               // sits on (1 car, 2 ped, 3 the host, 4 mission object), 6 x f32 place and direction, u8 flag
     G_MISSION_ENV = 184,      // reliable, host -> partner: what the story mission changed in its game: u8 kind (1 Area 69's SAM
-                              // sites, 2 the carrier's, 3 darkness, 4 its player's fire damage), i32, i32 the command's values
+                              // sites, 2 the carrier's, 3 darkness, 4 its player's fire damage, 5 the carrier's siren), i32, i32
+                              // the command's values; 6 a rope of the host's (a crane's, a winch's): i32 the holder's net id,
+                              // bit 16 a vehicle, the rope's type in bits 20-22, f32 its length (MissionRules)
     G_HOST_LOADED = 183,      // reliable, again every 15 s: u32 this load of the host's game (a new number each load): the
                               // partners take back the weapons they had at its save (Progress.cpp)
     G_MISSION_WEAPON = 136,   // reliable: u8 op (1 give, 2 take), u8 weapon, i32 ammo (CJ's count after the change):
@@ -154,8 +158,9 @@ enum MsgId : uint8_t {
                               // owners delete these empty cars of theirs there
     G_WATER_CANNON = 141,     // unreliable: u16 vehicle, the jet's offset from it and speed (a fire truck shoots water)
     G_TRAIN = 142,            // a train of the sender's game (u8 op, u16 id; state: kind, track, direction, rails, speed,
-                              // pos), unreliable; gone: reliable; drive (unreliable) and enter (reliable): the sender's
-                              // player at the wheel of its copy of the train of player u8 (rails, speed)
+                              // pos, u32 the sender's clock), unreliable; gone: reliable; drive (unreliable) and enter
+                              // (reliable): the sender's player at the wheel of its copy of the train of player u8
+                              // (rails, speed)
     G_MISSION_AUDIO = 143,    // reliable, host -> partner: u8 op, u8 slot of the mission's speech (load: i32 sample;
                               // attach: u8 kind, u16 net id; position: vec3; play; clear)
     G_GARAGE_DOOR = 144,      // reliable: u8 garage, u8 door of a shop garage (0 shut, 1 open, 2 none: the sender's
@@ -188,12 +193,13 @@ enum MsgId : uint8_t {
                               // 8 a defence), u16 the district fought for (0xFFFF none)
     G_SIDE = 156,             // reliable: u8 op (1 offer, 2 accept, 3 decline, 4 end, 5 leave, 6 pay, 7 drop, 8 resync, 9
                               // loot, 10 taken, 11 alarm, 12 the host's marks and texts now are of a joint activity: money 1,
-                              // or no more: 0), u8 to (a player, 255 all), str name (the side activity's mission
+                              // or no more: 0; 13 repair), u8 to (a player, 255 all), str name (the side activity's mission
                               // script), i32 money (pay: a fare as it came, both ways while who joined a taxi job drives its
                               // own; end: the rest it paid; taken: the thing's model); drop: vec3 the leader's courier ring
                               // its package went into; resync: who joined is back from its own taxi job, the leader sends all
                               // it shows again; loot: who joined a burglary put a thing into the van; taken: vec3 the place
-                              // of a house's thing the sender lifted; alarm: vec3 where the residents woke for the sender
+                              // of a house's thing the sender lifted; alarm: vec3 where the residents woke for the sender;
+                              // repair: money is the health Blood Ring's script gave the receiver's car in the sender's game
     G_SCENE_CAM = 157,        // host -> partner, a scene of its story mission on the engine: u8 op 1 sample (state
                               // channel): u8 scene, u8 shot, u32 host ms, vec3 camera, vec3 front, f32 fov, i8 area, u8
                               // flags (1 wide, 2 control off); u8 op 2 end (reliable): u8 scene
@@ -265,7 +271,17 @@ enum MsgId : uint8_t {
     G_MISSION_LOOK = 164,     // reliable, host -> partner: what the story mission put on its player, worn over the
                               // partner's own look: u8 n, n x (u8 key index 0..27 of CPedClothesDesc, u32 key); 0: off
     G_OBJ_HOLD = 163,         // reliable: the partner holds the copy of a host's mission object: u8 op (1 hold, 2 release,
-                              // 3 enter pressed, 4 deny: host -> partner), u16 object, release: vec3 pos, quat rot
+                              // 3 enter pressed, 4 deny: host -> partner, 5 on its toy's magnet, 6 its put down began),
+                              // u16 object, release: vec3 pos, quat rot
+    G_HOST_VARS = 189,        // reliable, a host that plays on a phone (Welcome::phoneHost) and its partners: u8 op; 1 partner
+                              // -> host: send them; 2 host -> partners: u16 n, n x {u16 offset, i32 value}: its story's
+                              // variables by the offsets of the PC's main.scm (the phone pairs its mainv1.scm's with them),
+                              // values only, sent off its missions; the partner puts them over its own world's
+    G_KNOCK_OFF = 190,        // reliable, the game that runs a bike -> the player riding behind on it: u8 to, u16 vehicle,
+                              // vec3 the bike's move speed, vec3 its impact velocity, f32 damage intensity, f32 force,
+                              // u8 type, u8 direction: the CEventKnockOffBike that threw that player's copy off here; its
+                              // own game knocks its player off with the same one. A game with no handler for it (before
+                              // 28.11) gets off the bike as before: no new protocol version
 
     G_VOICE = 200,            // unreliable: voice frame
     G_LAST = 255,
@@ -287,7 +303,9 @@ struct Hello {
     std::string version;
     std::string name;
     std::string password;
-    bool wantsHost = false;
+    // the game that started the server got this from it and is its host (--host-token); empty from everyone else. Up to
+    // 0.3.4 a flag asked for the role, and on a server with a reserved host any client had it while that player was away.
+    std::string hostToken;
     uint32_t exeSize = 0;
 
     void Write(Writer& w) const {
@@ -295,7 +313,7 @@ struct Hello {
         w.Str(version, 32);
         w.Str(name, 64);
         w.Str(password, 64);
-        w.Bool(wantsHost);
+        w.Str(hostToken, 32);
         w.U32(exeSize);
     }
     bool Read(Reader& r) {
@@ -303,7 +321,7 @@ struct Hello {
         version = r.Str(32);
         name = r.Str(64);
         password = r.Str(64);
-        wantsHost = r.Bool();
+        hostToken = r.Str(32);
         exeSize = r.U32();
         return r.Ok();
     }
@@ -325,6 +343,9 @@ struct Welcome {
     bool partnerTeleport = true;  // the partners may use /tp and /tphere (the host's choice too)
     bool sharedLife = false;      // a partner's death fails the host's story mission (the host's choice too)
     bool partnerCheats = true;    // the partners' cheat codes work (the host's choice too; 0.3.3's servers send none)
+    // the host plays on a phone (the server runs inside its game): its world cannot come as a PC save, a partner plays
+    // its own with the host's story in it (G_HOST_VARS)
+    bool phoneHost = false;
     std::vector<PlayerEntry> players;  // already connected players (excluding you)
 
     void Write(Writer& w) const {
@@ -344,6 +365,7 @@ struct Welcome {
         w.Bool(partnerTeleport);
         w.Bool(sharedLife);
         w.Bool(partnerCheats);
+        w.Bool(phoneHost);
     }
     bool Read(Reader& r) {
         yourId = r.U8();
@@ -365,6 +387,7 @@ struct Welcome {
         partnerTeleport = r.Bool();
         sharedLife = r.Bool();
         partnerCheats = r.Remaining() ? r.Bool() : true;
+        phoneHost = r.Remaining() ? r.Bool() : false;
         return r.Ok();
     }
 };

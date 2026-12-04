@@ -3,6 +3,7 @@
 #include <map>
 #include <set>
 
+#include "entities/vehicle/StateAge.h"
 #include "entities/vehicle/VehicleState.h"
 #include "shared/game/Game.h"
 #include "shared/lib/core/Core.h"
@@ -54,6 +55,7 @@ struct NetVehicle {
     VehicleState state;
     uint64_t recvMs = 0;
     uint32_t lastTime = 0;
+    stateage::Clock clock;  // mirror: its owner's clock against ours (the age of its states, ApplyMirror)
     uint64_t lastSendMs = 0;
     uint64_t lastChangeMs = 0;  // owned: last time it moved or was used
     float sentHealth = -1;      // owned: the health last sent (a car on its roof or on fire loses it standing still)
@@ -130,6 +132,7 @@ private:
     void SendState(NetVehicle& nv);
     void Forget(uint16_t netId, bool deleteVehicle);
     void Drop(uint16_t netId);  // the owner let it go: a spawned mirror goes, an instance of this game stays
+    void LeftByAll(uint16_t id);  // handed over and announced by nobody: gone, unless our player sits in it
     void Protect(NetVehicle& nv);
     void Release(NetVehicle& nv);
     void SetApart(NetVehicle& nv, bool on);
@@ -146,6 +149,10 @@ private:
 
     std::map<uint16_t, NetVehicle> m_byId;
     std::map<game::CVehicle*, uint16_t> m_byPtr;
+    // a record's link goes only if it is still its own: a newer car in the same pool slot keeps the one it got
+    void Unlink(game::CVehicle* v, uint16_t id) {
+        if (auto it = m_byPtr.find(v); it != m_byPtr.end() && it->second == id) m_byPtr.erase(it);
+    }
     std::map<uint16_t, VehicleSpawn> m_pending;  // announced mirrors waiting for their model to stream in
     std::set<game::CVehicle*> m_keptOfLeaver;    // what OnPeerLeave kept of m_keptLeaver's at m_keptMs (OccupantKept)
     uint8_t m_keptLeaver = 0xFF;

@@ -94,12 +94,19 @@ uint32_t U32(const std::vector<uint8_t>& b, size_t at) {
     return v;
 }
 size_t Pad(size_t n) { return (n + 3) & ~size_t(3); }
+// The end of a chunk at pos, no farther than end. The sizes are the file's own (anim\cuts.img, which mods replace): one
+// near 4 GB wrapped the 32-bit sums, the walk went backwards without end, or a count of frames passed its check and
+// asked for gigabytes (an exception on the maker's thread, which ended the game).
+size_t ChunkEnd(const std::vector<uint8_t>& b, size_t pos, size_t end) {
+    uint64_t next = (uint64_t)pos + 8 + (((uint64_t)U32(b, pos + 4) + 3) & ~uint64_t(3));
+    return next > end ? end : (size_t)next;
+}
 
 bool ParseBones(const std::vector<uint8_t>& b, size_t pos, size_t end, std::vector<Bone>& out) {
     if (pos + 8 > end || memcmp(&b[pos], "INFO", 4)) return false;  // the bone count
-    pos += 8 + Pad(U32(b, pos + 4));
+    pos = ChunkEnd(b, pos, end);
     while (pos + 8 <= end) {
-        size_t next = pos + 8 + Pad(U32(b, pos + 4)), a = pos + 8;
+        size_t next = ChunkEnd(b, pos, end), a = pos + 8;
         if (memcmp(&b[pos], "CPAN", 4) || a + 8 + 44 > end || memcmp(&b[a], "ANIM", 4)) {
             pos = next;
             continue;
@@ -109,11 +116,11 @@ bool ParseBones(const std::vector<uint8_t>& b, size_t pos, size_t end, std::vect
         memcpy(bone.name, &b[a + 8], 28);
         bone.name[27] = 0;
         bone.tag = animSize == 44 ? (int32_t)U32(b, a + 8 + 40) : -1;  // as the loader reads it
-        size_t k = a + 8 + Pad(animSize);
-        if (frames && k + 8 <= end) {
+        uint64_t keys = (uint64_t)a + 8 + (((uint64_t)animSize + 3) & ~uint64_t(3));
+        if (size_t k = (size_t)keys; frames && keys + 8 <= end) {
             bool t = b[k + 2] == 'T', s = b[k + 3] == 'S';  // KR00, KRT0, KRTS
             size_t stride = 4 * (5 + (t ? 3 : 0) + (s ? 3 : 0));
-            if (k + 8 + (size_t)frames * stride > end) return false;
+            if (keys + 8 + (uint64_t)frames * stride > end) return false;
             bone.trans = t;
             bone.keys.resize(frames);
             for (uint32_t i = 0; i < frames; ++i) {
@@ -134,13 +141,13 @@ bool ParseBones(const std::vector<uint8_t>& b, size_t pos, size_t end, std::vect
 // the animation of one person of a cutscene IFP
 bool ParseActor(const std::vector<uint8_t>& b, const char* actor, std::vector<Bone>& out) {
     if (b.size() < 16 || memcmp(b.data(), "ANPK", 4)) return false;
-    size_t end = std::min(b.size(), (size_t)U32(b, 4) + 8), pos = 8;
-    pos += 8 + Pad(U32(b, pos + 4));  // INFO: the block
+    size_t end = (size_t)std::min<uint64_t>(b.size(), (uint64_t)U32(b, 4) + 8), pos = 8;
+    pos = ChunkEnd(b, pos, end);  // INFO: the block
     bool want = false;
     while (pos + 8 <= end) {
         uint32_t size = U32(b, pos + 4);
         size_t data = pos + 8;
-        if (data + size > end) return false;
+        if ((uint64_t)data + size > end) return false;
         if (!memcmp(&b[pos], "NAME", 4)) want = !_stricmp(std::string((const char*)&b[data], strnlen((const char*)&b[data], size)).c_str(), actor);
         else if (!memcmp(&b[pos], "DGAN", 4) && want) return ParseBones(b, data, data + size, out);
         pos = data + Pad(size);
@@ -388,7 +395,15 @@ public:
         int state = g_state;
         if (state == IDLE) {
             g_state = MAKING;
-            std::thread(Make).detach();
+            // no exception out of the thread (a file that asks for more memory than there is): it ended the game
+            std::thread([] {
+                try {
+                    Make();
+                } catch (...) {
+                    LOGW("Cutscene clips: anim\\cuts.img could not be read");
+                    g_state = FAILED;
+                }
+            }).detach();
             return;
         }
         if (state == LOADED && Call<0x4D3990, int>(kMocapBlock) < 0) {  // never seen: the game removes only its own blocks

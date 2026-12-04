@@ -17,11 +17,11 @@ Session& Net() {
 }
 
 void Session::Connect(const std::string& host, uint16_t port, const std::string& nick, const std::string& password,
-                      bool wantsHost) {
+                      const std::string& hostToken) {
     Disconnect();
     m_nick = nick;
     m_password = password;
-    m_wantsHost = wantsHost;
+    m_hostToken = hostToken;
     m_failReason.clear();
     m_peers.clear();
     m_inviteCode.clear();
@@ -35,6 +35,7 @@ void Session::Connect(const std::string& host, uint16_t port, const std::string&
 }
 
 void Session::Disconnect(const std::string& reason) {
+    ++m_connection;
     bool wasOnline = m_state == State::Online;
     m_net.Stop();
     m_net.TakeConnectEvent();
@@ -44,6 +45,11 @@ void Session::Disconnect(const std::string& reason) {
     m_world.clear();
     m_worldExpected = m_worldRecv = 0;
     if (wasOnline && onOffline) onOffline(reason);
+}
+
+void Session::Close() {
+    m_net.Stop();
+    m_state = State::Offline;
 }
 
 const PeerInfo* Session::Peer(uint8_t id) const {
@@ -70,16 +76,23 @@ void Session::Update() {
         h.version = COOP_VERSION_STR;
         h.name = m_nick;
         h.password = m_password;
-        h.wantsHost = m_wantsHost;
+        h.hostToken = m_hostToken;
         h.exeSize = kSupportedExeSize;
         Writer w(C_HELLO);
         h.Write(w);
         m_net.Send(CH_RELIABLE, w);
     }
 
+    // The end of the connection is taken before its last packets: taken after them, it could come between the two, and
+    // the packets left behind went with the connection (m_net.Stop), the reason of a kick among them (seen on 127.0.0.1)
+    bool gone = m_net.TakeDisconnectEvent();
+    uint32_t connection = m_connection;  // a handler that leaves or connects anew: that end is not the new one's
     m_inbox.clear();
     m_net.Poll(m_inbox);
     for (auto& pkt : m_inbox) {
+        // a handler left the session (the world could not be loaded): the rest of that connection's packets made
+        // players of a session that is no more
+        if (m_state != State::Online && m_state != State::Connecting) break;
         if (pkt.data.empty()) continue;
         uint8_t id = pkt.data[0];
         if (IsRelayed(id)) {
@@ -96,7 +109,7 @@ void Session::Update() {
         }
     }
 
-    if (m_net.TakeDisconnectEvent()) {
+    if (gone && connection == m_connection) {
         bool wasOnline = m_state == State::Online;
         if (m_state == State::Connecting) {
             m_state = State::Failed;
@@ -151,6 +164,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
             m_partnerTeleport = w.partnerTeleport;
             m_sharedLife = w.sharedLife;
             m_partnerCheats = w.partnerCheats;
+            m_phoneHost = w.phoneHost;
             m_peers.clear();
             for (auto& p : w.players) m_peers[p.id] = PeerInfo{p.id, p.name, p.isHost, 0};
             m_state = State::Online;
@@ -169,6 +183,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
                                   "Shared life is on: if a partner dies, the host's mission fails."));
             if (!m_partnerCheats && !IsHost())
                 chat.AddSystem(TR("Хост запретил напарникам чит-коды.", "The host turned cheat codes off for partners."));
+            if (m_phoneHost) LOGI("The host plays on a phone");
             if (onOnline) onOnline();
             break;
         }
@@ -202,6 +217,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
         }
         case S_HOST_CHANGED: {
             m_hostId = r.U8();
+            m_phoneHost = false;  // the phone's server ends with its game: a new host is another game's player
             for (auto& [pid, p] : m_peers) p.isHost = pid == m_hostId;
             if (onHostChanged) onHostChanged(m_hostId);
             break;

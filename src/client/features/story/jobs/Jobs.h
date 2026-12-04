@@ -26,6 +26,8 @@ struct Tell {
     bool loot = false;   // joined: a thing of ours went into the van
     bool taken = false;  // we lifted a thing of a house: it goes from the other's house too (model, its place)
     bool alarm = false;  // the residents woke for us (where we are): those of the same house there wake too
+    int repair = -1;     // owner: BLOOD's health for the car of player `to`, which took a repair or a checkpoint
+    uint8_t to = 0xFF;
     int model = 0;
     float x = 0.0f, y = 0.0f, z = 0.0f;
 };

@@ -112,6 +112,10 @@ public:
     NetPed* Find(game::CPed* ped);
     game::CPed* FindOwned(uint16_t netId);  // our live ped announced under netId
     int HandleOf(uint16_t netId);            // script handle of the live ped (ours or a mirror), -1 if none
+    uint8_t OwnerOf(uint16_t netId) const {  // the player whose game has it, 0xFF: no such ped here
+        auto it = m_byId.find(netId);
+        return it == m_byId.end() ? 0xFF : it->second.owner;
+    }
     // special character slots (models 290-299) are filled by name at run time
     void RememberSpecialModel(int model, const char* name);
     std::string SpecialName(int model) const;  // what the slot was filled with here, "" if nothing
@@ -164,6 +168,10 @@ private:
 
     std::map<uint16_t, NetPed> m_byId;
     std::map<game::CPed*, uint16_t> m_byPtr;
+    // a record's link goes only if it is still its own: a newer ped in the same pool slot keeps the one it got
+    void Unlink(game::CPed* ped, uint16_t id) {
+        if (auto it = m_byPtr.find(ped); it != m_byPtr.end() && it->second == id) m_byPtr.erase(it);
+    }
     uint16_t m_nextId = 1;
     std::map<int, std::string> m_specialNames;
     std::set<int> m_ourSpecials;  // special slots SpecialModelFor asked for (no script or cutscene holds them)

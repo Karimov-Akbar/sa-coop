@@ -50,7 +50,7 @@ struct ClientConfig {
     bool voiceToggle = false;         // a press of the key turns the microphone on, the next one off
     float voiceVolume = 1.0f;
     float micGain = 1.0f;
-    bool voiceProximity = true;       // fade with distance
+    int voiceProximity = 1;           // 0 one volume, 1 fades with distance to a floor, 2 silent past 60 m or in another interior
     int micDevice = -1;               // WAVE_MAPPER
     int speakerDevice = -1;
 

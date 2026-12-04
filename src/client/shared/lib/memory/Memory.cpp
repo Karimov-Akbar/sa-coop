@@ -100,4 +100,10 @@ bool IsCode(const void* addr) {
            (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 }
 
+bool IsReadable(const void* addr, size_t size) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    return VirtualQuery(addr, &mbi, sizeof mbi) && mbi.State == MEM_COMMIT && !(mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) &&
+           (uintptr_t)addr + size <= (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+}
+
 }  // namespace coop::mem

@@ -1,5 +1,8 @@
 #include "shared/game/Script.h"
 
+#include <map>
+#include <vector>
+
 #include "common/lib/log/Log.h"
 #include "shared/game/Game.h"
 
@@ -16,6 +19,7 @@ constexpr int kOffUseMissionCleanup = 0xC6, kOffIsMission = 0xDC, kOffName = 0x0
 
 alignas(16) uint8_t g_script[kRunningScriptSize];
 int g_depth = 0;
+std::map<int, int16_t> g_madeObjects;  // handle -> model: the objects our commands made
 }  // namespace
 
 Cmd::Cmd(uint16_t opcode) { Put(&opcode, 2); }
@@ -157,11 +161,32 @@ bool Cmd::Run() {
     for (int i = 0; i < m_numOuts; ++i)
         *reinterpret_cast<int32_t*>(m_outs[i].ptr) = Field<int32_t>(g_script, kOffLocals + m_outs[i].index * 4);
     bool cond = g_script[kOffCondResult] != 0;
+    // an object our own command made (CREATE_OBJECT, CREATE_OBJECT_NO_OFFSET): a copy of another game's or a prop of an
+    // emote, a mission's object to the game, which a save keeps (CPools::SaveObjectPool): MadeObjects for app/patches
+    uint16_t op = *reinterpret_cast<uint16_t*>(m_code) & 0x7FFF;
+    if ((op == 0x0107 || op == 0x029B) && m_numOuts > 0) {
+        int handle = Field<int32_t>(g_script, kOffLocals + m_outs[0].index * 4);
+        if (CObject* o = handle >= 0 ? GetObject(handle) : nullptr) g_madeObjects[handle] = Field<int16_t>(o, 0x22);
+    }
 
     if (nested) memcpy(g_script, savedScript, sizeof(g_script));
     g_depth--;
     memcpy((void*)kScriptParams, savedParams, sizeof(savedParams));
     return cond;
+}
+
+std::vector<void*> MadeObjects() {
+    std::vector<void*> out;
+    for (auto it = g_madeObjects.begin(); it != g_madeObjects.end();) {
+        CObject* o = GetObject(it->first);  // gone, or its slot taken by another (the handle's byte tells)
+        if (!o || Field<int16_t>(o, 0x22) != it->second) {
+            it = g_madeObjects.erase(it);
+            continue;
+        }
+        out.push_back(o);
+        ++it;
+    }
+    return out;
 }
 
 }  // namespace game::script

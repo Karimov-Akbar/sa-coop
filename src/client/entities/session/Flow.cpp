@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <random>
 
 #include "common/api/nat-traversal/NatTraversal.h"
 #include "common/api/protocol/Protocol.h"
@@ -35,6 +36,7 @@ std::string g_error;
 int g_hostSlot = 0;          // slot chosen for hosting (0 = current game)
 uint16_t g_port = 7788;
 std::string g_password, g_hostAddr;
+std::string g_hostToken;  // what our server takes for its host's word (Hello::hostToken)
 bool g_isHosting = false;
 uint64_t g_phaseTime = 0;
 int g_connectAttempts = 0;
@@ -51,8 +53,13 @@ bool g_worldNone = false;           // partner: the server has no world for us y
 uint64_t g_gameStartedAt = 0, g_snapshotTriedAt = 0;
 bool g_follower = false;            // partner: in a new game of its own next to the host, until its first save
 bool g_progressUpload = false;      // host: the next snapshot goes to the partners in the game as well
+// host: ... and so does the one of a game just loaded (another save from the pause menu): the game loads it inside one
+// frame, the server sees no change of our status, and the partners stayed in the world the host had left (the bots'
+// check of 18.11: the snapshot went up, nobody got it)
+bool g_loadedUpload = false;
 std::vector<uint8_t> g_pendingWorld;  // partner: the host's world after its progress, loaded at a safe moment
 uint64_t g_pendingSince = 0, g_pendingToldMs = 0;  // partner: when it came, when the log last said what holds it
+bool g_pendingProgress = true;                     // ... and it is our game's progress (OnWorldReceived)
 uint64_t g_reloadFadeMs = 0;                       // partner: when the screen began to go black for that load
 SavedSpot g_spot;
 bool g_hasSpot = false;
@@ -143,6 +150,25 @@ std::string StartError(DWORD err) {
     return Format(TR("Не удалось запустить сервер (ошибка %lu: %s).", "Could not start the server (error %lu: %s)."), err, why.c_str());
 }
 
+// An argument as the server's C runtime reads it back (the rules of CommandLineToArgvW): a quote in it is \", the
+// backslashes before a quote and before the closing one are doubled. A password with a quote in it, or one ending in a
+// backslash, cut the command line short: the server started with another password and without the arguments after it.
+std::wstring Quoted(const std::wstring& arg) {
+    std::wstring out = L"\"";
+    size_t slashes = 0;
+    for (wchar_t c : arg) {
+        if (c == L'\\') {
+            ++slashes;
+            continue;
+        }
+        out.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+        out += c;
+        slashes = 0;
+    }
+    out.append(slashes * 2, L'\\');
+    return out + L'"';
+}
+
 bool StartServerProcess(const std::wstring& worldPath, bool newGame) {
     auto& cfg = Cfg();
     std::wstring exe = cfg.coopDir + L"coop-server.exe";
@@ -155,11 +181,14 @@ bool StartServerProcess(const std::wstring& worldPath, bool newGame) {
     }
     StopLeftoverServers(exe);
     LetServerThroughFirewall(exe);
-    std::wstring cmd = L"\"" + exe + L"\" --port " + std::to_wstring(g_port) + L" --data \"" + cfg.coopDir +
-                       Utf8ToWide(cfg.serverData) + L"\" --name \"" + Utf8ToWide(cfg.nickname) + L"\" --host \"" +
-                       Utf8ToWide(cfg.nickname) + L"\"";
-    if (!g_password.empty()) cmd += L" --password \"" + Utf8ToWide(g_password) + L"\"";
-    if (!worldPath.empty()) cmd += L" --world \"" + worldPath + L"\"";
+    // the server's word for its host: 64 bits of the system's generator, new with every server
+    std::random_device rd;
+    g_hostToken = Format("%08x%08x", (unsigned)rd(), (unsigned)rd());
+    std::wstring cmd = L"\"" + exe + L"\" --port " + std::to_wstring(g_port) + L" --data " +
+                       Quoted(cfg.coopDir + Utf8ToWide(cfg.serverData)) + L" --name " + Quoted(Utf8ToWide(cfg.nickname)) +
+                       L" --host " + Quoted(Utf8ToWide(cfg.nickname)) + L" --host-token " + Utf8ToWide(g_hostToken);
+    if (!g_password.empty()) cmd += L" --password " + Quoted(Utf8ToWide(g_password));
+    if (!worldPath.empty()) cmd += L" --world " + Quoted(worldPath);
     if (newGame) cmd += L" --new-game";
     cmd += cfg.friendlyFire ? L" --friendly-fire 1" : L" --friendly-fire 0";  // the checkbox wins over server.ini
     cmd += cfg.partnerTeleport ? L" --partner-teleport 1" : L" --partner-teleport 0";
@@ -191,8 +220,17 @@ bool StartServerProcess(const std::wstring& worldPath, bool newGame) {
     return true;
 }
 
+// Asked to stop first, by the event the server waits on (its main.cpp): killed outright it never took its port forward
+// off the router, where it stood for an hour more, or for good on a router that gives no leases.
 void StopServerProcess() {
     if (g_serverProcess) {
+        wchar_t name[64];
+        swprintf(name, 64, L"Local\\SA-COOP-stop-%lu", GetProcessId(g_serverProcess));
+        if (HANDLE stop = OpenEventW(EVENT_MODIFY_STATE, FALSE, name)) {
+            SetEvent(stop);
+            CloseHandle(stop);
+            WaitForSingleObject(g_serverProcess, 2000);
+        }
         TerminateProcess(g_serverProcess, 0);
         CloseHandle(g_serverProcess);
         g_serverProcess = nullptr;
@@ -260,6 +298,38 @@ void OnOnline() {
         // what was waiting from a session that dropped is older than the world asked for now (it was loaded over it)
         g_pendingWorld.clear();
         g_hasSpot = false;
+        if (net.PhoneHost()) {  // no world of its can come: ours, the host's story put in it (host-vars)
+            if (core::IsInGame()) {
+                SetPhase(Phase::Playing);
+                ui::TheChat().AddSystem(TR("Хост играет на телефоне. Вы в своём мире, сюжет хоста придёт в него.",
+                                           "The host plays on a phone. You are in your own world, the host's story comes into it."));
+                return;
+            }
+            // From the menu our game starts by itself, as a PC host's partner's does with the host's world: our latest
+            // save (one of another main.scm would crash, as the host's own check says), else a new game (25.11)
+            int latest = 0;
+            FILETIME newest{};
+            for (int s = 1; s <= 8; ++s) {
+                WIN32_FILE_ATTRIBUTE_DATA fad{};
+                std::vector<uint8_t> save;
+                if (!GetFileAttributesExW(core::SlotPath(s).c_str(), GetFileExInfoStandard, &fad) ||
+                    CompareFileTime(&fad.ftLastWriteTime, &newest) <= 0 || !ReadFileBytes(core::SlotPath(s), save) ||
+                    save.size() <= 0x200 || memcmp(save.data(), "BLOCK", 5) != 0 || !SameMainScm(save))
+                    continue;
+                latest = s, newest = fad.ftLastWriteTime;
+            }
+            if (latest && core::LoadSaveFile(core::SlotPath(latest))) {
+                ui::TheChat().AddSystem(Format(TR("Хост играет на телефоне. Загружаем ваше сохранение из слота %d, сюжет хоста придёт в него.",
+                                                  "The host plays on a phone. Loading your save from slot %d, the host's story comes into it."),
+                                               latest));
+            } else {
+                ui::TheChat().AddSystem(TR("Хост играет на телефоне. Начинаем новую игру, сюжет хоста придёт в неё.",
+                                           "The host plays on a phone. Starting a new game, the host's story comes into it."));
+                core::StartNewGame();
+            }
+            SetPhase(Phase::LoadingWorld);
+            return;
+        }
         ui::TheChat().AddSystem(TR("Запрашиваем мир у хоста...", "Asking the host for the world..."));
         Writer w(C_WORLD_REQUEST);
         net.Send(CH_BULK, w);
@@ -313,8 +383,8 @@ std::string StatusText() {
         case Phase::Connecting: {
             if (g_isHosting) return TR("Запускаем сервер...", "Starting the server...");
             nat::Endpoint ep;
-            uint8_t key = 0;
-            if (nat::ParseInviteCode(g_hostAddr, ep, key)) return TR("Подключаемся по коду...", "Connecting by code...");
+            uint64_t secret = 0;
+            if (nat::ParseInviteCode(g_hostAddr, ep, secret)) return TR("Подключаемся по коду...", "Connecting by code...");
             return Format(TR("Подключаемся к %s:%u...", "Connecting to %s:%u..."), g_hostAddr.c_str(), g_port);
         }
         case Phase::WaitingWorld: {
@@ -326,6 +396,7 @@ std::string StatusText() {
         case Phase::LoadingWorld:
             return TR("Загружаем мир...", "Loading the world...");
         case Phase::Playing:
+            if (PhoneHost()) return TR("Хост на телефоне, вы в своём мире", "The host is on a phone, you are in your own world");
             return net.IsHost() ? TR("Вы хост", "You are the host") : TR("Вы в мире хоста", "You are in the host's world");
     }
     return "";
@@ -462,6 +533,19 @@ void Join(const std::string& hostArg, uint16_t port, const std::string& password
     }
     g_error.clear();
     g_isHosting = false;
+    // a code of 0.3.4 or older (12 characters): it was taken for a computer's name, and "the server's address was not
+    // found" told the player nothing. That host's version would refuse us anyway.
+    if (nat::IsOldInviteCode(host)) {
+        Fail(TR("Это код прошлой версии мода. Попросите хоста обновить мод и прислать новый код.",
+                "This is an invite code of an older version of the mod. Ask the host to update the mod and send a new code."));
+        return;
+    }
+    // "address:port", as the host's window shows the one of its own network (30.11.2026): the port goes with it
+    if (size_t colon = host.rfind(':'); colon != std::string::npos && colon > 0 && host.find(':') == colon &&
+                                        colon + 1 < host.size() && host.find_first_not_of("0123456789", colon + 1) == std::string::npos) {
+        int typed = atoi(host.c_str() + colon + 1);
+        if (typed > 0 && typed <= 65535) port = (uint16_t)typed, host.resize(colon);
+    }
     g_hostAddr = host;
     g_port = port;
     g_password = password;
@@ -474,7 +558,7 @@ void Join(const std::string& hostArg, uint16_t port, const std::string& password
         ui::TheChat().AddSystem(TR("Подключаемся. Вместо текущей игры загрузится мир хоста.",
                                    "Connecting. The host's world will load instead of your current game."));
     }
-    Net().Connect(host, port, cfg.nickname, password, false);
+    Net().Connect(host, port, cfg.nickname, password, "");
     SetPhase(Phase::Connecting);
     g_connectAttempts = 1;
 }
@@ -483,7 +567,7 @@ void Leave() {
     SaveProfileNow();  // saved every 30 s otherwise: up to that much of the partner's progress was lost on leaving
     Net().Disconnect();
     StopServerProcess();
-    g_isHosting = g_follower = g_prologueWait = g_worldNone = g_progressUpload = g_hasSpot = false;
+    g_isHosting = g_follower = g_prologueWait = g_worldNone = g_progressUpload = g_loadedUpload = g_hasSpot = false;
     g_pendingWorld.clear();
     SetPhase(Phase::Idle);
     ui::TheChat().AddSystem(TR("Вы вышли из совместной игры.", "You left the co-op game."));
@@ -601,7 +685,7 @@ void Update() {
                 break;
             }
             if (NowMs() - g_phaseTime > 400) {
-                net.Connect("127.0.0.1", g_port, Cfg().nickname, g_password, true);
+                net.Connect("127.0.0.1", g_port, Cfg().nickname, g_password, g_hostToken);
                 SetPhase(Phase::Connecting);
                 g_connectAttempts = 1;
             }
@@ -610,7 +694,7 @@ void Update() {
             if (net.GetState() == Session::State::Failed) {
                 if (g_isHosting && g_connectAttempts < 5 && ServerProcessAlive()) {
                     ++g_connectAttempts;
-                    net.Connect("127.0.0.1", g_port, Cfg().nickname, g_password, true);
+                    net.Connect("127.0.0.1", g_port, Cfg().nickname, g_password, g_hostToken);
                 } else {
                     Fail(net.FailReason());
                 }
@@ -627,8 +711,12 @@ void Update() {
                 // The load holds the picture still for a second or so: players took it for a lag after every passed mission,
                 // and behind a fade for a black screen out of nowhere. It waits for the next mission's start point, where the
                 // screen goes dark for the mission anyway and the host's start waits for it, or ten minutes with no mission.
+                // A world that is not our game's progress does not wait for a marker: the host loaded another save, and
+                // the partner played the world it left for up to ten minutes, with another story and another game's
+                // side jobs (18.11).
                 const char* why = ReloadBlocker(NowMs() - g_pendingSince > 60000);
-                if (!why && !AtMissionMarker() && NowMs() - g_pendingSince < 600000) why = "the next mission's start point";
+                if (!why && g_pendingProgress && !AtMissionMarker() && NowMs() - g_pendingSince < 600000)
+                    why = "the next mission's start point";
                 if (why) {
                     if (g_reloadFadeMs) g_reloadFadeMs = 0, game::script::Cmd(0x016A).I(300).I(1).Run();  // DO_FADE: not now
                     if (NowMs() - g_pendingToldMs > 30000) {
@@ -649,8 +737,11 @@ void Update() {
                 g_pendingWorld.clear();
                 SaveSpot();
                 SaveProfileNow();  // money, skills and look as they are now go on top of the new world
-                ui::TheChat().AddSystem(TR("Хост продвинулся по сюжету. Загружаем его мир, вы останетесь на своём месте...",
-                                           "The host moved on in the story. Loading their world, you stay where you are..."));
+                ui::TheChat().AddSystem(g_pendingProgress
+                                            ? TR("Хост продвинулся по сюжету. Загружаем его мир, вы останетесь на своём месте...",
+                                                 "The host moved on in the story. Loading their world, you stay where you are...")
+                                            : TR("Мир хоста изменился. Загружаем его, вы останетесь на своём месте...",
+                                                 "The host's world has changed. Loading it, you stay where you are..."));
                 LoadHostWorld(data);
                 if (g_phase != Phase::LoadingWorld) game::script::Cmd(0x016A).I(300).I(1).Run();  // it failed: back from black
             }
@@ -676,8 +767,9 @@ void Update() {
             g_snapshotTriedAt = NowMs();
             std::vector<uint8_t> snap;
             if (core::SaveWorldSnapshot(snap)) {
-                UploadWorld(snap, g_progressUpload ? "progress" : "host snapshot");  // the server passes "progress" on
-                g_progressUpload = false;
+                // the server passes the label on: "progress" loads at the next mission's start point, the others at once
+                UploadWorld(snap, g_progressUpload ? "progress" : g_loadedUpload ? "host loaded" : "host snapshot");
+                g_progressUpload = g_loadedUpload = false;
                 g_worldUploadPending = g_keepSent = g_afterPrologue = false;
             } else if (g_afterPrologue && !g_keepSent) {  // the prologue's bike: who asks now joins in a new game
                 Writer w(C_WORLD_FOLLOW);
@@ -727,6 +819,32 @@ void OnNewGameFromHost() {
 }
 
 bool IsFollower() { return g_follower && Net().Online() && !Net().IsHost(); }
+
+bool PhoneHost() { return Net().PhoneHost() && !Net().IsHost(); }
+
+// Our own world's story threads under a phone host's story values (24.11). They read the story's values and, on the
+// host's (further on), did their steps once and ended: INT, which starts INTRO1, ends on $447 = 2 (both its missions
+// passed), FLOW adds its start points and threads and ends, OPENUP opens the cities and ends, the MOB_* phone calls ring
+// once; after the session our own world had none of them and its story stopped where it was. Standing still they keep
+// their place for our own story, and a save of ours made meanwhile has them as they were. They are the threads that start
+// the story's missions (the host's are the story meanwhile: CanPlayerStartMission), FLOW, INTROST, HELP, OPENUP, KEYCARD
+// and the story's phone calls, found by the story's values they read and their ends (main.scm). Missions, side
+// activities and the world's systems (the airports, the entrances, the properties, the collectibles, the gyms) run.
+bool g_hostStoryOn = false;
+void SetHostStoryOn(bool on) { g_hostStoryOn = on; }
+bool HoldsOwnStory(const void* script) {
+    static const char* const kOwnStory[] = {
+        "int", "sweet", "crash", "ryder", "smoke", "strap", "cesar", "la1fin", "bcrash", "cat", "tru", "bcesar", "garage",
+        "scrash", "wuzi", "synd", "steal", "zero", "desert", "casino", "vcrash", "doc", "heist", "mansion", "grove", "riot",
+        "flow", "introst", "help", "openup", "keycard",
+        "mob_la1", "mob_la2", "mob_cat", "mob_sf", "mob_veg", "mob_ran", "mob_gf",
+    };
+    if (!g_hostStoryOn || !PhoneHost() || game::Field<uint8_t>(script, 0xDC)) return false;  // m_bIsMission: missions run
+    const char* name = game::Field<char[8]>(script, 0x08);
+    for (const char* n : kOwnStory)
+        if (!strncmp(name, n, 8)) return true;
+    return false;
+}
 
 bool InHostWorld() { return Net().Online() && g_phase == Phase::Playing && !g_prologueWait; }
 bool HostWorldWaiting() { return !g_pendingWorld.empty(); }
@@ -836,13 +954,15 @@ void LoadHostWorld(const std::vector<uint8_t>& data) {
 }
 }  // namespace
 
-void OnWorldReceived(const std::vector<uint8_t>& data) {
+void OnWorldReceived(const std::vector<uint8_t>& data, bool progress) {
     if (Net().IsHost()) return;
     g_worldNone = false;
-    if (g_phase == Phase::Playing && core::IsPlayerReady() && !g_follower) {  // the host's progress: at the next start point
+    if (g_phase == Phase::Playing && core::IsPlayerReady() && !g_follower) {  // at a safe moment (Update)
         g_pendingWorld = data;
+        g_pendingProgress = progress;
         g_pendingSince = g_pendingToldMs = NowMs();
-        LOGI("The host's world after its progress came: kept for the next mission's start point");
+        LOGI(progress ? "The host's world came again (its progress, or a fresh one after the stored one): kept for the next mission's start point"
+                      : "Another world of the host came (it loaded a save): loads as soon as nothing holds it");
         return;
     }
     LoadHostWorld(data);
@@ -850,15 +970,17 @@ void OnWorldReceived(const std::vector<uint8_t>& data) {
 
 void OnGameStarted() {
     g_gameStartedAt = NowMs();
-    g_prologue = g_afterPrologue = false;  // another world: its own story
+    g_prologue = g_afterPrologue = g_progressUpload = false;  // another world: its own story, no progress of the one left
     if (g_phase == Phase::LoadingWorld || (Net().Online() && g_phase != Phase::Playing)) SetPhase(Phase::Playing);
     // the host's save carries the host's wanted level: the partner starts without it
     if (Net().Online() && !Net().IsHost()) game::script::Cmd(0x0110).I(0).Run();  // CLEAR_WANTED_LEVEL
-    if (Net().Online() && Net().IsHost()) g_worldUploadPending = true;
+    if (Net().Online() && Net().IsHost()) g_worldUploadPending = g_loadedUpload = true;
 }
 
 void OnGameShutdown() {
     if (g_phase == Phase::Playing) SetPhase(Phase::LoadingWorld);
 }
+
+void OnGameExit() { StopServerProcess(); }
 
 }  // namespace coop::flow

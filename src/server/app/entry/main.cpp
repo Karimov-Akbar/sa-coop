@@ -1,6 +1,7 @@
 // coop-server.exe — SA:COOP relay server.
 //
 //   coop-server.exe [--port N] [--name "..."] [--password X] [--world <save file> | --new-game] [--host <nick>]
+//                   [--host-token <the starting game's own word: who shows it in its hello is the host>]
 //                   [--friendly-fire 0|1] [--partner-teleport 0|1] [--shared-life 0|1] [--partner-cheats 0|1]
 //                   [--config server.ini]
 //                   [--data <dir>]
@@ -162,6 +163,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (a == L"--name") cfg.name = next();
         else if (a == L"--password") cfg.password = next();
         else if (a == L"--host") cfg.hostName = next();
+        else if (a == L"--host-token") cfg.hostToken = next();
         else if (a == L"--max") cfg.maxPlayers = atoi(next().c_str());
         else if (a == L"--world" && i + 1 < argc) cfg.worldFile = argv[++i];
         else if (a == L"--new-game") cfg.newGame = true;
@@ -179,6 +181,15 @@ int wmain(int argc, wchar_t** argv) {
         return 1;
     }
     SetConsoleCtrlHandler(CtrlHandler, TRUE);
+    // The game that started this server asks it to stop by this event (its StopServerProcess): killed outright, the
+    // server never took its port forward off the router.
+    wchar_t stopName[64];
+    swprintf(stopName, 64, L"Local\\SA-COOP-stop-%lu", GetCurrentProcessId());
+    if (HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, stopName))
+        std::thread([stop] {
+            WaitForSingleObject(stop, INFINITE);
+            g_server.Stop();
+        }).detach();
     LOGI("Команды консоли: players, kick <ник или номер> [причина], say <текст>, quit");
 
     std::thread input([] {

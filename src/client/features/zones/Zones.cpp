@@ -14,6 +14,7 @@
 #include "entities/mission/Mission.h"
 #include "entities/player/Players.h"
 #include "entities/session/Flow.h"
+#include "entities/session/Overlay.h"
 #include "common/lib/util/Util.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/config/Config.h"
@@ -50,6 +51,18 @@ void WriteZone(int i, const ZoneBytes& r) {
     auto z = (uint8_t*)(kZoneInfos + (uintptr_t)i * 0x11);
     memcpy(z, r.b, 10);
     memcpy(z + 0x0B, r.b + 10, 6);
+}
+
+// The host's territories over ours. Beside a phone host our world is our own save: ours stay in our saves and come back
+// at the session's end (entities/session Overlay), and after a load of ours the host's go over it again.
+std::map<int, ZoneBytes> g_hostZones;  // partner beside a phone host
+uint32_t g_restarts = 0;
+void TakeHostZone(int i, const ZoneBytes& z) {
+    if (overlay::Active()) {
+        overlay::Keep((void*)(kZoneInfos + (uintptr_t)i * 0x11), 0x11);
+        g_hostZones[i] = z;
+    }
+    WriteZone(i, z);
 }
 
 std::vector<ZoneBytes> g_sent;  // host: what the partner has
@@ -299,7 +312,10 @@ void HandleGangWar(uint8_t from, Reader& r) {
         LOGI("The host's gang war%s: %s", (flags & WAR_DEFENCE) ? " (a defence)" : "", fought ? "fought" : "over");
     }
     // the host's world says whether wars are on yet ("Doberman"): ours follows it, the snapshot may be older
-    if (core::IsPlayerReady() && flow::InHostWorld()) WarsActive() = (flags & WAR_ALLOWED) ? 1 : 0;
+    if (core::IsPlayerReady() && flow::InHostWorld()) {
+        if (overlay::Active()) overlay::Keep(&WarsActive(), 1);  // CGangWars::Save writes it: ours in our saves
+        WarsActive() = (flags & WAR_ALLOWED) ? 1 : 0;
+    }
 }
 
 // the war of this game and (the host) what its world allows: on a change and every 3 s while a war is fought
@@ -342,13 +358,14 @@ public:
                 if (!r.Ok() || i >= Count()) return;
                 // the district our own war is fought for is ours till it ends (and the host's echo of it after)
                 if (i == g_ownWar.zone || (i == g_ownWarZoneEnded && NowMs() - g_ownWar.endedMs < 2000)) continue;
-                WriteZone(i, z);
+                TakeHostZone(i, z);
             }
             LOGD("Territories: %d zone infos from the host", n);
         });
     }
     void OnSessionEnd() override {
         g_sent.clear();
+        g_hostZones.clear();
         g_partnerWar = g_ownWar = {};
         g_sentWar = false, g_sentFlags = 0xFF, g_otherWars.clear(), g_hostWarFlags = WAR_ALLOWED, g_hostWarShown = false;
     }
@@ -365,7 +382,11 @@ public:
         if (Net().Online() && Net().IsHost() && g_partnerWar.owner != 0xFF) SendTurf(TURF_STOP, g_partnerWar.zone), g_partnerWar = {};
         g_sentFlags = 0xFF;
     }
-    void OnPeerResync(uint8_t) override { g_sent.clear(), g_sentFlags = 0xFF; }  // the next scan sends everything
+    void OnPeerResync(uint8_t id) override {
+        g_sent.clear(), g_sentFlags = 0xFF;  // the next scan sends everything
+        // its world started over (a load after our progress) and its war went with it, unsaid: ours of it stayed for good
+        if (Net().IsHost() && id == g_partnerWar.owner) EndPartnerWar("its game started over");
+    }
     void OnPeerJoin(uint8_t) override { g_sentWar = false, g_sentFlags = 0xFF; }  // the newcomer hears of a war going on
     void OnPeerLeave(uint8_t id) override {
         g_otherWars.erase(id);
@@ -374,6 +395,11 @@ public:
 
     void OnPostProcess() override {
         if (!Net().Online() || !core::IsPlayerReady()) return;
+        if (g_restarts != overlay::Restarts()) {  // a load of ours beside a phone host: its territories over it again
+            g_restarts = overlay::Restarts();
+            for (auto& [i, z] : g_hostZones)
+                if (i < Count()) TakeHostZone(i, z);
+        }
         SendGangWar();
         if (!Net().IsHost()) WatchOwnWar();
         if (!Net().IsHost() || NowMs() - g_scanMs < 500) return;

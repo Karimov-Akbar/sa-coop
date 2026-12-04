@@ -149,6 +149,11 @@ public:
                 // mission's start point: its for-sale pickup stood here till then, and a partner asked whether he had
                 // to buy Zero's shop too (16.11). His purchase would cost him and change nothing.
                 if (int pickup = Global(6740 + 4 * k)) Cmd(0x0215).I(pickup).Run();  // REMOVE_PICKUP
+                // Its red house on the map too: the airstrip's stayed on the partner's map, its door already open (the
+                // host's entrances come at once, Entrances.cpp) (26.11). The new game's for-sale blips of the three
+                // (main.scm 0x2F9DD, 0x2FA0B, 0x2FA39), which BUYPRO1 takes off for its buyer
+                static const int kForSaleBlip[3] = {264, 2108, 220};  // $264 Wang Cars, $2108 Zero's shop, $220 Verdant Meadows
+                if (int blip = Global(kForSaleBlip[k])) Cmd(0x0164).I(blip).Run();  // REMOVE_BLIP
             }
             LOGI("Property %d bought by player %d: %s", k, from, applied ? "applied" : "not applied here");
             if (applied)

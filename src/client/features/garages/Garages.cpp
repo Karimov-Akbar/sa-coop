@@ -331,6 +331,22 @@ bool KeepForPartner(uint8_t* store, uint8_t owner, const uint8_t* rec) {
     return true;
 }
 
+// host: the cars handed to a partner's game at its open garage, until that game says what came out (GARAGE_BACK). Wiped
+// from the store at once, they were gone for good when that game never got them: its world loading (it drops the
+// message), its player gone. With no word of them in 30 s, or that player gone, they go back into the store.
+struct Handed {
+    uint8_t to;
+    uint8_t* store;
+    std::vector<std::array<uint8_t, kStoredCarSize>> cars;
+    uint64_t ms;
+};
+std::vector<Handed> g_handed;
+void TakeBack(const Handed& h, const char* why) {
+    int back = 0;
+    for (const auto& c : h.cars) back += KeepForPartner(h.store, h.to, c.data());
+    LOGI("Garage: %d of %zu car(s) handed to player %d are back in the store (%s)", back, h.cars.size(), h.to, why);
+}
+
 void Handle(uint8_t from, Reader& r) {
     uint8_t op = r.U8(), index = r.U8();
     if (op == GARAGE_COUNT) {  // index: a house; taken while a world loads too (it comes again only on a change)
@@ -388,6 +404,7 @@ void Handle(uint8_t from, Reader& r) {
         }
         g_partnerCars.erase(store);
         if (cars.empty()) return;
+        g_handed.push_back({from, store, cars, NowMs()});
         Writer w(proto::G_GARAGE);
         w.U8(GARAGE_CARS);
         w.U8(index);
@@ -423,14 +440,13 @@ void Handle(uint8_t from, Reader& r) {
             if (Ref<uint16_t>((uintptr_t)cars + (uintptr_t)k * kStoredCarSize + 0x12)) left.push_back(cars + k * kStoredCarSize);
             if (Ref<uint16_t>((uintptr_t)kept + (uintptr_t)k * kStoredCarSize + 0x12)) left.push_back(kept + k * kStoredCarSize);
         }
-        if (!left.empty()) {
-            w.U8((uint8_t)left.size());
-            for (uint8_t* c : left) w.Bytes(c, kStoredCarSize);
-            Net().Send(proto::CH_RELIABLE, w);
-        }
+        w.U8((uint8_t)left.size());  // with none left too: the host waits for this word (g_handed)
+        for (uint8_t* c : left) w.Bytes(c, kStoredCarSize);
+        Net().Send(proto::CH_RELIABLE, w);
         LOGI("Garage %s: %d car(s) of the host's store out here, %zu back", NameOf(g).c_str(), n - (int)left.size(), left.size());
     } else if (op == GARAGE_BACK && Net().IsHost()) {
         uint8_t n = r.U8(), *store = StoreOf(g);
+        std::erase_if(g_handed, [&](const Handed& h) { return h.to == from && h.store == store; });  // they came out there
         int back = 0;
         for (int k = 0; k < n && k < 4; ++k) {
             std::vector<uint8_t> c = r.Bytes(kStoredCarSize);
@@ -628,15 +644,26 @@ public:
     void OnPeerLeave(uint8_t id) override {
         for (Door& d : g_doors)
             if (id < proto::kMaxPlayers) d.their[id] = DOOR_NONE;
+        for (const Handed& h : g_handed)
+            if (h.to == id) TakeBack(h, "its player left");
+        std::erase_if(g_handed, [id](const Handed& h) { return h.to == id; });
+    }
+    void OnPostProcess() override {
+        for (auto it = g_handed.begin(); it != g_handed.end();)
+            if (NowMs() - it->ms > 30000) TakeBack(*it, "no word of them"), it = g_handed.erase(it);
+            else ++it;
     }
     void OnSessionEnd() override {  // a door that followed the other game is handed back by the next update
         for (Door& d : g_doors) std::fill(std::begin(d.their), std::end(d.their), (uint8_t)DOOR_NONE), d.sent = 0xFF;
+        for (const Handed& h : g_handed) TakeBack(h, "the session ended");
+        g_handed.clear();
         g_partnerCars.clear();  // their records stay in the stores, the host's now (as a loaded world's are)
         g_askedMs.clear();
         g_sentCount.fill(-1);
         g_hostCount.fill(-1);
     }
     void OnGameStarted() override {  // a world loaded: what its stores hold is its own
+        g_handed.clear();
         g_partnerCars.clear();
         g_askedMs.clear();
     }

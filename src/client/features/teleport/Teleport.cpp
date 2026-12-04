@@ -54,6 +54,8 @@ void Handle(uint8_t from, Reader& r) {
     if (!r.Ok() || to != Net().MyId() || !Net().Peers().count(from)) return;
     std::string name = Net().PeerName(from);
     if (op == OP_GO || op == OP_BRING) {
+        // the host turned these off for its partners: a partner's game that asks all the same gets a no
+        if (from != Net().HostId() && !Net().PartnerTeleport()) return Send(OP_NO, from);
         // our CJ is parked out of the world by a mission (ZERO4's RC part): coming over dropped the partner into the bay
         // with 4 stars of a closed city (30-31.10). Our game says no by itself.
         if (op == OP_GO && OwnCarFrozen()) {
@@ -161,6 +163,8 @@ bool Command(const std::string& cmd, const std::vector<std::string>& args) {
 bool Key(bool yes) {
     DropStale();
     if (g_asking.empty()) return false;
+    // our yes to /tphere: that player's game may move ours now (Players::HandleTeleport takes no other move)
+    if (yes && g_asking.front().bring) Players::Instance().AllowBring(g_asking.front().who);
     Send(yes ? OP_YES : OP_NO, g_asking.front().who);
     g_asking.pop_front();
     return true;

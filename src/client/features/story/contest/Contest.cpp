@@ -36,7 +36,8 @@ using namespace game;
 enum : uint8_t { OP_CALL = 1, OP_ACCEPT = 2, OP_DECLINE = 3, OP_STATE = 4, OP_CANCEL = 5 };
 enum : uint8_t { BASKET = 1, POOL, BLACKJACK, ROULETTE, WHEEL, DANCE, LOWRIDER, KICKSTART, BLOODRING, RACE, TRIATHLON, KINDS };
 enum : uint8_t { WAITING = 0, PLAYING = 1, DONE = 2 };
-enum : uint8_t { WHY_NO = 0, WHY_BUSY = 1, WHY_LATE = 2, WHY_MISSION = 3, WHY_TAKEN = 4 };
+// WHY_TOGETHER: the activity is played together instead (Drop), nothing to tell the player
+enum : uint8_t { WHY_NO = 0, WHY_BUSY = 1, WHY_LATE = 2, WHY_MISSION = 3, WHY_TAKEN = 4, WHY_TOGETHER = 5 };
 enum class Metric { POINTS, MONEY, TIME };
 
 constexpr uint64_t kCallMs = 20000, kAnswerMs = 20000, kStartMs = 180000, kResultMs = 10000;
@@ -236,6 +237,9 @@ int Compare(uint8_t kind, const Result& a, const Result& b) {
 
 void Reset() {
     if (g_run.bound) g_run.bound = false;
+    // a pool contest's game for two that has not begun is off with it: the owner's bet within the next minute started
+    // it all the same, and the one who had called the contest off was taken to the table
+    if (g_c.kind == POOL) pool::Forget();
     g_c = {};
 }
 
@@ -434,7 +438,8 @@ void Handle(uint8_t from, Reader& r) {
     if (!r.Ok() || (to != 0xFF && to != Net().MyId()) || from == Net().MyId() || !kind || kind >= KINDS || res.state > DONE) return;
     std::string name = Who(from);
     if (op == OP_CALL) {
-        bool busy = g_c.phase != Phase::OFF || !core::IsPlayerReady() || !flow::InSharedWorld() || StoryRuns() || SideLeader() != 0xFF;
+        bool busy = g_c.phase != Phase::OFF || !core::IsPlayerReady() || !flow::InSharedWorld() || StoryRuns() || SideLeader() != 0xFF ||
+                    pool::Playing();  // at the table with another player: the call took us out of the game
         if (busy) {
             Writer w(proto::G_CONTEST);  // our own contest's fields are not this one's
             w.U8(OP_DECLINE), w.U8(from), w.U8(kind), w.I32(variant), w.U8(0), w.U8(0), w.I32(0), w.I32(0), w.U8(WHY_BUSY);
@@ -478,6 +483,10 @@ void Handle(uint8_t from, Reader& r) {
         if (g_c.me.state == DONE && g_c.them.state == DONE) Settle();
     } else if (op == OP_CANCEL) {
         if (from != g_c.with || (g_c.phase != Phase::ON && g_c.phase != Phase::CALLED)) return;
+        if (why == WHY_TOGETHER) {  // its game goes on with us or with another player in it: ours ends the same way
+            LOGI("Contest %u of %s is played together instead", g_c.kind, name.c_str());
+            return Reset();
+        }
         // no verb in the past after a nick: it does not tell who plays behind it
         const char* line = why == WHY_LATE      ? TR("Соревнование отменено: за 3 минуты игра у игрока %s не началась.",
                                                      "The contest is off: %s did not start playing in 3 minutes.")
@@ -635,10 +644,13 @@ bool CanCall() {
 
 void JointCalled() { g_run.callUntil = 0; }
 
+// The other one is told: left in the contest alone with its run going or done, it kept its board for good, took no
+// other challenge, and the host's world never loaded for it (a contest holds the load). So it was with a pool challenge
+// taken by one playing its own game, and with a contest's player who joined a third one's activity.
 void Drop() {
     if (g_c.phase == Phase::OFF) return;
     LOGI("Contest %u played together instead", g_c.kind);
-    Reset();
+    Cancel(WHY_TOGETHER, "");
 }
 
 // A basketball court's script (BBALL, near its player):

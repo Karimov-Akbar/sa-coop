@@ -7,6 +7,7 @@
 // it always does.
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <vector>
 
 #include "common/api/protocol/Protocol.h"
@@ -19,6 +20,7 @@
 #include "shared/api/net-session/Session.h"
 #include "shared/game/Game.h"
 #include "shared/lib/core/Core.h"
+#include "shared/lib/memory/Memory.h"
 
 namespace coop {
 
@@ -49,6 +51,18 @@ struct Thing {
     uint64_t seenMs = 0;
 };
 std::vector<Thing> g_things;
+// A script takes a part of the map out (REMOVE_IPL, a save's load: CIplStore::RemoveIplAndIgnore): when the part comes
+// back its objects are new, and a record made before is not theirs. "Are You Going To San Fierro?" takes its weed
+// (TRUTHSFARM) out and in at every start: the plants burnt in a failed try were burnt again at once in the next one, in
+// both games (players' report and the bots' run of 18.11). By the time the part went, for records of objects that were
+// never met here too (the other game's).
+std::map<uint8_t, uint64_t> g_partOutMs;  // the part's slot (CEntity::m_nIplIndex) -> when a script took it out
+using PartFn = void(__cdecl*)(int);
+PartFn g_origRemovePart = nullptr;
+void __cdecl HookRemovePart(int slot) {
+    g_origRemovePart(slot);
+    if (Net().Online() && slot > 0 && slot < 256) g_partOutMs[(uint8_t)slot] = NowMs();
+}
 uint64_t g_scanMs = 0, g_statsMs = 0;
 int g_sent = 0, g_received = 0;  // messages since the last stats line
 
@@ -202,6 +216,11 @@ void Scan() {
         CEntity* d = Dummy(o);
         CVector at = o->GetPosition(), origin = d->GetPosition();
         Thing* t = Find(o->ModelIndex(), origin);
+        if (auto out = g_partOutMs.find(Field<uint8_t>(o, 0x2E)); t && out != g_partOutMs.end() && t->updatedMs <= out->second) {
+            LOGD("World object %d at %.1f,%.1f: its part of the map came anew, the record of before is dropped", t->model, origin.x, origin.y);
+            g_things.erase(g_things.begin() + (t - g_things.data()));
+            t = nullptr;
+        }
         if (t) t->seenMs = now;
         if (t && t->remote) {
             // the other game moves it right now, or this copy is behind its last word: as there
@@ -273,7 +292,9 @@ bool OursToMove(const CVector& at, uint8_t from) {
     const RemotePlayer* rp = Players::Instance().Get(from);
     if (!me || !rp || !rp->hasState) return false;
     float mine = (me->GetPosition() - at).Length(), theirs = (rp->state.pos - at).Length();
-    return mine + 5.0f < theirs || (std::fabs(mine - theirs) <= 5.0f && Net().IsHost());
+    // about as near: the host's game, between two partners the lower number's (neither moved it, each took the other's)
+    bool tie = Net().IsHost() || (from != Net().HostId() && Net().MyId() < from);
+    return mine + 5.0f < theirs || (std::fabs(mine - theirs) <= 5.0f && tie);
 }
 
 void Handle(uint8_t from, Reader& r) {
@@ -314,8 +335,11 @@ void Handle(uint8_t from, Reader& r) {
 class WorldObjects : public Module {
 public:
     const char* Name() const override { return "WorldObjects"; }
-    void OnInstallHooks() override { Net().SetHandler(proto::G_WORLD_OBJ, &Handle); }
-    void OnSessionEnd() override { g_things.clear(); }
+    void OnInstallHooks() override {
+        Net().SetHandler(proto::G_WORLD_OBJ, &Handle);
+        mem::HookFn(0x405890, &HookRemovePart, &g_origRemovePart, "CIplStore::RemoveIplAndIgnore");
+    }
+    void OnSessionEnd() override { g_things.clear(), g_partOutMs.clear(); }
     void OnGameStarted() override {  // a new world: what was broken came back
         for (Thing& t : g_things) t.following = false;
     }

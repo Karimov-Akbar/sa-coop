@@ -362,15 +362,18 @@ void Off(CPlayerPed* me, CVehicle* v) {
 
 // The host's mission moved the host and takes us along (Players::onHostMove). Attached, our CJ stayed on the vehicle
 // wherever the move put him, and a move into an interior left him on it outside with that interior's world drawn around
-// (found in the 10.11 audit). A seat's rule: with another player still at its wheel the vehicle brings him, out in the
-// street in any case; else he is off it, where he is, and the move takes him. To a start point he is off it in any case.
+// (found in the 10.11 audit). With another player still at its wheel the vehicle brings him, out in the street; else he
+// is off it, where he is, and the move takes him. To a start point he is off it in any case, and into an interior too:
+// no aircraft or boat goes into one, while the driver's copy here still sat at the wheel when the move's word came, its
+// game had taken him out. "Saint Mark's Bistro" moves its pilot out of the Shamal to Liberty City, and the one aboard
+// stayed tied to the plane's copy in the sky, unable to move (#162, 0.3.4).
 bool MovedByHost(bool indoors, bool onFoot) {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
     if (!g_ride.on || !me) return false;
     NetVehicle* nv = Vehicles::Instance().Find(g_ride.car);
     CVehicle* v = nv && Vehicles::Alive(*nv) ? nv->veh : nullptr;
     const RemotePlayer* driver = v && v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
-    if (driver && !onFoot && (!indoors || driver->mode != RemotePlayer::Mode::OnFoot)) return true;
+    if (driver && !onFoot && !indoors) return true;
     ViewOff(v);
     StandForOff(me);
     int h = GetPedRef(me);
@@ -382,16 +385,21 @@ bool MovedByHost(bool indoors, bool onFoot) {
     return false;
 }
 
-// the passenger key found no free seat near: the nearest aircraft or boat another player drives with none for us
-bool Board() {
+// the passenger key found no free seat near: the nearest aircraft or boat another player drives with none for us. `only`:
+// the host's one where its mission put the host, with no seat left (Missions: SeatWithHost), whatever the keys: up in the
+// air beside it our CJ only fell
+bool Board(CVehicle* only) {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
     if (!Net().Online() || g_ride.on || !me || me->InVehicle() || me->AttachedTo() || me->Health() <= 0.0f ||
-        GetPad(0)->DisablePlayerControls || CutsceneOn())
+        (!only && GetPad(0)->DisablePlayerControls) || CutsceneOn())
         return false;
     CPoolHeader* pool = VehiclePool();
     CVehicle* best = nullptr;
     float bestD = 8.0f;
-    for (int i = 0; pool && i < pool->size; ++i) {
+    if (only && (Aircraft(only) || Boat(only)) && only->Status() != 5 && only->Driver() && Players::Instance().FindByPed(only->Driver()) &&
+        (only->GetPosition() - me->GetPosition()).Length() < 150.0f)
+        best = only;
+    for (int i = 0; !only && pool && i < pool->size; ++i) {
         if (pool->byteMap[i] < 0) continue;
         auto* v = (CVehicle*)(pool->objects + (size_t)i * kVehiclePoolElemSize);
         float d = (v->GetPosition() - me->GetPosition()).Length();

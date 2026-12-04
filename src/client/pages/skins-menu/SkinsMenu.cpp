@@ -38,6 +38,8 @@ bool g_reveal = false;
 int g_clickRow = -1;  // a double click: the same row of the same tab
 uint64_t g_clickMs = 0;
 float g_dragX = -1.0f;
+int g_shown = -1;        // the model in the preview
+uint64_t g_movedMs = 0;  // a key last moved the choice then
 std::string g_note;
 bool g_noteError = false;
 uint64_t g_noteUntil = 0;
@@ -77,6 +79,7 @@ void SetSkinsMenuVisible(bool visible) {
     g_visible = visible;
     g_noteUntil = 0;
     g_dragX = -1.0f;
+    g_shown = -1;
     if (visible) {
         if (TheChat().IsOpen()) TheChat().Close();
         skins::Rescan();  // files put into coop\skins meanwhile
@@ -196,6 +199,7 @@ void RenderSkinsMenu() {
     g_viewMs = nowMs;
     if (std::fabs((float)g_scroll - g_view) < 0.01f) g_view = (float)g_scroll;
     const Skin* chosen = n ? items[sel] : nullptr;
+    if (moved) g_movedMs = nowMs;
     g.Clip(cx, cy, listW, listH);
     for (int r = (int)g_view; r < std::min(nr, (int)g_view + shown + 1); ++r) {
         float ry = cy + ((float)r - g_view) * rowH;
@@ -231,9 +235,11 @@ void RenderSkinsMenu() {
         g.Rect(cx + listW - 4 * s, by, 3 * s, bh, kSaMuted);
     }
 
-    // the preview: the chosen model standing, turned by dragging it; an own skin is loaded to be shown
+    // the preview: the chosen model standing, turned by dragging it; an own skin is loaded to be shown. Not while a held
+    // key runs down the list: each row's files were read on the spot, a freeze a row. The row it stops at is shown.
     std::string broken;
-    int model = chosen ? skins::ModelOf(*chosen, &broken) : -1;
+    bool running = chosen && !chosen->file.empty() && nowMs - g_movedMs < 250;
+    int model = running ? g_shown : chosen ? skins::ModelOf(*chosen, &broken) : -1;
     float px = cx + listW + 24 * s, py = y + mh + ch + 62 * s;
     g.Rect(px, py, pv, pv, 0xFF0C1117);
     if (void* tex = model > 0 ? anims::PreviewTexture() : nullptr) g.Image(tex, px, py, pv, pv);
@@ -246,6 +252,9 @@ void RenderSkinsMenu() {
         g_dragX = -1.0f;
     }
     if (model > 0) anims::PreviewModel(model, pv);
+    // the skin shown before goes out of memory now that its body is freed: they all stayed until the window closed, and
+    // the whole list of the packs took 200 MB more
+    if (model > 0 && model != std::exchange(g_shown, model)) skins::LetUnusedGo(chosen);
 
     float ny = footY - sh - 12 * s;
     if (NowMs() < g_noteUntil) g.Text(FONT_SMALL, cx, ny, g_note, g_noteError ? kSaRed : kSaBlue, TEXT_SHADOW);

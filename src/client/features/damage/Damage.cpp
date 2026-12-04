@@ -24,6 +24,7 @@
 //    playing while this one watches, and a mission failed when its people got hurt in the scene.
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "common/api/protocol/Protocol.h"
 #include "common/lib/log/Log.h"
@@ -274,6 +275,72 @@ bool __cdecl HookGenerateDamageEvent(CPed* victim, CEntity* creator, int weapon,
     return g_origGenerateDamage(victim, creator, weapon, damage, piece, dir);
 }
 
+// CFireManager::StartFire(target, creator, size, unused, lifetime, generations): a fire lit on a ped, a car or an
+// object: a flamethrower's (CShotInfo::Update), a molotov's blast (CWorld::SetPedsOnFire) and a fire on the ground
+// taking whoever stands in it (CFire::ProcessFire, with the first fire's creator). A burning player loses health in its
+// own task (CTaskSimplePlayerOnFire: ComputeFireDamage), never through GenerateDamageEvent, so the other player's
+// molotov or flamethrower, replayed here, burned our player to death with friendly fire off. Their fire lights nothing
+// on our player without it (nor on a gunner of the same vehicle), and nothing of ours in a scripted scene, as their
+// hits. The fire the owner's game tells of (Fire.cpp) has no creator and goes through.
+//
+// A fire on the ground spreads by itself (CFire::ProcessFire: CCreepingFire::TryToStartFireAtCoors), and what it starts
+// has no creator; a flamethrower's fire on the ground has none from the start (CWeapon::FireAreaEffect, 3.5-6 m ahead
+// of who fires). Our player standing in the other player's molotov still burned to death that way with the players'
+// damage off (the bots' check of 18.11: the first fire was refused, its spread two seconds later was not). So a fire is
+// "theirs" when another player's copy started it, when a fire of theirs spread into it, or when it began with no
+// creator within a copy's flamethrower reach. The fire manager's 60 slots are reused: every fire started sets its mark.
+constexpr int WEAPON_FLAMETHROWER = 37;
+std::set<uintptr_t> g_theirFires;
+uintptr_t g_fireNow = 0;  // the fire whose CFire::ProcessFire runs
+bool TheirFire(uintptr_t f) { return f && (g_theirFires.count(f) || IsRemotePlayerEntity(Ref<CEntity*>(f + 0x14))); }  // m_pEntityCreator
+void MarkFire(uintptr_t f, bool theirs) {
+    if (theirs) g_theirFires.insert(f);
+    else g_theirFires.erase(f);
+}
+
+using ProcessFireFn = void(__fastcall*)(void*, void*);
+ProcessFireFn g_origProcessFire = nullptr;
+void __fastcall HookProcessFire(void* fire, void* edx) {
+    g_fireNow = (uintptr_t)fire;
+    g_origProcessFire(fire, edx);
+    g_fireNow = 0;
+}
+
+// CFireManager::StartFire(CVector, size, unused, creator, lifetime, generations, unused): a fire on the ground
+using StartFireAtFn = uintptr_t(__fastcall*)(void*, void*, float, float, float, float, uint8_t, CEntity*, uint32_t, int8_t, uint8_t);
+StartFireAtFn g_origStartFireAt = nullptr;
+uintptr_t __fastcall HookStartFireAt(void* mgr, void* edx, float x, float y, float z, float size, uint8_t unused, CEntity* creator,
+                                     uint32_t lifetime, int8_t generations, uint8_t unused2) {
+    uintptr_t fire = g_origStartFireAt(mgr, edx, x, y, z, size, unused, creator, lifetime, generations, unused2);
+    if (!fire) return 0;
+    bool theirs = Net().Online() && (IsRemotePlayerEntity(creator) || TheirFire(g_fireNow));
+    if (Net().Online() && !theirs && !creator && !g_fireNow)
+        for (auto& [id, rp] : Players::Instance().All())
+            theirs = theirs || (rp.ped && IsPedValid(rp.ped) && rp.ped->ActiveWeapon().type == WEAPON_FLAMETHROWER &&
+                                (rp.ped->GetPosition() - CVector{x, y, z}).Length() < 8.0f);
+    MarkFire(fire, theirs);
+    return fire;
+}
+
+using StartFireOnFn = void*(__fastcall*)(void*, void*, CEntity*, CEntity*, float, uint8_t, uint32_t, int8_t);
+StartFireOnFn g_origStartFireOn = nullptr;
+void* __fastcall HookStartFireOn(void* mgr, void* edx, CEntity* target, CEntity* creator, float size, uint8_t unused,
+                                 uint32_t lifetime, int8_t generations) {
+    // theirs: lit by another player's copy, or by a fire of theirs that takes whoever stands in it
+    bool theirs = Net().Online() && (creator ? IsRemotePlayerEntity(creator) : TheirFire(g_fireNow));
+    if (Net().Online() && core::IsPlayerReady() && target) {
+        if (creator && cam::WideScreenOn() && FromOtherSide(creator)) return nullptr;  // see the top of the file
+        if (target == (CEntity*)FindPlayerPed(0) && theirs && (!Net().FriendlyFire() || (creator && SameRide(target, creator)))) {
+            static uint64_t toldMs = 0;  // a flamethrower asks many times a second
+            if (NowMs() - toldMs > 2000) toldMs = NowMs(), LOGD("Another player's fire does not light our player (the players' damage is off)");
+            return nullptr;
+        }
+    }
+    void* fire = g_origStartFireOn(mgr, edx, target, creator, size, unused, lifetime, generations);
+    if (fire) MarkFire((uintptr_t)fire, theirs);
+    return fire;
+}
+
 // CPed::KillPedWithCar(car, impulse, ...): a car knocks a ped down. The driver's game decides it: a mirror that the
 // local player's car hits is sent to its owner (a mirror is collision-proof and would stand like a stone), and the
 // remote player's car here hits nobody by itself, but this game's player with friendly fire.
@@ -327,6 +394,14 @@ void __fastcall HookKillPedWithCar(CPed* ped, void* edx, CVehicle* car, float im
             }
             return;
         }
+        // Our own ped under the copy of a car no player drives: its game tells of the hit as well (TARGET_PED_BY_CAR),
+        // and the ped took both, a mission's one could die of a single knock (18.11 audit). One knock of the two in a
+        // second; the push under impulse 12 (the game's weak branch, 0x5F04C7) hurts nobody and goes on every frame.
+        if (NetPed* own = impulse > 12.0f ? Peds::Instance().Find(ped) : nullptr)
+            if (NetVehicle* nv = Vehicles::Instance().Find(car); nv && Vehicles::Instance().IsMirror(*nv)) {
+                if (NowMs() - own->lastRamMs < 1000) return;
+                own->lastRamMs = NowMs();
+            }
     }
     g_origKillWithCar(ped, edx, car, impulse, flag);
 }
@@ -339,10 +414,16 @@ void __fastcall HookKillPedWithCar(CPed* ped, void* edx, CVehicle* car, float im
 // now (the user's choice, 12.11): another player's copy never begins one here, and our player's tells the victim's game
 // (G_STEALTH), whose player gets the victim's part of it as the game's event handler gives it (0x4C0338): KILL_KNIFE_PED_
 // DAMAGE, then KILL_KNIFE_PED_DIE and the knife's damage. Each side's animation goes to the copies as an activity (Anims).
+// A person of another game is knifed the same way (29.11, "Madd Dogg's Rhymes": the partner's knife from behind killed
+// none of the host's guards): here only its copy got the victim's part, proof against everything, and the owner's game
+// heard nothing. Its game gives the person the victim's part now (kStealthPed form of G_STEALTH).
 constexpr int TASK_SIMPLE_STEALTH_KILL = 1027;
+constexpr uint8_t kStealthPed = 0xFE;  // G_STEALTH's victim: a person, u8 its owner and u16 its net id follow (no player's id)
 using StealthTestFn = bool(__fastcall*)(void*, void*, CPed*, bool);
 StealthTestFn g_origStealthTest = nullptr;
 uint8_t g_stealthVictim = 0xFF;  // our player began a kill of that player's copy: sent once its task is there
+uint8_t g_stealthOwner = 0xFF;   // or of the copy of that game's person g_stealthPed
+uint16_t g_stealthPed = 0;
 uint64_t g_stealthSinceMs = 0;
 bool __fastcall HookTestForStealthKill(void* intel, void* edx, CPed* target, bool full) {
     CPed* self = intel ? Field<CPed*>(intel, 0x00) : nullptr;  // CPedIntelligence::m_pPed
@@ -352,8 +433,11 @@ bool __fastcall HookTestForStealthKill(void* intel, void* edx, CPed* target, boo
     }
     bool ok = g_origStealthTest(intel, edx, target, full);
     // the full test comes with the attack just pressed and the target in place: the caller begins the kill at once
-    if (ok && full && Net().Online() && self == FindPlayerPed(0))
+    if (ok && full && Net().Online() && self == FindPlayerPed(0)) {
         if (const RemotePlayer* rp = Players::Instance().FindByPed(target)) g_stealthVictim = rp->id, g_stealthSinceMs = NowMs();
+        else if (NetPed* np = Peds::Instance().Find(target); np && np->owner != Net().MyId())
+            g_stealthOwner = np->owner, g_stealthPed = np->netId, g_stealthSinceMs = NowMs();
+    }
     return ok;
 }
 
@@ -362,26 +446,63 @@ void* StealthTask(CPed* ped) {  // CTaskManager::FindActiveTaskByType
 }
 
 void SendStealth() {
-    if (g_stealthVictim == 0xFF) return;
+    if (g_stealthVictim == 0xFF && g_stealthOwner == 0xFF) return;
     CPlayerPed* me = FindPlayerPed(0);
-    const RemotePlayer* rp = Players::Instance().Get(g_stealthVictim);
+    const RemotePlayer* rp = g_stealthVictim != 0xFF ? Players::Instance().Get(g_stealthVictim) : nullptr;
     void* task = StealthTask(me);
-    if (task && rp && rp->ped && Field<CPed*>(task, 0x0C) == rp->ped) {  // m_target: the kill of that copy began
+    CPed* target = task ? Field<CPed*>(task, 0x0C) : nullptr;  // m_target: the kill of that copy began
+    NetPed* np = g_stealthOwner != 0xFF && target ? Peds::Instance().Find(target) : nullptr;
+    if (target && rp && rp->ped == target) {
         Writer w(proto::G_STEALTH);
         w.U8(g_stealthVictim);
         w.U8((uint8_t)Field<int32_t>(task, 0x10));  // m_animGrpId: the knife's
         Net().Send(proto::CH_RELIABLE, w);
         LOGI("Our player knifed player %d from behind: its game plays its part", g_stealthVictim);
+    } else if (np && np->owner == g_stealthOwner && np->netId == g_stealthPed) {
+        Writer w(proto::G_STEALTH);
+        w.U8(kStealthPed);
+        w.U8((uint8_t)Field<int32_t>(task, 0x10));
+        w.U8(np->owner);
+        w.U16(np->netId);
+        Net().Send(proto::CH_RELIABLE, w);
+        LOGI("Our player knifed ped %04X of player %d from behind: its game plays the ped's part", np->netId, np->owner);
     } else if (NowMs() - g_stealthSinceMs < 500) {
         return;  // the task comes in this frame's processing
     }
-    g_stealthVictim = 0xFF;
+    g_stealthVictim = g_stealthOwner = 0xFF;
+}
+
+// The victim's part (CTaskSimpleStealthKill: KILL_KNIFE_PED_DAMAGE, then KILL_KNIFE_PED_DIE and the attacker's knife in
+// the damage it adds itself) in the physical response slot, as the game's event handler gives it
+void GiveVictimsPart(CPed* victim, CPed* attacker, int group) {
+    if (void* task = Call<0x61A5A0, void*>(0x20)) {          // CTask::operator new
+        CallMethod<0x6225F0>(task, false, attacker, group);   // CTaskSimpleStealthKill
+        CallMethod<0x681AF0>((uint8_t*)victim->Intelligence() + 4, task, 0, false);  // CTaskManager::SetTask
+    }
+}
+
+void HandlePedKnifed(uint8_t from, int group, Reader& r) {
+    uint8_t owner = r.U8();
+    uint16_t netId = r.U16();
+    if (!r.Ok() || owner != Net().MyId() || !core::IsPlayerReady()) return;
+    const RemotePlayer* rp = Players::Instance().Get(from);
+    CPed* attacker = rp ? rp->ped : nullptr;
+    CPed* ped = Peds::Instance().FindOwned(netId);
+    // as the game's own test (TestForStealthKill): on foot, alive; near the attacker, not in a cutscene, not twice
+    if (!attacker || !ped || !ped->Intelligence() || ped->InVehicle() || ped->Health() < 1.0f || Ref<uint8_t>(0xB5F851) ||
+        StealthTask(ped) || (attacker->GetPosition() - ped->GetPosition()).Length() > 4.0f)
+        return LOGI("Player %d knifed our ped %04X from behind in its game: not here (gone, dead, in a car or far)", from, netId);
+    GiveVictimsPart(ped, attacker, group);
+    LOGI("Player %d knifed our ped %04X from behind: its part of the kill", from, netId);
 }
 
 void HandleStealth(uint8_t from, Reader& r) {
     uint8_t victim = r.U8();
     int group = r.U8();
-    if (!r.Ok() || victim != Net().MyId() || !Net().FriendlyFire() || !core::IsPlayerReady()) return;
+    // the task's animations are looked up by this group in the game's table: none past it (data from the network)
+    if (!r.Ok() || group >= (int)Ref<uint32_t>(0xB4EA28)) return;  // CAnimManager::ms_numAnimAssocDefinitions
+    if (victim == kStealthPed) return HandlePedKnifed(from, group, r);
+    if (victim != Net().MyId() || !Net().FriendlyFire() || !core::IsPlayerReady()) return;
     const RemotePlayer* rp = Players::Instance().Get(from);
     CPlayerPed* me = FindPlayerPed(0);
     CPed* attacker = rp ? rp->ped : nullptr;
@@ -389,11 +510,8 @@ void HandleStealth(uint8_t from, Reader& r) {
     if (!attacker || !me || me->InVehicle() || me->Health() < 1.0f || Ref<uint8_t>(0xB5F851) || StealthTask(me) ||
         (attacker->GetPosition() - me->GetPosition()).Length() > 4.0f || !me->Intelligence())
         return LOGI("Player %d knifed us from behind in its game: not here (gone, dead, in a car or far)", from);
-    if (void* task = Call<0x61A5A0, void*>(0x20)) {           // CTask::operator new
-        CallMethod<0x6225F0>(task, false, attacker, group);    // CTaskSimpleStealthKill: the victim's part
-        CallMethod<0x681AF0>((uint8_t*)me->Intelligence() + 4, task, 0, false);  // CTaskManager::SetTask: physical response
-        LOGI("Player %d knifed us from behind: our part of the kill", from);
-    }
+    GiveVictimsPart(me, attacker, group);
+    LOGI("Player %d knifed us from behind: our part of the kill", from);
 }
 
 using InflictDamageFn = void(__fastcall*)(CVehicle*, void*, CEntity*, int, float, CVector);
@@ -467,7 +585,8 @@ void HandleDamage(uint8_t from, Reader& r) {
     if (weapon <= WEAPON_LAST_MELEE && r.Remaining() >= 2) fightSet = r.U8(), fightMove = r.U8();
     if (!r.Ok() || owner != Net().MyId() || !core::IsPlayerReady() || damage <= 0.0f || damage > 10000.0f) return;
     // the weapon info (80 entries), the ped pieces (to the head, 9) and the four hit directions are read at these unchecked
-    if (weapon > 58 /* WEAPON_FLARE */ || piece > 9 || dir > 3) return;
+    // unchecked: a mod's weapon past them only when our table knows it as well (#143)
+    if ((weapon > 58 /* WEAPON_FLARE */ && !WeaponInTable(weapon)) || piece > 9 || dir > 3) return;
     if (cam::WideScreenOn()) return;  // a scripted scene: the other game's hits are dropped (see the top of the file)
     const RemotePlayer* rp = Players::Instance().Get(from);
     CEntity* attacker = rp ? rp->ped : nullptr;
@@ -498,6 +617,9 @@ void HandleDamage(uint8_t from, Reader& r) {
     } else if (kind == TARGET_PED_BY_CAR) {
         NetVehicle* nv = Vehicles::Instance().Find(by);
         if (CPed* ped = Peds::Instance().FindOwned(netId); ped && nv && Vehicles::Alive(*nv)) {
+            NetPed* np = damage > 12.0f ? Peds::Instance().Find(ped) : nullptr;
+            if (np && NowMs() - np->lastRamMs < 1000) return;  // the car's copy here knocked it already (HookKillPedWithCar)
+            if (np) np->lastRamMs = NowMs();
             KeepWanted keep;
             g_origKillWithCar(ped, nullptr, nv->veh, damage, 0);
             LOGI("A car of player %d hit our ped %04X (impulse %.0f)", from, netId, damage);
@@ -520,6 +642,11 @@ void HandleDamage(uint8_t from, Reader& r) {
         }
         LOGI("Player %d hit us: weapon %d, damage %.0f, health now %.0f", from, weapon, damage, FindPlayerPed(0)->Health());
     } else if (kind == TARGET_PLAYER) {
+        // An NPC's blow, told by the game the NPC is in: a melee one (HookGenerateDamage sends no other) of its own
+        // person, or of one this game knows nothing of. Any weapon from anyone's person killed our player with the
+        // players' damage off.
+        if (weapon > WEAPON_LAST_MELEE) return;
+        if (uint8_t owner = Peds::Instance().OwnerOf(netId); owner != 0xFF && owner != from) return;
         int h = Peds::Instance().HandleOf(netId);
         CPed* npc = h >= 0 ? GetPed(h) : nullptr;
         {
@@ -541,6 +668,8 @@ void HandleDamage(uint8_t from, Reader& r) {
         int h = Peds::Instance().HandleOf(netId);  // its copy here: a civilian, it counts as what its owner has
         if (CPed* ped = h >= 0 ? GetPed(h) : nullptr) {
             NetPed* np = Peds::Instance().Find(ped);
+            // the kill of its own ped alone: any game's word credited us kills of anyone's (the count, respect, a gang war)
+            if (!np || np->owner != from) return;
             int32_t type = ped->PedType();
             if (np) ped->PedType() = np->pedType;
             HookRegisterKill(ped, FindPlayerPed(0), weapon, piece != 0);
@@ -652,6 +781,9 @@ public:
     const char* Name() const override { return "Damage"; }
     void OnInstallHooks() override {
         mem::HookFn(0x73A530, &HookGenerateDamageEvent, &g_origGenerateDamage, "CWeapon::GenerateDamageEvent");
+        mem::HookFn(0x53A050, &HookStartFireOn, &g_origStartFireOn, "CFireManager::StartFire (entity)");
+        mem::HookFn(0x539F00, &HookStartFireAt, &g_origStartFireAt, "CFireManager::StartFire (place)");
+        mem::HookFn(0x53A570, &HookProcessFire, &g_origProcessFire, "CFire::ProcessFire");
         mem::HookFn(0x6D7C90, &HookInflictDamage, &g_origInflictDamage, "CVehicle::InflictDamage");
         mem::HookFn(0x5F0360, &HookKillPedWithCar, &g_origKillWithCar, "CPed::KillPedWithCar");
         mem::HookFn(0x601E00, &HookTestForStealthKill, &g_origStealthTest, "CPedIntelligence::TestForStealthKill");
@@ -670,6 +802,8 @@ public:
     void OnPostProcess() override {
         if (Net().Online()) SendStealth();
     }
+    void OnSessionEnd() override { g_theirFires.clear(); }
+    void OnGameStarted() override { g_theirFires.clear(); }  // the new world's fires are other ones in the same slots
 };
 
 Damage g_damage;

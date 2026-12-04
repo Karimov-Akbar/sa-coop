@@ -583,6 +583,9 @@ public:
     }
     void OnGameStarted() override { g_host = {}, g_part = {}, g_clock = {}; }
     void OnPeerLeave(uint8_t id) override {
+        // the host gone in the middle of its contest while a dedicated server goes on: our part of it ends as with the
+        // session (the camera and the HUD of the lowrider stayed, and as the next host our game never left it)
+        if (id == Net().HostId() && !Net().IsHost()) return OnSessionEnd();
         g_host.took.erase(id);
         g_host.joined = !g_host.took.empty();
         if (!g_host.joined) ReleaseHold();

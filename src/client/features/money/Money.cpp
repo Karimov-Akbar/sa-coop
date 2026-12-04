@@ -32,14 +32,17 @@ std::map<uint8_t, int64_t> g_unsure;   // our gifts to each that have not come t
 struct Incoming {
     uint8_t from;
     int32_t amount;
-    bool share;  // the courier's money, no gift
+    bool share;        // the courier's money, no gift
+    std::string back;  // our own gift that never came: the name of who it was for
 };
 std::vector<Incoming> g_incoming;  // come while our world was loading
 int32_t g_sent = INT32_MIN;
 uint64_t g_sentMs = 0;
 
 int32_t& Mine() { return PlayerInfos()[0].money; }
-bool Ready() { return core::IsPlayerReady() && flow::InSharedWorld() && !flow::HostWorldLoading(); }
+// ProfileApplied: money taken in a new world's first frame, before the partner's profile was put over it, was gone
+// with the profile's own sum (and the giver had its answer by then)
+bool Ready() { return core::IsPlayerReady() && flow::InSharedWorld() && !flow::HostWorldLoading() && ProfileApplied(); }
 
 void Send(uint8_t op, uint8_t to, int32_t amount) {
     Writer w(proto::G_MONEY);
@@ -51,7 +54,11 @@ void Send(uint8_t op, uint8_t to, int32_t amount) {
 
 void Take(const Incoming& in) {
     Mine() = (int32_t)std::min<int64_t>((int64_t)Mine() + in.amount, kMaxMoney);
-    if (in.share) {
+    if (!in.back.empty()) {
+        ui::TheChat().AddSystem(Format(TR("Деньги не дошли до игрока %s: $%d вернулись к вам.", "The money did not reach %s: $%d came back to you."),
+                                       in.back.c_str(), in.amount));
+        LOGI("Gift of $%d to player %d never came: given back", in.amount, in.from);
+    } else if (in.share) {
         ui::TheChat().AddSystem(Format(TR("Ваша доля денег курьера: $%d.", "Your share of the courier's cash: $%d."), in.amount));
         LOGI("Courier share: $%d", in.amount);
     } else {
@@ -71,10 +78,10 @@ void Handle(uint8_t from, Reader& r) {
         g_money[from] = amount;
     } else if ((op == OP_GIVE || op == OP_SHARE) && amount > 0 && amount <= kMaxMoney) {
         if (to != Net().MyId() || (op == OP_SHARE && from != Net().HostId())) return;
-        Incoming in{from, amount, op == OP_SHARE};
+        Incoming in{from, amount, op == OP_SHARE, {}};
         if (Ready()) Take(in);
         else g_incoming.push_back(in);
-    } else if (op == OP_GOT && to == Net().MyId()) {
+    } else if (op == OP_GOT && to == Net().MyId() && amount > 0) {
         if (auto it = g_unsure.find(from); it != g_unsure.end() && (it->second -= amount) <= 0) g_unsure.erase(it);
     }
 }
@@ -91,11 +98,12 @@ public:
         if (it == g_unsure.end()) return;
         int32_t back = (int32_t)it->second;
         g_unsure.erase(it);
-        if (back <= 0 || !core::IsPlayerReady()) return;
-        Mine() = (int32_t)std::min<int64_t>((int64_t)Mine() + back, kMaxMoney);
-        ui::TheChat().AddSystem(Format(TR("Деньги не дошли до игрока %s: $%d вернулись к вам.", "The money did not reach %s: $%d came back to you."),
-                                       Net().PeerName(id).c_str(), back));
-        LOGI("Gift of $%d to player %d never came: given back", back, id);
+        if (back <= 0) return;
+        // with our own world loading it waits as a gift does: it was dropped then, and the money was nobody's
+        std::string who = Net().PeerName(id);
+        Incoming in{id, back, false, who.empty() ? "?" : who};
+        if (Ready()) Take(in);
+        else g_incoming.push_back(in);
     }
     void OnPostProcess() override {
         if (!Net().Online() || !core::IsPlayerReady()) return;

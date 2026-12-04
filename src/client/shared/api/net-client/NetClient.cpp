@@ -41,10 +41,10 @@ int ENET_CALLBACK Intercept(ENetHost* h, ENetEvent*) {
 // Tells the host (through the signalling channel) where our socket is seen from the internet, so it can
 // open its NAT for us, and opens ours towards it. A host with UPnP is reachable without this.
 // The host's TURN relay (if it runs one) is announced on the same channel: "RELAY ip:port".
-ENetAddress FindRelay(const std::string& code) {
+ENetAddress FindRelay(uint64_t secret) {
     ENetAddress relay{};
     nat::HttpResponse r =
-        nat::HttpRequest("GET", std::string(nat::kDefaultSignalUrl) + "/" + nat::SignalTopic(code) + "/json?poll=1&since=all");
+        nat::HttpRequest("GET", std::string(nat::kDefaultSignalUrl) + "/" + nat::SignalTopic(secret) + "/json?poll=1&since=all");
     for (size_t at = 0; r.status == 200 && (at = r.body.find("\"message\":\"RELAY ", at)) != std::string::npos; ++at) {
         size_t start = at + 17, end = r.body.find('"', start);
         nat::Endpoint ep;
@@ -53,11 +53,15 @@ ENetAddress FindRelay(const std::string& code) {
     return relay;
 }
 
-void PrepareNat(ENetHost* client, ENetAddress& server, ENetAddress& relay, const std::string& code) {
+// quit: the game's thread waits for this one in Stop(), and "Cancel" held the game still for all of it: five STUN servers
+// 1.5 s each, then two requests to the signalling server of 6 s a phase when it does not answer. Between the steps it
+// ends now; a request already going is waited out.
+void PrepareNat(ENetHost* client, ENetAddress& server, ENetAddress& relay, uint64_t secret, const std::atomic<bool>& quit) {
     client->intercept = &Intercept;
     g_mapped = {};
     g_signalFailed = false;
     for (const std::string& s : nat::StunServers()) {
+        if (quit) return;
         size_t colon = s.rfind(':');
         ENetAddress stun{};
         if (enet_address_set_host(&stun, s.substr(0, colon).c_str()) != 0) continue;
@@ -68,30 +72,43 @@ void PrepareNat(ENetHost* client, ENetAddress& server, ENetAddress& relay, const
         ENetBuffer buf{sizeof(req), req};
         enet_socket_send(client->socket, &stun, &buf, 1);
         ENetEvent ev;
-        for (int i = 0; i < 30 && g_stunWaiting; ++i) enet_host_service(client, &ev, 50);
+        for (int i = 0; i < 30 && g_stunWaiting && !quit; ++i) enet_host_service(client, &ev, 50);
         if (g_mapped.Valid()) break;
     }
     g_stunWaiting = false;
+    if (quit) return;
     if (g_mapped.Valid()) {
-        bool ok = nat::SignalPublish(nat::kDefaultSignalUrl, nat::SignalTopic(code), "PUNCH " + g_mapped.ToString());
+        bool ok = nat::SignalPublish(nat::kDefaultSignalUrl, nat::SignalTopic(secret), "PUNCH " + g_mapped.ToString());
         g_signalFailed = !ok;
-        LOGI("Наш внешний адрес: %s. Хост %s", g_mapped.ToString().c_str(), ok ? "оповещён" : "не оповещён (нет связи с ntfy)");
-        if (ok) relay = FindRelay(code);  // the host allows our address on its relay when it gets the message
-        if (relay.host) LOGI("У хоста есть ретранслятор: %s", nat::Endpoint{relay.host, relay.port}.ToString().c_str());
+        // addresses in the log without their last two numbers: players post it when something fails
+        LOGI("Наш внешний адрес: %s. Хост %s", g_mapped.ForLog().c_str(), ok ? "оповещён" : "не оповещён (нет связи с ntfy)");
+        if (ok && !quit) relay = FindRelay(secret);  // the host allows our address on its relay when it gets the message
+        if (relay.host) LOGI("У хоста есть ретранслятор: %s", nat::Endpoint{relay.host, relay.port}.ForLog().c_str());
     } else {
         LOGW("Внешний адрес не определён (STUN недоступен). Подключаемся напрямую");
     }
     if (g_mapped.Valid() && g_mapped.ip == server.host) {
-        // the same public address as the host: most NATs cannot loop back, look for it in our network
+        // The same public address as the host: most NATs cannot loop back, look for it in our network. Asked once and
+        // waited for a second, the one broadcast was often lost on Wi-Fi (nothing sends it again): the join went by
+        // the router's outer address then, and that connection fell within 5 to 20 s, time after time (a phone's,
+        // 30.11.2026). Asked every 200 ms for 2 s, to all of the network and to our own /24 (some routers pass only the
+        // second).
         g_lanServer = {};
         enet_socket_set_option(client->socket, ENET_SOCKOPT_BROADCAST, 1);
         ENetBuffer disc{sizeof(nat::kDiscoverMagic) - 1, (void*)nat::kDiscoverMagic};
-        for (enet_uint16 port : {(enet_uint16)7788, server.port}) {
-            ENetAddress bc{ENET_HOST_BROADCAST, port};
-            enet_socket_send(client->socket, &bc, &disc, 1);
-        }
+        uint32_t own = nat::LocalIp();
         ENetEvent ev;
-        for (int i = 0; i < 20 && !g_lanServer.host; ++i) enet_host_service(client, &ev, 50);
+        for (int round = 0; round < 10 && !g_lanServer.host && !quit; ++round) {
+            for (enet_uint16 port : {(enet_uint16)7788, server.port}) {
+                ENetAddress bc{ENET_HOST_BROADCAST, port};
+                enet_socket_send(client->socket, &bc, &disc, 1);
+                if (own) {
+                    ENetAddress subnet{own | htonl(0xFF), port};
+                    enet_socket_send(client->socket, &subnet, &disc, 1);
+                }
+            }
+            for (int i = 0; i < 4 && !g_lanServer.host && !quit; ++i) enet_host_service(client, &ev, 50);
+        }
         if (g_lanServer.host) {
             char ip[64];
             enet_address_get_host_ip(&g_lanServer, ip, sizeof(ip));
@@ -99,6 +116,7 @@ void PrepareNat(ENetHost* client, ENetAddress& server, ENetAddress& relay, const
             server = g_lanServer;
             return;
         }
+        LOGW("Хост с нашим внешним адресом в локальной сети не ответил. Идём через внешний адрес");
     }
     ENetBuffer punch{sizeof(nat::kPunchMagic) - 1, (void*)nat::kPunchMagic};
     for (int i = 0; i < 3; ++i) enet_socket_send(client->socket, &server, &punch, 1);
@@ -164,15 +182,16 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
     }
     enet_host_compress_with_range_coder(client);
     client->mtu = net::kMtu;
+    net::Limit(client);
     ENetAddress addr{}, relay{};
     nat::Endpoint codeEp;
-    uint8_t key = 0;
-    g_viaCode = nat::ParseInviteCode(host, codeEp, key);
+    uint64_t secret = 0;
+    g_viaCode = nat::ParseInviteCode(host, codeEp, secret);
     if (g_viaCode) {
         addr.host = codeEp.ip;
         addr.port = codeEp.port;
-        LOGI("Код приглашения: хост %s", codeEp.ToString().c_str());
-        PrepareNat(client, addr, relay, host);
+        LOGI("Код приглашения: хост %s", codeEp.ForLog().c_str());
+        PrepareNat(client, addr, relay, secret, m_quit);
     } else if (enet_address_set_host(&addr, host.c_str()) != 0) {
         LOGE("Не удалось определить адрес сервера \"%s\"", host.c_str());
         enet_host_destroy(client);
@@ -198,7 +217,7 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
     }
     // a lossy line (2-6 %) dropped the connection now and then: 15 s before a silent peer counts as gone, 20 s at most
     enet_peer_timeout(peer, 0, 15000, 20000);
-    LOGI("Подключение к %s:%u...", host.c_str(), port);
+    LOGI("Подключение к %s:%u...", g_viaCode ? "хосту по коду" : nat::IpForLog(host).c_str(), g_viaCode ? codeEp.port : port);
 
     std::vector<Packet> outLocal;
     bool connected = false;

@@ -22,12 +22,14 @@ struct Config {
     bool partnerTeleport = true;  // the partners may use /tp and /tphere
     bool sharedLife = false;      // a partner's death fails the host's story mission
     bool partnerCheats = true;    // the partners' cheat codes work
+    bool phoneHost = false;       // the server runs inside a phone's game, whose player is the host (Welcome::phoneHost)
     uint16_t port = 7788;
     int maxPlayers = 2;
     std::wstring dataDir;    // profiles/, world/
     std::wstring worldFile;  // optional initial world save (passed by the launcher)
     bool newGame = false;    // the host starts a new game: the stored world belongs to an older one
     std::string hostName;    // nickname that gets the host role (empty = first player)
+    std::string hostToken;   // the game that started this server shows it in its hello and is the host
     bool internet = true;    // UPnP + STUN + invite code + hole punching
     std::string turn;        // optional TURN relay for friends behind any NAT (see TurnRelay)
 };
@@ -49,6 +51,12 @@ struct Player {
     uint32_t uploadCrc = 0;
     std::string uploadLabel;
     uint64_t sentBytes = 0;  // what went to it since the last traffic line of the log (relayed, the world)
+    uint64_t relayBytes = 0, relayWindowMs = 0;  // what it had relayed in the last 10 s (Relay: a flood is kicked)
+    // for the log of a timeout: when its last packet came, and its connection as ENet had it at the last look (ENet
+    // resets the peer before it tells of the end): the last acknowledgement on ENet's clock, the round trip, the
+    // throttle (of 32), the loss, the reliable bytes not yet acknowledged
+    uint64_t lastPacketMs = 0;
+    uint32_t ackTime = 0, rtt = 0, throttle = 0, loss = 0, inTransit = 0;
 };
 
 class Server {
@@ -121,6 +129,13 @@ private:
     uint64_t m_worldWantedTime = 0;        // when the host was asked for a fresh snapshot (0 = not asked)
     bool m_prologue = false;               // the host plays a new game's prologue: partners wait for its end
     uint32_t m_gameId = 0;                 // the host's game (C_GAME_ID): whose profiles the partners get
+
+    // wrong passwords by address: three in a row keep it out for a minute
+    struct Guess {
+        int fails = 0;
+        uint64_t lastMs = 0, untilMs = 0;
+    };
+    std::map<uint32_t, Guess> m_guesses;
 
     std::mutex m_cmdMutex;
     std::vector<std::string> m_cmdQueue;

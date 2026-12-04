@@ -41,7 +41,7 @@ uint64_t g_pollMs = 0;
 // the blip the map menu placed, while it is still in use
 bool LocalWaypoint(CVector2D& out) {
     int h = Ref<int32_t>(kTargetBlip);
-    if (!h) return false;
+    if (!h || (h & 0xFFFF) >= 175) return false;  // the radar has 175 traces (as Gps.cpp)
     uintptr_t t = 0xBA86F0 + (h & 0xFFFF) * 0x28;  // CRadar::ms_RadarTrace
     if (!(Ref<uint8_t>(t + 0x25) & 2) || Ref<uint16_t>(t + 0x14) != (uint16_t)(h >> 16)) return false;  // in use, counter
     const CVector& p = Ref<CVector>(t + 0x08);

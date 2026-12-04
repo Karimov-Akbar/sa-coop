@@ -150,6 +150,7 @@ void TurnRelay::Stop() {
 void TurnRelay::AllowPeer(uint32_t ipNet) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_allowed.insert(ipNet);
+    m_permitted.erase(ipNet);  // asked for again with the joiner's next try (RefreshPermissions)
 }
 
 nat::Endpoint TurnRelay::Relayed() {
@@ -188,7 +189,7 @@ bool TurnRelay::Credentials() {
         m_password = m_spec.substr(5 + p[0].size() + p[1].size() + p[2].size() + 3);  // may contain ':'
     }
     if (m_host.empty() || m_user.empty()) {
-        LOGW("TURN: непонятная настройка turn = %s", m_spec.c_str());
+        LOGW("TURN: непонятная настройка turn в server.ini");  // not the text itself: it holds a key or a password
         return false;
     }
     addrinfo hints{}, *res = nullptr;
@@ -280,7 +281,7 @@ void TurnRelay::OnTurnPacket(const uint8_t* data, size_t len) {
         peer.reportMs = NowMs();
         char ip[32];
         inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip));
-        LOGI("TURN: игрок %s:%u подключается через ретранслятор", ip, ntohs(from.sin_port));
+        LOGI("TURN: игрок %s:%u подключается через ретранслятор", nat::IpForLog(ip).c_str(), ntohs(from.sin_port));
     }
     peer.lastMs = NowMs();
     const Bytes& d = p.attrs[A_DATA];
@@ -296,14 +297,17 @@ void TurnRelay::RefreshPermissions() {
         want = m_allowed;
     }
     if (want.empty()) return;
-    std::vector<Bytes> attrs;
+    // An address a request: one the relay refuses failed the whole list, the friends' permissions with it. And the
+    // list is done with as it stands: left "not permitted" after a refusal, it went out again every 100 ms, a line in
+    // the log each time. A refused address is asked for again with its joiner's next try, or with the next renewal.
     for (uint32_t ip : want) {
         sockaddr_in a{};
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = ip;
-        attrs.push_back(XorAddr(A_PEER, a));
+        Request(CREATE_PERMISSION, {XorAddr(A_PEER, a)}, nullptr);
     }
-    if (Request(CREATE_PERMISSION, attrs, nullptr)) m_permitted = want;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_permitted = want;
 }
 
 void TurnRelay::Thread() {
@@ -323,12 +327,15 @@ void TurnRelay::Thread() {
         const Bytes& l = p.attrs[A_LIFETIME];
         m_lifetime = (uint32_t)l[0] << 24 | l[1] << 16 | l[2] << 8 | l[3];
     }
-    if (!ParseXorAddr(p.attrs[A_RELAYED], relayed)) return;
+    if (!ParseXorAddr(p.attrs[A_RELAYED], relayed)) {
+        closesocket(m_sock);
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_relayed.ip = relayed.sin_addr.s_addr;
         m_relayed.port = ntohs(relayed.sin_port);
-        LOGI("TURN: адрес ретранслятора %s (сервер %s)", m_relayed.ToString().c_str(), m_host.c_str());
+        LOGI("TURN: адрес ретранслятора %s (сервер %s)", m_relayed.ForLog().c_str(), m_host.c_str());
     }
 
     uint64_t refreshAt = NowMs() + std::max<uint32_t>(m_lifetime, 120) * 500, permissionsAt = NowMs() + 240000;
@@ -359,7 +366,7 @@ void TurnRelay::Thread() {
             if (now - peer.reportMs < 30000 || !(peer.toCount || peer.fromCount)) continue;
             char ip[32];
             inet_ntop(AF_INET, &peer.addr.sin_addr, ip, sizeof(ip));
-            LOGI("TURN: %s:%u за %u с: другу %u пакетов (%llu КБ, до %u байт), от друга %u (%llu КБ)", ip,
+            LOGI("TURN: %s:%u за %u с: другу %u пакетов (%llu КБ, до %u байт), от друга %u (%llu КБ)", nat::IpForLog(ip).c_str(),
                  ntohs(peer.addr.sin_port), (unsigned)((now - peer.reportMs) / 1000), peer.toCount, peer.toBytes / 1024,
                  peer.toMax, peer.fromCount, peer.fromBytes / 1024);
             peer.toCount = peer.fromCount = peer.toMax = 0;

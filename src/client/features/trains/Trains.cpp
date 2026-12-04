@@ -16,6 +16,7 @@
 #include "common/lib/util/Util.h"
 #include "entities/mission/Mission.h"
 #include "entities/player/Players.h"
+#include "entities/vehicle/StateAge.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/game/Game.h"
 #include "shared/game/Script.h"
@@ -52,11 +53,18 @@ uint64_t g_sendMs = 0;
 bool g_copying = false;                // a copy is being made: not ours
 
 // the other games'
+// Where the train is now is the state's distance moved on by its age. The age was counted from the state's arrival, and
+// states do not arrive evenly: each one put the copy back or on by its speed times the difference, and a player riding it
+// in "Catalyst" saw it and its crates go back and forth (29.11). The state carries its sender's clock (after its fields:
+// a build without it is read as before), and the age is the vehicles' one (StateAge.h).
 struct Copy {
     CVehicle* engine;
     uint8_t kind;
     float rail, speed;
     uint64_t ms;
+    stateage::Clock clock = {};
+    uint32_t sent = 0;
+    bool timed = false;  // the sender's clock came with the last state
 };
 std::map<uint32_t, Copy> g_copies;  // by owner << 16 | its id
 bool g_randomOff = false;           // we switched the random trains off
@@ -133,6 +141,7 @@ void SendOurs() {
         w.F32(RailDistance(t));
         w.F32(Speed(t));
         w.Vec({p.x, p.y, p.z});
+        w.U32((uint32_t)NowMs());  // the state's age at the other end (Copy)
         Net().Send(proto::CH_STATE, w);
         ++it;
     }
@@ -241,6 +250,8 @@ void HandleTrain(uint8_t from, Reader& r) {
     bool clockwise = r.U8() != 0;
     float rail = r.F32(), speed = r.F32();
     Vec3 p = r.Vec();
+    bool timed = r.Remaining() >= 4;
+    uint32_t sent = timed ? r.U32() : 0;
     if (!r.Ok() || kind > 15 || track < 0 || track > 3) return;  // CTrain's kinds and tracks
     // CTrain::ProcessControl brings the distance back onto the track a length at a time: NaN or a huge one froze it
     if (!std::isfinite(rail) || !std::isfinite(speed) || std::fabs(rail) > 1e6f || std::fabs(speed) > 50.0f) return;
@@ -260,6 +271,9 @@ void HandleTrain(uint8_t from, Reader& r) {
         for (int model : kTrainModels)
             if (!IsModelLoaded(model)) RequestModel(model), loaded = false;
         if (!loaded) return;
+        // room for its carriages past the vehicles kept for the game, as for every other copy: CreateMissionTrain takes
+        // a slot for each one with no look at the pool (three or four players' cars and their copies fill it)
+        if (!HasRoom(VehiclePool(), kKeepVehicles + 8, "vehicle")) return;
         CVehicle *first = nullptr, *last = nullptr;
         g_copying = true;
         g_origCreateTrain(at, clockwise, kind, &first, &last, node, track, true);
@@ -272,6 +286,8 @@ void HandleTrain(uint8_t from, Reader& r) {
     it->second.rail = rail;
     it->second.speed = speed;
     it->second.ms = NowMs();
+    it->second.timed = timed;
+    if (timed) stateage::Arrived(it->second.clock, sent, it->second.ms), it->second.sent = sent;
 }
 
 // the partner near the host makes no random trains: the host's game makes them for both
@@ -376,7 +392,8 @@ public:
             CPed* drv = c.engine->Driver();
             c.engine->DoorLock() = (drv && drv->IsPlayer()) || HostMissionRecent(0) ? 2 : 1;  // CARLOCK_LOCKED, CARLOCK_UNLOCKED
             Speed(c.engine) = c.speed;
-            RailDistance(c.engine) = c.rail + c.speed * (float)(NowMs() - c.ms) / 20.0f;
+            float ms = c.timed ? stateage::Age(c.clock, c.sent, NowMs(), 3.0f) * 1000.0f : (float)(NowMs() - c.ms);
+            RailDistance(c.engine) = c.rail + c.speed * ms / 20.0f;
             ++it;
         }
         // ours the other player drives: where its game has it, kept as a mission's from the clear-out far from our camera

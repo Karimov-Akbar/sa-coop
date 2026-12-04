@@ -34,13 +34,25 @@ std::vector<SaveSlotInfo> ListSaveSlots();
 void Update();             // per frame
 void OnGameStarted();
 void OnGameShutdown();
-void OnWorldReceived(const std::vector<uint8_t>& data);
+// progress: the game we play, later (the host's story moved on, or a fresh snapshot after the server's stored one): it
+// loads at the next mission's start point; else it is another world than ours (the host loaded a save) and loads as soon
+// as it can
+void OnWorldReceived(const std::vector<uint8_t>& data, bool progress);
+// the game closes: the host's server stops as on a disconnect
+void OnGameExit();
 void RequestFreshWorld();  // host: the server asked for a fresh snapshot
 void OnHostInPrologue();   // partner: the host plays a new game's prologue alone, the partner waits for its end
 void OnWorldNone();        // partner: no world to load yet, the server sends it when the host has its game
 void OnNewGameFromHost();  // partner: the prologue is over (no save of it yet): a new game of its own, next to the host
 bool IsFollower();         // partner: in that new game until the host's first save arrives
 bool InHostWorld();
+// partner: the host plays on a phone, whose world comes as no PC save: we play our own, with the host's story in it
+// (features/host-vars). The world's numbered things differ there (pickups, tags, purchases): those are each player's.
+bool PhoneHost();
+// partner of a phone host: while the host's story values are on ours (host-vars says so), our own world's story threads
+// stand still (Missions' HookScriptProcess asks)
+void SetHostStoryOn(bool on);
+bool HoldsOwnStory(const void* script);
 bool HostWorldWaiting();  // partner: the host's world after its progress waits to load (at the next mission's start point)
 bool HostWorldLoading();  // partner: and loads now (the screen going dark for it, or the load itself)
 // online and in the world both games share: the host always, a partner once it plays the host's world (before that

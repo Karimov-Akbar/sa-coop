@@ -262,7 +262,18 @@ int __cdecl HookSelectDevice() {
     if (cfg.skipIntro && game::GameState() == game::GAME_STATE_INITIAL) {
         game::Ref<int32_t>(game::addr::GameState) = game::GAME_STATE_FRONTEND_LOADING;
     }
+    if (!r) LOGE("The game found no video mode to start with (psSelectDevice): it closes");
     return r;
+}
+
+// RsRwInitialize starts Direct3D here, and the game ends without a word when it fails: a partner's game closed half a
+// second after every start following a crash in the video driver (#156), and the log stopped at the mod's start.
+using EngineStartFn = int(__cdecl*)();
+EngineStartFn g_origEngineStart = nullptr;
+int __cdecl HookEngineStart() {
+    int ok = g_origEngineStart();
+    if (!ok) LOGE("Direct3D did not start (RwEngineStart): the game closes");
+    return ok;
 }
 
 // ---------------------------------------------------------------- windowed: fake desktop size
@@ -330,6 +341,46 @@ void __cdecl HookRequestMotionGroupAnims() {
 // CClothes::ConstructPedModel builds the player's clump on its model's texture dictionary. With that one gone (a mod's
 // streaming in a player's build) CClothesBuilder::CreateSkinnedClump went through a null one: the game crashed on the
 // balaclava of "Home Invasion" (RwTexDictionaryForAllTextures, 0x7F3737). The model stays as it was then.
+// CClothesBuilder::ConstructTextures takes each clothing texture of the player through this: the texture's TXD of
+// player.img is loaded into a spare slot and its first texture laid onto the one built so far. A TXD that did not load
+// (probably its name missing from player.img: RequestTxd then finds no entry and asks for whatever its stack held, a
+// guess from the code) left the slot empty,
+// and GetFirstTexture crashed on it (RwTexDictionaryForAllTextures, 0x7F3737: twice for the partner of #145 as the mod
+// rebuilt its CJ, 17.11). That layer is skipped as an empty one (-1) is: the chain goes on with the next.
+using TxdTextureFn = void*(__cdecl*)(void*, int, uint32_t, int*);
+TxdTextureFn g_origTxdTexture = nullptr;
+void* __cdecl HookTxdTexture(void* dst, int txd, uint32_t nextKey, int* nextTxd) {
+    if (txd != -1) {
+        game::Call<0x40EA10>(true);  // CStreaming::LoadAllRequestedModels, as the game's own does first
+        auto* txds = game::Ref<game::CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool
+        bool there = txds && txd >= 0 && txd < txds->size && txds->byteMap[txd] >= 0 &&
+                     game::Ref<void*>((uintptr_t)txds->objects + (uintptr_t)txd * 0xC);  // TxdDef::m_pRwDictionary
+        if (!there) {
+            static int told = 0;
+            if (told++ < 5) LOGW("A clothing texture of the player did not load (TXD slot %d): left out (the game would have crashed)", txd);
+            if (txd >= 0) game::Call<0x4089A0>(txd + 20000);  // CStreaming::RemoveModel: the slot is free for the next
+            return g_origTxdTexture(dst, -1, nextKey, nextTxd);
+        }
+    }
+    return g_origTxdTexture(dst, txd, nextKey, nextTxd);
+}
+
+// That guess holds (REA, 29.11): CClothesBuilder::RequestTxd (0x5A4220) leaves CDirectory::FindItem's answer unread and
+// streams whatever its stack held for an offset and a size. Another time the streamer read that for ever: the game hung
+// in CStreaming::ProcessLoadingChannel as the mod built the other player's copy (#163, a TXD slot of 298077540 sectors).
+// A name player.img lacks is no texture (-1), as a key of 0 is: the callers skip it as an empty layer. The look itself is
+// checked before it is put on (TakeOffUnknownClothes); this keeps the rest (a mod's clothes, a cheat) from hanging.
+using RequestTxdFn = int(__cdecl*)(uint32_t);
+RequestTxdFn g_origRequestTxd = nullptr;
+int __cdecl HookRequestTxd(uint32_t key) {
+    if (key && !game::ClothesPieceKnown(key, false)) {
+        static int told = 0;
+        if (told++ < 5) LOGW("Clothing texture %08X is not in player.img: left out (the game would have streamed nothing for ever)", key);
+        return -1;
+    }
+    return g_origRequestTxd(key);
+}
+
 using ConstructPedModelFn = void(__cdecl*)(uint32_t, void*, const void*, bool);
 ConstructPedModelFn g_origConstructPedModel = nullptr;
 void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* old, bool cutscene) {
@@ -917,6 +968,95 @@ void __fastcall HookForAllFrames(void* data, void* edx, void* callback, void* up
     g_origForAllFrames(data, edx, callback, update);
 }
 
+// The game runs 96 scripts at most (CTheScripts::ScriptsArray, 0xE0 bytes each), and CTheScripts::StartNewScript takes the
+// first idle one without a check: with none left it read address 4 and the game crashed (0x156A2A7 of the stub). The
+// partner's game crashed so three times as a host's cutscene began (#145, 0.3.4): an object of the map made real there
+// (CPopulation::ConvertToRealObject) started its script brain (CScriptsForBrains::StartNewStreamedScriptBrain). What
+// filled the pool the logs did not show. A brain is the one start that can wait: its entity stays in the brains'
+// waiting list (CScriptsForBrains::StartOrRequestNewStreamedScriptBrain put it there, flag 0x100000 of an object, 0x1000000
+// of a ped), and CTheScripts::ProcessWaitingForScriptBrainArray tries it again every frame. So a brain does not take the
+// last few slots: those stay for the story's own threads (START_NEW_SCRIPT, a mission's launch), which cannot wait.
+constexpr int kScriptReserve = 8;
+int IdleScripts() {
+    int n = 0;
+    for (void* s = game::Ref<void*>(0xA8B428); s && n < 96; s = game::Field<void*>(s, 0x00)) ++n;  // CTheScripts::pIdleScripts
+    return n;
+}
+using BrainStartFn = void(__fastcall*)(void*, void*, uint8_t, void*, uint8_t);
+BrainStartFn g_origBrainStart = nullptr;
+void __fastcall HookBrainStart(void* brains, void* edx, uint8_t index, void* entity, uint8_t flag) {
+    if (int idle = IdleScripts(); idle < kScriptReserve) {
+        static uint64_t toldMs = 0;
+        if (NowMs() - toldMs > 10000) {
+            toldMs = NowMs();
+            std::string names;  // the pool's own threads: the active list has CLEO's scripts too, which are not in it
+            const uintptr_t pool = 0xA8B430;
+            for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::Field<void*>(s, 0x00))
+                if ((uintptr_t)s >= pool && (uintptr_t)s < pool + 96 * 0xE0)
+                    names += std::string(game::Field<char[8]>(s, 0x08), strnlen(game::Field<char[8]>(s, 0x08), 8)) + ' ';
+            LOGW("Script brain %u waits: %d of 96 script slots left (the game would have crashed with none). The pool runs: %s",
+                 index, idle, names.c_str());
+        }
+        return;
+    }
+    g_origBrainStart(brains, edx, index, entity, flag);
+}
+
+// A car part hangs on a frame of its car that the car's model names for its kind (CVehicle::AddUpgrade 0x6DFA20:
+// CClumpModelInfo::GetFrameFromId with UpgradePosnDesc's frame id), and CVehicle::CreateUpgradeAtomic adds it there
+// untested: a model without that frame crashed RwFrameAddChild (0x7F0BF7, reading 0x98 of a null frame). A player's game
+// crashed so four times on 21.11 (0.3.4, a part put on by a script command) and twice on 26.11 as it drove up to its
+// hideout garage (CStoredCar::RestoreCar giving the stored car its parts back). carmods.dat allows the part, the model of
+// a car mod lacks its place. The part is left off; the game's own code after CreateUpgradeAtomic tests that frame too.
+using AddUpgradeFn = void(__fastcall*)(game::CVehicle*, void*, int, int);
+AddUpgradeFn g_origAddUpgrade = nullptr;
+void __fastcall HookAddUpgrade(game::CVehicle* v, void* edx, int model, int kind) {
+    int16_t carModel = game::Field<int16_t>(v, 0x22);
+    void* mi = carModel >= 0 && carModel < game::ModelCount() ? ((void**)game::ModelInfoTable())[carModel] : nullptr;
+    auto* structure = mi ? game::Field<uint8_t*>(mi, 0x5C) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
+    void* clump = game::Field<void*>(v, 0x18);                         // CEntity::m_pRwClump
+    if (structure && clump && kind >= 0 && kind < 18) {               // CVehicleStructure::m_aUpgrades[18] at +0xB4
+        int frameId = game::Field<int32_t>(structure, 0xB4 + kind * 0x20 + 0x1C);
+        if (!game::Call<0x4C53C0, void*>(clump, frameId)) {  // CClumpModelInfo::GetFrameFromId
+            static int told = 0;
+            if (told++ < 5)
+                LOGW("A car part (model %d, kind %d) has no frame %d on car model %d: left off (the game would have crashed)",
+                     model, kind, frameId, carModel);
+            return;
+        }
+    }
+    g_origAddUpgrade(v, edx, model, kind);
+}
+
+// CPools::SaveObjectPool (0x5D4940, REA) writes every object of a mission's kind (CObject::m_nObjectType 2 at +0x13C):
+// the copies of the other games' objects (a prop in the other player's hand, its mission's things, a pool table's balls)
+// and our emotes' props are such, as CREATE_OBJECT makes them. Loaded, they stood about the host's world with no script
+// to take them away. While the pool is written they are of a temporary kind (3); nothing else in a save points at an
+// object (CPools::Save writes the people, the objects and nothing of their tasks here).
+using SaveObjectsFn = bool(__cdecl*)();
+SaveObjectsFn g_origSaveObjects = nullptr;
+bool __cdecl HookSaveObjects() {
+    std::vector<std::pair<uint8_t*, uint8_t>> kept;
+    for (void* p : game::script::MadeObjects())
+        if (auto* o = (uint8_t*)p; o[0x13C] == 2) kept.push_back({o, o[0x13C]}), o[0x13C] = 3;
+    bool ok = g_origSaveObjects();
+    for (auto& [o, type] : kept) o[0x13C] = type;
+    if (!kept.empty()) LOGI("A save: %d objects of ours (copies, props) left out of it", (int)kept.size());
+    return ok;
+}
+
+// CPedIntelligence::ProcessAfterPreRender calls CBike::FixHandsToBars (0x6B7F90) for every ped on a bike, and the first
+// rider it comes to with the bike's flags up (+0x7B4, +0x7B5) gets its hands put on the handlebars, the flags cleared
+// for the other one. Which comes first is the order of CWorld::ms_listMovingEntityPtrs: with two players on one bike
+// the one behind held the bars about every other ride, till a drive-by moved it in that list (30.11.2026). Online, a
+// rider that is not the bike's driver is left out and the flags stay for the driver.
+using FixHandsFn = void(__fastcall*)(game::CVehicle*, void*, game::CPed*);
+FixHandsFn g_origFixHands = nullptr;
+void __fastcall HookFixHandsToBars(game::CVehicle* bike, void* edx, game::CPed* rider) {
+    if (Net().Online() && rider && bike->Driver() != rider) return;
+    g_origFixHands(bike, edx, rider);
+}
+
 }  // namespace
 
 bool GameMouseEnabled() { return !ui::In().MouseCaptured(); }
@@ -1030,6 +1170,7 @@ void Apply() {
     mem::RedirectCallFn(0x5737A5, &HookMenuStopRadio, &g_origMenuStopRadio);  // CMenuManager::SwitchToNewScreen
     mem::RedirectCallFn(0x4EB9F4, &HookCheckForStationRetune, &g_origRetune);   // CAERadioTrackManager::Service
     mem::HookFn(0x746190, &HookSelectDevice, &g_origSelectDevice, "psSelectDevice");
+    mem::RedirectCallFn(0x619D2E, &HookEngineStart, &g_origEngineStart);  // RsRwInitialize -> RwEngineStart
     mem::HookFn(0x710310, &HookStencilForObject, &g_origStencilForObject, "CStencilShadows::RenderForObject");
     mem::HookFn(0x431F80, &HookCreateCarForScript, &g_origCreateCarForScript, "CCarCtrl::CreateCarForScript");
     mem::HookFn(0x486B00, &HookClearSpace, &g_origClearSpace, "CTheScripts::ClearSpaceForMissionEntity");
@@ -1042,10 +1183,16 @@ void Apply() {
     InstallGrabScreenFix();
     mem::RedirectCallFn(0x5A8235, &HookRequestMotionGroupAnims, &g_origMotionAnims);  // CClothes::ConstructPedModel
     mem::HookFn(0x5A81E0, &HookConstructPedModel, &g_origConstructPedModel, "CClothes::ConstructPedModel");
+    mem::HookFn(0x5A5F70, &HookTxdTexture, &g_origTxdTexture, "GetTextureFromTxdAndLoadNextTxd");
+    mem::HookFn(0x5A4220, &HookRequestTxd, &g_origRequestTxd, "CClothesBuilder::RequestTxd");
     g_origObjectDelete = (ObjectDeleteFn)mem::SwapVTable((void**)0x866F60, 0, (void*)&HookObjectDelete);  // CObject's vtable
     mem::HookFn(0x615DC0, &HookManageObject, &g_origManageObject, "CPopulation::ManageObject");
     mem::HookFn(0x5A1910, &HookDeleteAllMissionObjects, &g_origDeleteMissionObjects, "CObject::DeleteAllMissionObjects");
     mem::HookFn(0x4CF190, &HookForAllFrames, &g_origForAllFrames, "CAnimBlendClumpData::ForAllFrames");
+    mem::HookFn(0x46B270, &HookBrainStart, &g_origBrainStart, "CScriptsForBrains::StartNewStreamedScriptBrain");
+    mem::HookFn(0x6DFA20, &HookAddUpgrade, &g_origAddUpgrade, "CVehicle::AddUpgrade");
+    mem::HookFn(0x5D4940, &HookSaveObjects, &g_origSaveObjects, "CPools::SaveObjectPool");
+    mem::HookFn(0x6B7F90, &HookFixHandsToBars, &g_origFixHands, "CBike::FixHandsToBars");
     // through the tasks' tables, as the task manager calls them: scripts and SetPedInCarDirect call them straight with a car
     g_origSetInDriver = (CarStepFn)mem::SwapVTable((void**)0x86EE28, 7, (void*)&HookSetInDriver);
     g_origSetInPassenger = (CarStepFn)mem::SwapVTable((void**)0x86EE04, 7, (void*)&HookSetInPassenger);

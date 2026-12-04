@@ -4,7 +4,9 @@
 #include <string>
 #include <vector>
 
+#include "common/lib/util/Util.h"
 #include "entities/player/PlayerState.h"
+#include "entities/player/SprintKeep.h"
 #include "entities/vehicle/VehicleState.h"
 #include "shared/game/Game.h"
 #include "shared/lib/core/Core.h"
@@ -38,6 +40,7 @@ struct RemotePlayer {
     int8_t enterSeat = -1;
     uint64_t enterAskedMs = 0;
     uint64_t exitTaskMs = 0;
+    uint64_t offBikeMs = 0;     // since when it is off the bike our player still rides behind it (ApplyState)
     bool deadShown = false;     // the owner reported death and the local ped plays it
     uint64_t deadSinceMs = 0;   // the owner's state said dead (its death animation may come a moment later)
     int16_t dieAnim = -1;       // the default group's animation its player fell with (G_PLAYER_DEATH), and when
@@ -70,6 +73,7 @@ struct RemotePlayer {
     uint16_t toyNetId = 0;       // the remote-controlled toy its player drives (RcToys), spared by our guns without
                                  // friendly fire; 0 none
     uint8_t canDriveBy = 1;      // its CPlayerInfo::m_bCanDoDriveBy: the copies take turns in the one slot
+    sprint::Keep sprintKeep;     // its sprint kept to its owner's (ApplyRemote)
 };
 
 class Players : public Module {
@@ -100,9 +104,10 @@ public:
     void DrawRadarArrows();
     static void SetRadarArrowsHooked(bool hooked);
     // "G": enter the nearest vehicle as a passenger (prefers the partner's car). False: no free seat near, and then
-    // onNoSeat (features/aboard: a vehicle with no seat for us) has its try
+    // onNoSeat (features/aboard: a vehicle with no seat for us) has its try. `only`: that vehicle (the host's, where its
+    // mission put the host, Missions), else the nearest
     bool TryEnterAsPassenger();
-    bool (*onNoSeat)() = nullptr;
+    bool (*onNoSeat)(game::CVehicle* only) = nullptr;
     // The host's mission moved the host and takes our player along (Missions, CS_FOLLOW), `indoors`: into an interior,
     // `onFoot`: to a start point where the host started now (StartNow), off any vehicle.
     // features/aboard, when he rides a vehicle with no seat for him. True: he stays on it, it brings him (as a seat does);
@@ -120,6 +125,8 @@ public:
     bool TeleportAllowed(const RemotePlayer& other, bool bring);
     void GoToPlayer(const RemotePlayer& other);
     void Bring(uint8_t id);
+    // our yes to that player's /tphere: its game may move our player once in the next 15 s (HandleTeleport)
+    void AllowBring(uint8_t id) { m_bringFrom = id, m_bringUntil = NowMs() + 15000; }
     // a vehicle of this model beside our player on free ground: its handle (the script's: MARK_CAR_AS_NO_LONGER_NEEDED
     // is the caller's), -1 not yet (its model comes in the background, the pool is full), -2 no room around us
     int VehicleBeside(int model);
@@ -133,6 +140,9 @@ public:
     // the vehicle FollowHost gave us for the host's full one stayed behind (a move of the host's brought us on foot): one
     // again for the same vehicle of the host's
     void ForgetOwnRide() { m_bikeFor = -1; }
+    // the game throws that ped off a bike with that event (the hook of CEventKnockOffBike::CalcForcesAndAnims): another
+    // player's copy behind our rider is told so (G_KNOCK_OFF)
+    void TellKnockOff(void* event, game::CPed* ped);
 
     static Players& Instance();
 
@@ -146,6 +156,7 @@ private:
     void YieldClaimedSeat(game::CPlayerPed* me);
     void TakeWheelForScript(game::CPlayerPed* me);
     void HandleTakeWheel(uint8_t from, Reader& r);
+    void HandleKnockOff(uint8_t from, Reader& r);
     void PutAwayStuckPhone(game::CPlayerPed* me);
     void PassengerWeaponWheel(game::CPlayerPed* me);
     void HandleOnFoot(uint8_t from, Reader& r);
@@ -171,6 +182,8 @@ private:
     uint64_t m_markSentMs = 0;  // our mark's colour went out last then
     PadState m_lastSentPad;
     game::CVehicle* m_enterReported = nullptr;
+    uint8_t m_bringFrom = 0xFF;  // AllowBring
+    uint64_t m_bringUntil = 0;
     bool m_exitReported = false;
     uint64_t m_followAt = 0;
     int m_bikeFor = -1;  // the host's vehicle (no seat left in it) the partner got one for, by handle: a later car in its slot is another

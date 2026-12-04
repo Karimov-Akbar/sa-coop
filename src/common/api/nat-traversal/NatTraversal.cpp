@@ -21,6 +21,7 @@ std::string IpToString(uint32_t ipNet) {
 }
 
 std::string Endpoint::ToString() const { return IpToString(ip) + ":" + std::to_string(port); }
+std::string Endpoint::ForLog() const { return IpForLog(ip) + ":" + std::to_string(port); }
 
 bool Endpoint::Parse(const std::string& s, Endpoint& out) {
     size_t colon = s.rfind(':');
@@ -68,6 +69,21 @@ bool IsPrivateIp(uint32_t ipNet) {
            (ip >> 22) == ((100 << 2) | 1) /* 100.64/10 */ || (ip >> 24) == 127 || ip == 0;
 }
 
+bool IsPublicIp(uint32_t ipNet) {
+    uint32_t ip = ntohl(ipNet);
+    return !IsPrivateIp(ipNet) && (ip >> 16) != (169 << 8 | 254) && (ip >> 28) < 14;  // link-local, 224/4 and up
+}
+
+std::string IpForLog(uint32_t ipNet) {
+    const uint8_t* b = (const uint8_t*)&ipNet;
+    return IsPublicIp(ipNet) ? Format("%u.%u.x.x", b[0], b[1]) : IpToString(ipNet);
+}
+
+std::string IpForLog(const std::string& ip) {
+    in_addr a{};
+    return inet_pton(AF_INET, ip.c_str(), &a) == 1 ? IpForLog(a.s_addr) : ip;
+}
+
 static std::string Lower(std::string s) {
     for (auto& c : s) c = (char)tolower((unsigned char)c);
     return s;
@@ -84,6 +100,7 @@ static std::string XmlTag(const std::string& xml, const std::string& tag, size_t
         size_t p = lx.find(":" + Lower(tag) + ">", from);
         if (p == std::string::npos) return "";
         a = lx.rfind('<', p);
+        if (a == std::string::npos) return "";  // a router's broken answer: substr threw and ended the server
         lo = lx.substr(a, p + tag.size() + 2 - a);
         lc = "</" + lo.substr(1);
     }
@@ -273,7 +290,7 @@ UpnpResult UpnpMapPort(uint16_t port, const std::string& description) {
                     r.ok = true;
                     r.leaseSeconds = lease;
                     LOGI("UPnP: UDP %u -> %s:%u на роутере (%s), внешний IP %s", port, localStr.c_str(), port,
-                         type.c_str(), r.externalIp.c_str());
+                         type.c_str(), IpForLog(r.externalIp).c_str());
                     return r;
                 }
             }
@@ -359,47 +376,67 @@ static int DecodeChar(char c) {
     return p && c ? (int)(p - kAlphabet) : -1;
 }
 
-std::string MakeInviteCode(const Endpoint& ep, uint8_t key) {
-    // 60 bits: [version:4][ip:32][port:16][key:8]
-    const uint8_t* b = (const uint8_t*)&ep.ip;
-    uint64_t v = 1;  // version 1
-    for (int i = 0; i < 4; ++i) v = (v << 8) | b[i];
-    v = (v << 16) | ep.port;
-    v = (v << 8) | key;
-    std::string out;
-    for (int i = 11; i >= 0; --i) out += kAlphabet[(v >> (i * 5)) & 31];
-    return out.substr(0, 4) + "-" + out.substr(4, 4) + "-" + out.substr(8, 4);
-}
+constexpr int kCodeDigits = 20, kOldCodeDigits = 12;
 
-bool ParseInviteCode(const std::string& code, Endpoint& ep, uint8_t& key) {
-    uint64_t v = 0;
-    int n = 0;
+// the code's base32 digits: no "SA-" in front, no dashes and spaces, O read as 0, I and L as 1
+static bool CodeDigits(const std::string& code, std::vector<uint8_t>& digits) {
     std::string c = code;
     if (c.size() > 3 && (c.rfind("SA-", 0) == 0 || c.rfind("sa-", 0) == 0)) c = c.substr(3);
     for (char ch : c) {
         if (ch == '-' || ch == ' ') continue;
         int d = DecodeChar(ch);
-        if (d < 0) return false;
-        v = (v << 5) | (uint64_t)d;
-        ++n;
+        if (d < 0 || digits.size() >= 64) return false;
+        digits.push_back((uint8_t)d);
     }
-    if (n != 12) return false;
-    if ((v >> 56) != 1) return false;  // version
-    key = (uint8_t)(v & 0xFF);
-    ep.port = (uint16_t)((v >> 8) & 0xFFFF);
-    uint32_t ipHost = (uint32_t)((v >> 24) & 0xFFFFFFFF);
+    return true;
+}
+
+std::string MakeInviteCode(const Endpoint& ep, uint64_t secret) {
+    // 100 bits, the first one first: [version:4][ip:32][port:16][secret:48]
+    const uint8_t* b = (const uint8_t*)&ep.ip;
+    uint64_t head = 2;  // version 2
+    for (int i = 0; i < 4; ++i) head = (head << 8) | b[i];
+    head = (head << 16) | ep.port;
+    uint8_t digits[kCodeDigits] = {};
+    auto put = [&](uint64_t v, int bits, int at) {
+        for (int i = 0; i < bits; ++i)
+            if ((v >> (bits - 1 - i)) & 1) digits[(at + i) / 5] |= (uint8_t)(0x10 >> ((at + i) % 5));
+    };
+    put(head, 52, 0);
+    put(secret, 48, 52);
+    std::string out;
+    for (int i = 0; i < kCodeDigits; ++i) {
+        if (i && i % 5 == 0) out += '-';
+        out += kAlphabet[digits[i]];
+    }
+    return out;
+}
+
+bool ParseInviteCode(const std::string& code, Endpoint& ep, uint64_t& secret) {
+    std::vector<uint8_t> digits;
+    if (!CodeDigits(code, digits) || digits.size() != kCodeDigits) return false;
+    auto get = [&](int at, int bits) {
+        uint64_t v = 0;
+        for (int i = 0; i < bits; ++i) v = (v << 1) | ((digits[(at + i) / 5] >> (4 - (at + i) % 5)) & 1u);
+        return v;
+    };
+    if (get(0, 4) != 2) return false;  // version
+    uint32_t ipHost = (uint32_t)get(4, 32);
     uint8_t b[4] = {(uint8_t)(ipHost >> 24), (uint8_t)(ipHost >> 16), (uint8_t)(ipHost >> 8), (uint8_t)ipHost};
     memcpy(&ep.ip, b, 4);
+    ep.port = (uint16_t)get(36, 16);
+    secret = get(52, 48);
     return ep.Valid();
 }
 
-std::string SignalTopic(const std::string& code) {
-    std::string norm;
-    for (char ch : code)
-        if (ch != '-' && ch != ' ') norm += (char)toupper((unsigned char)ch);
-    uint32_t a = Crc32(norm.data(), norm.size()), b = Crc32(norm.data(), norm.size(), 0x5A5A5A5A);
-    return Format("sacoop-%08x%08x", a, b);
+bool IsOldInviteCode(const std::string& code) {
+    std::vector<uint8_t> digits;
+    return CodeDigits(code, digits) && digits.size() == kOldCodeDigits && (digits[0] >> 1) == 1;  // its version: 1
 }
+
+// From the secret alone, so the same channel however the code was typed (up to 0.3.4 it was a hash of the typed text:
+// an O for a 0 or "SA-" in front led to another channel, and the host never heard the joiner)
+std::string SignalTopic(uint64_t secret) { return Format("sacoop2-%012llx", (unsigned long long)secret); }
 
 // ============================================================================ WinHTTP
 struct CrackedUrl {

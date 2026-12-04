@@ -18,6 +18,7 @@
 #include "entities/session/Flow.h"
 #include "common/lib/util/Util.h"
 #include "entities/mission/Mission.h"
+#include "entities/player/Players.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/game/Game.h"
 #include "shared/game/Script.h"
@@ -406,7 +407,20 @@ void HandleEvent(uint8_t from, Reader& r) {
     } else {
         uint8_t kind = Type(p);
         int ammo = Ref<int32_t>(p + 8);
+        bool bribe = Model(p) == ModelIndexVar(0x8CD5D0) && !(Ref<uint8_t>(p + 0x1D) & 1);  // MI_PICKUP_BRIBE, still here
         Take(i, kind);
+        // A police bribe the other player drove over in the vehicle we ride in lowers our stars too (#149). Its copy of the
+        // vehicle reaches the pickup a moment after that game took it, which removed ours first: only the driver's game
+        // lost a star. Not when our own game took it already (it is gone here then).
+        if (CPlayerPed* me = FindPlayerPed(0); bribe && me && me->InVehicle()) {
+            const RemotePlayer* rp = Players::Instance().Get(from);
+            void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
+            int level = wanted ? Field<int32_t>(wanted, 0x2C) : 0;  // CWanted::m_nWantedLevel
+            if (rp && rp->ped && rp->ped->InVehicle() && rp->ped->Vehicle() == me->Vehicle() && level > 0) {
+                script::Cmd(0x010D).I(0).I(level - 1).Run();  // ALTER_WANTED_LEVEL, as CPickups::GivePlayerGoodiesWithPickUpMI
+                LOGI("Police bribe taken by player %d in the vehicle we ride in: our stars %d -> %d", from, level, level - 1);
+            }
+        }
         // A one-off weapon of the host's mission goes to both: the plane of "Stowaway" has one parachute, "Burning Desire" one
         // extinguisher, "Snail Trail" one rifle, and those missions go on to ask whether the host has it. Taken by the partner,
         // the host fell without one (found 04.11). Melee and the parachute take any count.

@@ -51,6 +51,7 @@ struct NetObject {
     uint64_t heldMs = 0;     // host: since then
     bool copyHeld = false;   // host: its copy took it up; partner: the host's copy was given it
     uint8_t magnetBy = 0xFF;  // host: the player whose toy's magnet carries it ("New Model Army")
+    CVehicle* rides = nullptr;  // partner: the vehicle here the copy is attached to, as the host's rides its own (Ride)
 };
 
 // A crate the mission lets its player carry (SET_OBJECT_AS_STEALABLE: CObject::m_nObjectFlags +0x140, bIsLiftable): the
@@ -63,7 +64,9 @@ struct NetObject {
 // off for its bullets to reach the target in front of them, whose damage breaks them, and the partner's bullets stopped
 // in the ATM's copy (31.10). OBJ_SCM: one of main.scm's own objects (AnnounceScmObject).
 enum : uint8_t { OBJ_LIFTABLE = 1, OBJ_HELD_HOST = 2, OBJ_NO_COLLISION = 4, OBJ_TARGET = 8, OBJ_SCM = 16 };
-enum : uint8_t { HOLD = 1, RELEASE = 2, HOLD_ENTER = 3, HOLD_DENY = 4, MAGNET = 5 };
+// HOLD_PUT: its player's put down began (CTaskSimplePutDownEntity): the host's copy of it puts the crate down with it.
+// The copy of a PC's player does so by its owner's replayed enter button; a phone's player has no such button.
+enum : uint8_t { HOLD = 1, RELEASE = 2, HOLD_ENTER = 3, HOLD_DENY = 4, MAGNET = 5, HOLD_PUT = 6 };
 constexpr uint32_t kLiftable = 0x2000, kTargetable = 0x200;  // CObject::bIsLiftable, bIsTargetable
 uint32_t& ObjectFlags(CObject* o) { return Field<uint32_t>(o, 0x140); }
 
@@ -78,16 +81,32 @@ CEntity* Held(CPed* ped) {
 
 // The game's own pick up of a crate (CPlayerInfo::Process: CTaskComplexGoPickUpEntity with the carry animations, given as
 // a script command event). A player ped holding in a CARRY group puts it down when its pad's enter button goes down
-// (CTaskSimpleHoldEntity::ProcessPed), and a copy is processed under its owner's pad: it puts the crate down with its owner.
+// (CTaskSimpleHoldEntity::ProcessPed, CPad::ExitVehicleJustDown), and a copy is processed under its owner's pad: it puts
+// the crate down with its owner. A phone's player puts it down by a touch button no replayed pad carries: its put down
+// comes as HOLD_PUT and the copy gets the put down the hold task gives (CTaskSimplePutDownEntity, 0x40, the same event).
+void GiveTask(CPed* ped, void* task) {
+    alignas(4) uint8_t ev[0x18];
+    CallMethod<0x4B0A00>(ev, 3, task, false);                          // CEventScriptCommand(TASK_PRIMARY_PRIMARY, task, false)
+    CallMethod<0x4AB420>((uint8_t*)ped->Intelligence() + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
+    CallMethod<0x4B0A50>(ev);                                          // ~CEventScriptCommand
+}
 void TakeUp(CPed* ped, CObject* o) {
     void* intel = ped ? ped->Intelligence() : nullptr;
     void* task = intel ? Call<0x61A5A0, void*>(0x34) : nullptr;  // CTask::operator new
     if (!task) return;
     CallMethod<0x6919C0>(task, (CEntity*)o, 81);  // CTaskComplexGoPickUpEntity(entity, ANIM_GROUP_CARRY)
-    alignas(4) uint8_t ev[0x18];
-    CallMethod<0x4B0A00>(ev, 3, task, false);                // CEventScriptCommand(TASK_PRIMARY_PRIMARY, task, false)
-    CallMethod<0x4AB420>((uint8_t*)intel + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
-    CallMethod<0x4B0A50>(ev);                                 // ~CEventScriptCommand
+    GiveTask(ped, task);
+}
+void PutDown(CPed* ped) {
+    void* intel = ped ? ped->Intelligence() : nullptr;
+    void* task = intel ? Call<0x61A5A0, void*>(0x40) : nullptr;  // CTask::operator new
+    if (!task) return;
+    CallMethod<0x691990>(task);  // CTaskSimplePutDownEntity()
+    GiveTask(ped, task);
+}
+bool PuttingDown(CPed* ped) {  // TASK_SIMPLE_PUTDOWN_ENTITY
+    void* intel = ped ? ped->Intelligence() : nullptr;
+    return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 309);
 }
 
 // a copy lets go of the crate where it is (DROP_OBJECT: CTaskSimpleHoldEntity::DropEntity without the put down's move)
@@ -124,6 +143,88 @@ void Place(CObject* o, const CVector& pos, const Quat& rot) {
     CallMethod<0x446F90>(o);  // CEntity::UpdateRW
     CallMethod<0x532B00>(o);  // CEntity::UpdateRwFrame
     Call<0x563220>(o);        // CWorld::Add
+}
+
+// The host's object attached to a vehicle (the crates on the train's flat cars in "Catalyst", on the forklift in "Robbing
+// Uncle Sam"): the vehicle's model and place, and the attachment as the game keeps it (CPhysical +0x100 the offset, +0x10C
+// the angles, +0x118 the quaternion, which goes first when it is set). The copy was put where the host's object was at
+// each state, ten a second, while the copy of the vehicle moved on in between: crates and train went back and forth
+// (29.11). Attached here to the copy of that vehicle, the copy rides it as the host's object rides its own. G_OBJ_SYNC
+// carries it after its fields, so a build without it reads the rest as before.
+struct Ride {
+    uint16_t model = 0;  // none
+    CVector at, offset, angles;
+    float quat[4] = {};
+};
+
+void WriteRide(Writer& w, CObject* o) {
+    CPhysical* to = o->AttachedTo();
+    if (!to || !to->IsVehicle()) return;
+    CVector at = to->GetPosition(), off = Field<CVector>(o, 0x100), ang = Field<CVector>(o, 0x10C);
+    w.U16((uint16_t)((CVehicle*)to)->ModelIndex());
+    w.Vec({at.x, at.y, at.z});
+    w.Vec({off.x, off.y, off.z});
+    w.Vec({ang.x, ang.y, ang.z});
+    for (int i = 0; i < 4; ++i) w.F32(Field<float>(o, 0x118 + 4 * i));
+}
+
+bool ReadRide(Reader& r, Ride& ride) {
+    if (r.Remaining() < 2 + 3 * 12 + 16) return false;
+    uint16_t model = r.U16();
+    Vec3 at = r.Vec(), off = r.Vec(), ang = r.Vec();
+    float q[4];
+    for (float& f : q) f = r.F32();
+    auto ok = [](float f, float most) { return std::isfinite(f) && std::fabs(f) <= most; };
+    // from the network, into the game's matrices: the offset within a vehicle's length, angles and quaternion as they come
+    if (!r.Ok() || !IsVehicleModel(model) || !ok(at.x, 1e5f) || !ok(at.y, 1e5f) || !ok(at.z, 1e5f) || !ok(off.x, 50.0f) ||
+        !ok(off.y, 50.0f) || !ok(off.z, 50.0f) || !ok(ang.x, 10.0f) || !ok(ang.y, 10.0f) || !ok(ang.z, 10.0f) ||
+        !ok(q[0], 1.01f) || !ok(q[1], 1.01f) || !ok(q[2], 1.01f) || !ok(q[3], 1.01f))
+        return false;
+    ride.model = model;
+    ride.at = {at.x, at.y, at.z}, ride.offset = {off.x, off.y, off.z}, ride.angles = {ang.x, ang.y, ang.z};
+    for (int i = 0; i < 4; ++i) ride.quat[i] = q[i];
+    return true;
+}
+
+// the copy of that vehicle: of its model, the nearest to where the host has it (a copy is a moment behind its owner, a
+// train's carriages are some 18 m apart)
+CVehicle* RideVehicle(const Ride& ride) {
+    CPoolHeader* pool = VehiclePool();
+    if (!pool) return nullptr;
+    CVehicle* best = nullptr;
+    float bestDist = 12.0f;
+    for (int i = 0; i < pool->size; ++i) {
+        if (pool->byteMap[i] < 0) continue;
+        auto* v = (CVehicle*)(pool->objects + (size_t)i * kVehiclePoolElemSize);
+        if (v->ModelIndex() != ride.model) continue;
+        if (float d = (v->GetPosition() - ride.at).Length(); d < bestDist) best = v, bestDist = d;
+    }
+    return best;
+}
+
+bool RideAlong(NetObject& no, const Ride& ride) {
+    CVehicle* v = RideVehicle(ride);
+    if (!v) return false;
+    float differs = (Field<CVector>(no.obj, 0x100) - ride.offset).Length() + (Field<CVector>(no.obj, 0x10C) - ride.angles).Length();
+    for (int i = 0; i < 4; ++i) differs += std::fabs(Field<float>(no.obj, 0x118 + 4 * i) - ride.quat[i]);
+    if (no.rides == v && no.obj->AttachedTo() == (CPhysical*)v && differs < 0.01f) return true;
+    Cmd(0x0550).I(no.handle).I(0).Run();     // FREEZE_OBJECT_POSITION off: it rides the vehicle (as on a toy's magnet)
+    Field<CVector>(no.obj, 0x10C) = ride.angles;  // taken when the quaternion is not set
+    CVector off = ride.offset;
+    float quat[4] = {ride.quat[0], ride.quat[1], ride.quat[2], ride.quat[3]};
+    CallMethod<0x54D690>(no.obj, (CPhysical*)v, &off, (void*)quat);  // CPhysical::AttachEntityToEntity(to, offset, rotation)
+    if (no.rides != v) LOGI("Mission object %04X rides vehicle %d (model %d) here as the host's", no.netId, GetVehicleRef(v), (int)ride.model);
+    no.rides = v;
+    return true;
+}
+
+void StopRiding(NetObject& no) {
+    if (!no.rides) return;
+    if (no.obj->AttachedTo() == (CPhysical*)no.rides) {
+        Cmd(0x0682).I(no.handle).F(0.0f).F(0.0f).F(0.0f).I(0).Run();  // DETACH_OBJECT
+        Cmd(0x0550).I(no.handle).I(1).Run();                          // FREEZE_OBJECT_POSITION: moved by the host's states
+    }
+    no.rides = nullptr;
 }
 
 uint8_t FlagsOf(CObject* o) {
@@ -240,6 +341,7 @@ void HostScan() {
                 w.F32(scale);
                 w.U8(flags);
                 w.I8(area);
+                WriteRide(w, no.obj);
                 Net().Send(proto::CH_STATE, w);
             }
         }
@@ -324,6 +426,7 @@ void CrateHint(CPlayerPed* me, bool holding) {
     }
 }
 
+bool g_putWas = false;    // our put down, for its start
 void WatchHold() {
     CPlayerPed* me = FindPlayerPed(0);
     CEntity* e = Held(me);
@@ -334,6 +437,9 @@ void WatchHold() {
     bool enter = GetPad(0)->NewState.ButtonTriangle != 0;
     if (now && now == g_holding && enter && !g_enterWas) SendHold(HOLD_ENTER, now);
     g_enterWas = enter;
+    bool put = now && now == g_holding && PuttingDown(me);
+    if (put && !g_putWas) SendHold(HOLD_PUT, now);
+    g_putWas = put;
     if (now == g_holding) return;
     if (g_holding) {
         auto it = g_mirrors.find(g_holding);
@@ -578,6 +684,12 @@ void HandleHold(uint8_t from, Reader& r) {
         LOGI("Mission object %04X: put down by player %d", id, from);
     } else if (op == HOLD_ENTER && no.heldBy == from) {
         no.enterMs = NowMs();
+    } else if (op == HOLD_PUT && no.heldBy == from) {  // its owner's put down began: its copy's too, if it still holds it
+        const RemotePlayer* rp = Players::Instance().Get(from);
+        if (rp && rp->ped && Held(rp->ped) == (CEntity*)no.obj && !PuttingDown(rp->ped)) {
+            PutDown(rp->ped);
+            LOGI("Mission object %04X: player %d's copy puts it down", id, from);
+        }
     }
 }
 
@@ -758,6 +870,8 @@ public:
             uint8_t flags = r.U8();
             int8_t area = r.I8();
             if (!r.Ok() || from != Net().HostId() || !core::IsPlayerReady()) return;
+            Ride ride;
+            bool rides = attached && ReadRide(r, ride);
             if (!std::isfinite(scale) || scale <= 0.0f || scale > 50.0f) scale = 1.0f;
             if (auto it = g_pending.find(id); it != g_pending.end()) {
                 it->second.pos = {p.x, p.y, p.z};
@@ -781,6 +895,7 @@ public:
                 const RemotePlayer* host = Players::Instance().Get(Net().HostId());
                 if ((flags & OBJ_HELD_HOST) && host && host->ped) {
                     no.copyHeld = true;
+                    no.rides = nullptr;  // on the host's copy's chest instead
                     if (no.obj->AttachedTo() != (CEntity*)host->ped)
                         Cmd(0x069B).I(no.handle).I(host->pedHandle).F(0.0f).F(0.45f).F(0.25f).F(0.0f).F(0.0f).F(0.0f).Run();  // ATTACH_OBJECT_TO_CHAR
                     no.obj->AreaCode() = host->ped->AreaCode();
@@ -790,7 +905,10 @@ public:
                     no.copyHeld = false;
                     if (no.obj->AttachedTo()) Cmd(0x0682).I(no.handle).F(0.0f).F(0.0f).F(0.0f).I(0).Run();  // DETACH_OBJECT
                 }
-                Place(no.obj, {p.x, p.y, p.z}, q);
+                if (!rides || !RideAlong(no, ride)) {
+                    StopRiding(no);
+                    Place(no.obj, {p.x, p.y, p.z}, q);
+                }
                 if (m->second.attached != attached || m->second.scale != scale) {
                     m->second.attached = attached;
                     m->second.scale = scale;

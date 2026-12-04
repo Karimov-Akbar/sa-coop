@@ -99,6 +99,7 @@ struct Owner {
     int opponent = -1;        // the bar's opponent, hidden while the copy stands in its place
     int cue = -1;             // its cue, in the copy's hand meanwhile (HandCue)
     uint64_t sentMs = 0;
+    uint64_t inputMs = 0;     // its pad last came (OP_INPUT)
 } g_own;
 
 // The opponent's cue in our copy's hand. Held by the hidden opponent, it hid with it (CTaskSimpleHoldEntity::
@@ -130,6 +131,7 @@ void CueBack() {
 
 void OwnerStart() {
     g_own.on = true, g_own.askUntil = 0;
+    g_own.inputMs = NowMs();
     // POOL2 gives the bet back when its second pad joins and pays nothing to either player: the game for money is ours
     g_own.stake = g_own.accepted ? std::clamp(Local(kBet), 0, 1000) : 0;
     Send(OP_START, g_own.with);
@@ -269,6 +271,9 @@ void OwnerUpdate() {
     if (turn != g_own.turn) g_own.mx = g_own.my = 0.0f;  // the mouse moved before its turn aims nothing
     g_own.turn = turn;
     if (g_own.alone) return;
+    // the second player's game stands (a window minimized, a hang): its pad comes every frame, and with none for 10 s
+    // POOL2 would wait for its shot for good
+    if (NowMs() - g_own.inputMs > kQuietMs) return OwnerAlone();
     g_own.opponent = Local(kOpponent);
     CPed* npc = GetPed(g_own.opponent);
     if (!npc) return;
@@ -287,9 +292,13 @@ void ReadInput(Reader& r) {
     bool joypad = r.U8() != 0;
     float mx = r.F32(), my = r.F32();
     if (!r.Ok() || !std::isfinite(mx) || !std::isfinite(my)) return;
+    for (int i = 0; i < 4; ++i) v[i] = std::clamp<int16_t>(v[i], -128, 128);  // the sticks, as a pad of the game has them
     memcpy(&g_own.pad, v, sizeof v);
     g_own.joypad = joypad;
-    if (g_own.turn == 1) g_own.mx += std::clamp(mx, -200.0f, 200.0f), g_own.my += std::clamp(my, -200.0f, 200.0f);
+    g_own.inputMs = NowMs();
+    if (g_own.turn == 1)
+        g_own.mx = std::clamp(g_own.mx + std::clamp(mx, -200.0f, 200.0f), -2000.0f, 2000.0f),
+        g_own.my = std::clamp(g_own.my + std::clamp(my, -200.0f, 200.0f), -2000.0f, 2000.0f);
 }
 
 // ---------------------------------------------------------------- the second player: the table is the owner's
@@ -358,6 +367,13 @@ uint8_t g_expectFrom = 0xFF;
 uint64_t g_expectUntil = 0;
 
 void JoinStart(uint8_t from) {
+    // Only the game we said yes to, in its time. A start from anyone froze our player at that table, in the host's
+    // mission too: a contest called off for a mission leaves its owner a minute to bet, and that bet started the game.
+    if (from != g_expectFrom || NowMs() >= g_expectUntil) {
+        Send(OP_BUSY, from, 1);
+        LOGI("Pool for two at %s's table refused: not a game we wait for", Name(from).c_str());
+        return;
+    }
     g_expectFrom = 0xFF;
     if (Pool2()) {  // a game of our own runs all the same: the owner plays the second player's shots itself
         Send(OP_BUSY, from);
@@ -511,7 +527,8 @@ void ReadObjects(Reader& r) {
         if (m.handle >= 0 && (m.model != model || !GetObject(m.handle))) DeleteMirror(m);
         bool made = false;
         if (m.handle < 0) {
-            if (!IsValidModel(model)) continue;
+            // an object's model, and room for it: a ped's or a car's went to CREATE_OBJECT, and 255 slots took the pool
+            if (!IsObjectModel(model) || slot >= 64 || !HasRoom(ObjectPool(), kKeepObjects, "object")) continue;
             if (!IsModelLoaded(model)) {
                 // in the background, the next view makes it. With no flag the request lasted one streaming update
                 // (CStreaming::PurgeRequestList): no balls for the first 20 s of a game (28.10)
@@ -697,6 +714,8 @@ void JoinUpdate() {
     if (g_join.from == 0xFF) return;
     if (NowMs() - g_join.viewMs > kQuietMs) {  // the owner's game went quiet (its table gone with it)
         LOGI("Pool for two: no view of the table for %llu s", (unsigned long long)(kQuietMs / 1000));
+        // the owner is told: back from a window minimized for those seconds, its POOL2 waited for our shot for good
+        Send(OP_BUSY, g_join.from, 1);
         return JoinEnd();
     }
     Puppet();
@@ -874,7 +893,9 @@ void Handle(uint8_t from, Reader& r) {
         }
         case OP_STAKE: {
             int32_t stake = r.I32();
-            if (!r.Ok() || stake <= 0 || stake > 1000) return;
+            // 0 only from the second player ("I have nothing"): dropped, the owner's stake stood, and the owner's win was
+            // paid out of nothing
+            if (!r.Ok() || stake < 0 || stake > 1000 || (stake == 0 && from == g_join.from)) return;
             if (from == g_join.from) {  // the owner's bet: ours is no more than we have, and the owner is told so
                 g_join.stake = std::min(stake, std::max(Money(), 0));
                 if (g_join.stake < stake) SendStake(from, g_join.stake);
@@ -885,8 +906,10 @@ void Handle(uint8_t from, Reader& r) {
                 LOGI("Pool for two: the owner's stake $%d, ours $%d", stake, g_join.stake);
             } else if (from == g_own.with && g_own.on && stake < g_own.stake) {
                 g_own.stake = stake;
-                ui::TheChat().AddSystem(Format(TR("У игрока %s только $%d: ставка теперь такая.", "%s has only $%d: that is the stake now."),
-                                               Name(from).c_str(), stake));
+                ui::TheChat().AddSystem(stake ? Format(TR("У игрока %s только $%d: ставка теперь такая.", "%s has only $%d: that is the stake now."),
+                                                       Name(from).c_str(), stake)
+                                              : Format(TR("У игрока %s нет денег: партия без ставки.", "%s has no money: the game has no stake."),
+                                                       Name(from).c_str()));
                 LOGI("Pool for two: the second player's stake is only $%d", stake);
             }
             break;
@@ -962,6 +985,12 @@ bool Ask(uint8_t partner) {
     g_own.askUntil = NowMs() + kAskMs;
     LOGI("Pool for two asked of our table (%s)", Name(partner).c_str());
     return true;
+}
+
+// the contest that asked for this game for two is off before it began: neither side waits for it any more
+void Forget() {
+    if (g_own.with != 0xFF && !g_own.on) g_own = {};
+    g_expectFrom = 0xFF;
 }
 
 bool Owning() { return g_own.with != 0xFF && g_own.on && !g_own.alone; }

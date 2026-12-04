@@ -2,6 +2,7 @@
 // A player's own animation file (coop\anims\*.ifp) read through before the game takes it: CAnimManager::LoadAnimFile trusts
 // every count and size in it, and a damaged or foreign file would be written past its buffers. Only the game's own
 // formats of San Andreas, ANP3 and ANP2 (the same without the frame sizes). Header-only for its unit test.
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -37,6 +38,7 @@ inline bool CheckIfp(const uint8_t* b, size_t n, IfpInfo& out) {
         pos += 28 + (anp3 ? 8 : 0);
         if (out.anims.back().empty() || seqs == 0 || seqs > 128) return false;
         uint64_t used = 0;
+        float length = 0.0f;  // the animation's: its latest key
         for (uint32_t s = 0; s < seqs; ++s) {
             if (pos + 36 > n) return false;
             uint32_t type = u32(pos + 24), frames = u32(pos + 28);
@@ -56,15 +58,31 @@ inline bool CheckIfp(const uint8_t* b, size_t n, IfpInfo& out) {
                     memcpy(&c, key + 8, 2);
                     t = c / 60.0f;
                 } else {
-                    memcpy(&t, key + (type == 1 ? 16 : 28), 4);
+                    // KeyFrame {rotation, time} and KeyFrameTrans {rotation, time, translation}: the time after the
+                    // rotation in both. It was read at +28 of the second, its translation's z: a file with the root
+                    // going down was refused, and one with times going back came through.
+                    float f[8] = {};
+                    memcpy(f, key, kSize[type]);
+                    for (uint32_t j = 0; j < kSize[type] / 4; ++j)
+                        if (!std::isfinite(f[j])) return false;
+                    t = f[4];
                 }
                 if (!std::isfinite(t) || t < last || t > 3600.0f) return false;
                 last = t;
             }
+            // Two or more keys all at time 0: looped, CAnimBlendNode::NextKeyFrame adds their steps of 0 for ever. (Keys
+            // of one time among others are in the game's own files, and one key alone the game does not step through.)
+            if (frames >= 2 && last <= 0.0f) return false;
+            length = std::max(length, last);
             pos += (size_t)bytes;
             used += bytes;
         }
-        if (anp3 && used > size) return false;  // the loader reads an animation's frames into one block of `size` bytes
+        // an animation of no length: looped, CAnimBlendAssociation::SetCurrentTime takes its length off the time for ever
+        // (the game's shortest lasts 1/30 s)
+        if (length < 1.0f / 60.0f) return false;
+        // The loader reads an animation's frames into one block of `size` bytes: a smaller one is written past, and one
+        // it cannot get (a size of gigabytes) leaves it writing at address 0. Every animation of the game has the exact size.
+        if (anp3 && used != size) return false;
     }
     return true;
 }

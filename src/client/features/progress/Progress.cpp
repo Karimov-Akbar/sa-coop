@@ -681,9 +681,22 @@ void ApplySideProgress(const SideProgress& p) {
          jumps, done, pickups);
 }
 
+// Wasted or busted, the player keeps the weapons till it comes back, and the game takes them then (CGameLogic::Update:
+// PunishPlayer, unless a girlfriend's perk, a mission's rule or a game of two on one PC spares them). A profile taken
+// meanwhile (a leave, a quit) kept them, and the partner had them again at its next join (#164, 29.11).
+bool WeaponsGoAtRestart() {
+    const CPlayerInfo& info = PlayerInfos()[0];
+    const auto* p = (const uint8_t*)&info;
+    bool penalty = info.playerState == 1   ? Ref<uint8_t>(0x8A5E48) && !p[0x152]  // HAS_DIED: bPenaltyForDeathApplies, m_bFreeHealthCare
+                   : info.playerState == 2 ? Ref<uint8_t>(0x8A5E49) && !p[0x151]  // HAS_BEEN_ARRESTED: ..ForArrest.., m_bGetOutOfJailFree
+                                           : false;
+    return penalty && !Call<0x441390, bool>();  // CGameLogic::IsCoopGameGoingOn
+}
+
 std::vector<uint8_t> CaptureProfile() {
     CPlayerPed* me = FindPlayerPed(0);
     CPlayerInfo& info = PlayerInfos()[0];
+    bool weaponsGo = WeaponsGoAtRestart();
     Writer w;
     w.U32(kProfileMagic);
     w.U16(kProfileVersion);
@@ -698,6 +711,7 @@ std::vector<uint8_t> CaptureProfile() {
     for (int i = 0; i < NUM_WEAPON_SLOTS; ++i) {
         int type = me->Weapons()[i].type, ammo = me->Weapons()[i].ammoTotal;
         MissionWeaponUnder(type, ammo);  // a gun the host's mission gave is not the player's own
+        if (weaponsGo) type = ammo = 0;
         w.U8((uint8_t)type);
         w.I32(ammo);
         if (type > 0) guns += " " + std::to_string(type) + "x" + std::to_string(ammo);
@@ -733,7 +747,7 @@ void GiveWeapons(int h, const Slot* slots) {
     std::string guns;
     for (int i = 0; i < NUM_WEAPON_SLOTS; ++i) {
         const Slot& s = slots[i];
-        if (s.type == 0 || s.type > 46) continue;  // eWeaponType ends with the parachute
+        if (s.type == 0 || !WeaponInTable(s.type)) continue;  // eWeaponType ends with the parachute, but for a limit adjuster's
         int model = -1;
         Cmd(0x0781).I(s.type).Out(&model).Run();  // GET_WEAPONTYPE_MODEL
         if (model > 0) LoadModelNow(model);
@@ -747,9 +761,12 @@ void GiveWeapons(int h, const Slot* slots) {
 // What the partner carried when the host last saved. The profile is the partner's latest state and no save's: died after
 // the save, it had nothing when the host loaded it, the host having its guns back (11c). The user's word, 04.11:
 // only the weapons go back. On the partner's disk: the load may come days later. load: the host's load of that save.
-constexpr uint32_t kSavedGunsMagic = 0x4E554753;  // "SGUN"
+// save: the mark of the host's save they are of (SaveMark). A file had the game and the load alone, and every campaign
+// begun before 0.3.3 is game 0: with another host of such a campaign its load gave the partner the weapons kept at the
+// first host's save, and took what it carried (18.11). The older files ("SGUN") are not read.
+constexpr uint32_t kSavedGunsMagic = 0x32554753;  // "SGU2"
 struct SavedGuns {
-    uint32_t magic, game, load;
+    uint32_t magic, game, load, save;
     Slot slots[NUM_WEAPON_SLOTS];
 };
 std::wstring SavedGunsPath() {
@@ -758,6 +775,13 @@ std::wstring SavedGunsPath() {
 }
 uint32_t g_hostLoad = 0, g_hostLoadSent = 0;  // host: this load of its game, a new number each time
 uint64_t g_hostLoadSentMs = 0;
+// A save's own mark: the checksum of its file, 0 for none (a new game). The host's is that of the save its game was
+// loaded from or last saved to.
+uint32_t SaveMark(int slot) {
+    std::vector<uint8_t> b;
+    return slot && ReadFileBytes(core::SlotPath(slot), b) ? Crc32(b.data(), b.size()) : 0;
+}
+uint32_t g_saveMark = 0, g_saveMarkSent = 0;
 
 bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtOwn) {
     Reader r(blob.data(), blob.size());
@@ -872,8 +896,11 @@ void PartnerSaved();
 bool __cdecl HookMenuSave(int file) {
     bool ok = g_origMenuSave(file);
     if (ok && (!Net().Online() || Net().IsHost())) NoteSavedGame();  // a partner's save is the host's game
+    if (ok && (!Net().Online() || Net().IsHost())) g_saveMark = SaveMark(SlotOfSave((const char*)0xC16DB8));  // ms_SaveFileName
     if (ok && Net().Online() && Net().IsHost()) {
-        Net().Send(proto::CH_RELIABLE, Writer(proto::G_HOST_SAVED));
+        Writer saved(proto::G_HOST_SAVED);
+        saved.U32(g_saveMark);
+        Net().Send(proto::CH_RELIABLE, saved);
         flow::RequestFreshWorld();  // the server keeps the world as saved
         LOGI("The host saved its game: the partners save their profiles");
     } else if (ok && Net().Online()) {
@@ -890,24 +917,31 @@ public:
         mem::RedirectCallFn(0x619081, &HookMenuSave, &g_origMenuSave);  // C_PcSave::SaveSlot -> GenericSave
         Net().onProfile = [](const std::vector<uint8_t>& blob, uint32_t game) {
             Progress& p = Instance();
+            // The profile of another game of the host (it loaded a save of another story) while we play the world it left:
+            // put over that world at once, it took the old world's finished side jobs for its own, and from it they went
+            // to the host's other game with their rewards and progress (18.11). It waits for that game's world, as below.
+            if (p.m_profileReceived && game != p.m_profileGame && flow::InHostWorld()) p.m_otherGame = true;
             p.m_profileGame = game;
             // an empty profile after a real one, or during a prologue, in the same session (the first one of a session
             // is the newcomer's): the host began a new game, which this game is not in yet
             if (blob.empty() && p.m_profileReceived && (!p.m_profile.empty() || !flow::InHostWorld())) p.m_resetPending = true;
             p.m_profile = blob;
             p.m_profileReceived = true;
-            p.m_applied = false;
+            p.m_applied = p.m_newer = false;
         };
         Net().SetHandler(proto::G_PLAYER_LOOK, &HandleLook);
         Net().SetHandler(proto::G_PLAYER_STATS, &HandleStats);
         Net().SetHandler(proto::G_STAT_SYNC, &HandleStatSync);
         Net().SetHandler(proto::G_SIDE_DONE, &HandleDone);
         Net().SetHandler(proto::G_HOST_LOADED, [](uint8_t from, Reader& r) {
-            uint32_t load = r.U32();
-            if (r.Ok() && from == Net().HostId() && !Net().IsHost()) Instance().m_hostLoad = load;
+            uint32_t load = r.U32(), save = r.Remaining() >= 4 ? r.U32() : 0;
+            if (r.Ok() && from == Net().HostId() && !Net().IsHost()) Instance().m_hostLoad = load, Instance().m_hostSave = save;
         });
-        Net().SetHandler(proto::G_HOST_SAVED, [](uint8_t from, Reader&) {
-            if (from != Net().HostId() || Net().IsHost() || !Instance().m_applied || !core::IsPlayerReady()) return;
+        Net().SetHandler(proto::G_HOST_SAVED, [](uint8_t from, Reader& r) {
+            uint32_t save = r.Remaining() >= 4 ? r.U32() : 0;
+            if (from != Net().HostId() || Net().IsHost() || !Instance().m_applied || Instance().m_newer || !core::IsPlayerReady())
+                return;
+            Instance().m_hostSave = save;  // the host plays on from it
             Instance().SaveNow(true);
             Instance().KeepWeaponsOfSave();
             ui::TheChat().AddSystem(TR("Хост сохранил игру. Ваши деньги, навыки и внешность тоже сохранены.",
@@ -916,9 +950,9 @@ public:
     }
 
     void OnSessionEnd() override {
-        m_hostLoad = m_loadChecked = 0;
+        m_hostLoad = m_loadChecked = m_hostSave = 0;
         g_hostLoadSent = 0;
-        m_profileReceived = m_applied = m_resetPending = m_reset = false;
+        m_profileReceived = m_applied = m_resetPending = m_reset = m_newer = m_otherGame = false;
         m_profile.clear();
         g_looks.clear();
         g_statBased = false;
@@ -929,6 +963,16 @@ public:
         g_gameSentOk = false;
     }
     void OnPeerJoin(uint8_t) override { g_statBased = false; }  // the newcomer gets our records and skills
+    // the next player under that number wore its look until its own came
+    void OnPeerLeave(uint8_t id) override { g_looks.erase(id); }
+    // A dedicated server made us the host in the middle of the game: the world we play is still the old host's game, and
+    // the id of the file it was loaded from (partner_world.b: none, or our own eighth slot's) moved every partner to
+    // another game's profile. The game the profiles came under stays, and our next save carries it on.
+    void OnHostChanged(uint8_t id) override {
+        if (id != Net().MyId() || !m_profileReceived) return;
+        g_gameId = m_profileGame;
+        g_gameSent = g_gameId, g_gameSentOk = true;
+    }
     void OnGameStarted() override {  // a new world: the partner's profile goes on top again
         m_applied = false;
         std::random_device load;
@@ -937,9 +981,11 @@ public:
         g_statBased = false;
         g_foreignGame = Net().Online() && !Net().IsHost();
         g_gameId = GameOfSlot(SlotOfSave((const char*)0xC15FC8));  // CGenericGameStorage::ms_LoadFileName: the save loaded
+        g_saveMark = SaveMark(SlotOfSave((const char*)0xC15FC8));
         g_newGame = false;
         g_gameStartMs = NowMs();
         if (m_resetPending && flow::InHostWorld()) m_reset = true, m_resetPending = false;  // the new game's world
+        if (flow::InHostWorld()) m_otherGame = false;                                        // the other game's world
     }
 
     void OnPostProcess() override {
@@ -949,6 +995,7 @@ public:
             std::random_device rd;
             do g_gameId = rd();
             while (!g_gameId);
+            g_saveMark = 0;  // of no save
             LOGI("A new game: game %08X", g_gameId);
         }
         if (core::IsPlayerReady() && !g_foreignGame) {  // a game of its own: the look it brings along
@@ -964,6 +1011,10 @@ public:
         if (!Net().Online() || !core::IsPlayerReady()) return;
         CPlayerPed* me = FindPlayerPed(0);
         uint64_t now = NowMs();
+        // back from wasted or busted: what the restart left goes to the server at once, not up to 30 s later (#164)
+        bool down = PlayerInfos()[0].playerState == 1 || PlayerInfos()[0].playerState == 2;
+        if (m_wasDown && !down) SaveNow();
+        m_wasDown = down;
         if (Net().IsHost() && (g_newGame || now - g_gameStartMs > 5000) && (!g_gameSentOk || g_gameSent != g_gameId)) {
             Writer w(proto::C_GAME_ID);
             w.U32(g_gameId);
@@ -973,18 +1024,20 @@ public:
             LOGI("The host plays game %08X: the partners get its profiles", g_gameId);
         }
         // again now and then: a partner who came later has it
-        if (Net().IsHost() && !Net().Peers().empty() && (g_hostLoadSent != g_hostLoad || now - g_hostLoadSentMs >= 15000)) {
+        if (Net().IsHost() && !Net().Peers().empty() &&
+            (g_hostLoadSent != g_hostLoad || g_saveMarkSent != g_saveMark || now - g_hostLoadSentMs >= 15000)) {
             Writer w(proto::G_HOST_LOADED);
             w.U32(g_hostLoad);
+            w.U32(g_saveMark);
             Net().Send(proto::CH_RELIABLE, w);
-            g_hostLoadSent = g_hostLoad;
+            g_hostLoadSent = g_hostLoad, g_saveMarkSent = g_saveMark;
             g_hostLoadSentMs = now;
         }
 
         // only in the host's world: a game of its own (joined from single player, waiting) or an old world during a
         // new game's prologue is no profile, it would have gone to the server as one
-        bool hostWorld = flow::InHostWorld();
-        if (!Net().IsHost() && hostWorld && m_profileReceived && !m_applied && !m_resetPending) {
+        bool hostWorld = flow::InHostWorld() && !flow::PhoneHost();  // next to a phone host: our own world, its own
+        if (!Net().IsHost() && hostWorld && m_profileReceived && !m_applied && !m_resetPending && !m_otherGame) {
             m_applied = true;
             bool own = false, boughtOwn = false;
             // The host's new game: a new CJ for the partner too, in the clothes and body the game starts with. The look of
@@ -1008,7 +1061,18 @@ public:
                 m_quietUntil = now + 5000;
                 ui::TheChat().AddSystem(TR("Загружены ваши деньги, навыки и внешность.", "Your money, skills and look are loaded."));
             } else {
-                LOGW("Profile rejected (bad format), starting from the world's state");
+                // A profile of a newer mod than this one (its version is past ours: the players went back to an older
+                // build) cannot be read here. It stays on the server as it is: the world's state played from now went
+                // there 30 s later in its place, and everything the player had was gone.
+                Reader head(m_profile.data(), m_profile.size());
+                m_newer = head.U32() == kProfileMagic && head.U16() > kProfileVersion && head.Ok();
+                LOGW("Profile rejected (%s), starting from the world's state", m_newer ? "a newer mod's: it is kept, nothing is saved"
+                                                                                       : "bad format");
+                if (m_newer)
+                    ui::TheChat().AddError(TR("Ваш профиль у хоста сохранён более новой версией мода. Он останется как есть, а "
+                                              "прогресс этой игры не сохранится. Обновите мод.",
+                                              "Your profile on the host's side was saved by a newer version of the mod. It "
+                                              "stays as it is, and this game's progress will not be saved. Update the mod."));
             }
             g_lookOwn = own || (!fresh && WearOwnLook(m_profile.empty()));
             if (!g_lookOwn) memcpy(g_givenKeys, me->ClothesDesc(), sizeof g_givenKeys);
@@ -1086,9 +1150,14 @@ public:
             }
             bool skin = model != 0 && Players::SetModel(rp->ped, model);
             if (skin) Peds::Instance().SpecialWorn(model);
-            if (!skin) {
+            // Its pieces this game lacks off first: the builder streamed garbage for one (a clothes mod of the other
+            // player's) and the partner's game hung as it built the host's copy (#163, 29.11). With none of the body
+            // the copy keeps the look it has.
+            CPedClothesDesc look;
+            memcpy(&look, l.desc.data(), kClothesSize);
+            if (!skin && TakeOffUnknownClothes(look) >= 0) {
                 Players::SetModel(rp->ped, 0);
-                memcpy(rp->ped->ClothesDesc(), l.desc.data(), kClothesSize);
+                memcpy(rp->ped->ClothesDesc(), &look, kClothesSize);
                 MuscleFrom muscle(rp->ped->ClothesDesc());
                 // In focus for it, as when it is processed: Cheat Menu replaces the call of ConstructPedModel in RebuildPlayer
                 // (0x5A834D) with one that builds FindPlayerPed()'s clothes, and each player saw the other in its own (#106,
@@ -1116,7 +1185,7 @@ public:
         CPlayerPed* me = FindPlayerPed(0);
         std::wstring path = SavedGunsPath();
         if (!me || me->Health() <= 0.0f || path.empty()) return;
-        SavedGuns s{kSavedGunsMagic, m_profileGame, m_hostLoad, {}};
+        SavedGuns s{kSavedGunsMagic, m_profileGame, m_hostLoad, m_hostSave, {}};
         for (int i = 0; i < NUM_WEAPON_SLOTS; ++i) {
             int type = me->Weapons()[i].type, ammo = me->Weapons()[i].ammoTotal;
             MissionWeaponUnder(type, ammo);  // a gun the host's mission gave is not the player's own
@@ -1136,6 +1205,12 @@ public:
         // nothing kept a death and the host's load gave nothing back.
         if (!read || s.magic != kSavedGunsMagic || s.game != m_profileGame) return KeepWeaponsOfSave();
         if (s.load == m_hostLoad) return;
+        // The host loaded another save than the one these weapons are of (it saved alone since, or this is another host's
+        // game), or one with no mark: they are not that save's. What we carry stays, and is what its next load brings back.
+        if (!m_hostSave || s.save != m_hostSave) {
+            LOGI("The host's load is of another save (%08X, ours of %08X): our weapons stay", m_hostSave, s.save);
+            return KeepWeaponsOfSave();
+        }
         s.load = m_hostLoad;
         WriteFileBytes(path, &s, sizeof s);
         GiveWeapons(GetPedRef(FindPlayerPed(0)), s.slots);
@@ -1145,7 +1220,7 @@ public:
     }
 
     void SaveNow(bool always = false) {
-        if (!Net().Online() || Net().IsHost() || !m_applied || !core::IsPlayerReady() || !flow::InHostWorld()) return;
+        if (!Net().Online() || Net().IsHost() || !m_applied || m_newer || !core::IsPlayerReady() || !flow::InHostWorld()) return;
         m_lastSaveMs = NowMs();
         std::vector<uint8_t> blob = CaptureProfile();
         if (blob == m_saved && !always) return;
@@ -1158,6 +1233,9 @@ public:
         LOGI("Profile saved (%zu bytes)", m_saved.size());
     }
 
+    bool Kept() const { return m_newer; }  // the server's profile is a newer mod's: nothing of this game is saved over it
+    bool Applied() const { return m_applied; }
+
     static Progress& Instance() {
         static Progress p;
         return p;
@@ -1169,14 +1247,18 @@ private:
     uint16_t m_sentFight = 0;
     bool m_profileReceived = false, m_applied = false;
     bool m_resetPending = false, m_reset = false;  // a new game emptied the profile: applied in the next world
+    bool m_newer = false;                          // the profile received is of a newer mod: not read, not replaced
+    bool m_otherGame = false;                      // ... is of another game of the host than the world we play: it waits
     uint32_t m_profileGame = 0;  // the host's game the profile is of: the server drops a save made for another
     uint32_t m_hostLoad = 0, m_loadChecked = 0;  // the host's load of its game (G_HOST_LOADED), and the one looked at
+    uint32_t m_hostSave = 0;                     // the mark of the save the host's game comes from (0: none known)
     uint64_t m_lastSaveMs = 0, m_lastLookMs = 0, m_lookSentMs = 0, m_statsSentMs = 0, m_quietUntil = 0;
     uint64_t m_lookChangedMs = 0;  // our look last changed
+    bool m_wasDown = false;        // wasted or busted in the last frame
 };
 
 void PartnerSaved() {
-    if (!flow::InHostWorld()) return;
+    if (!flow::InHostWorld() || flow::PhoneHost() || Progress::Instance().Kept()) return;
     Progress::Instance().SaveNow(true);
     ui::TheChat().AddSystem(TR("Ваши деньги, навыки и внешность сохранены и у хоста.",
                                "Your money, skills and look are saved on the host's side too."));
@@ -1188,5 +1270,6 @@ struct Reg {
 }  // namespace
 
 void SaveProfileNow() { Progress::Instance().SaveNow(); }
+bool ProfileApplied() { return !Net().Online() || Net().IsHost() || flow::PhoneHost() || Progress::Instance().Applied(); }
 
 }  // namespace coop

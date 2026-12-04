@@ -35,7 +35,9 @@ struct Gift {
 std::vector<Gift> g_unsure;    // ours not come there yet
 std::vector<Gift> g_incoming;  // come while our world was loading
 
-bool Ready() { return core::IsPlayerReady() && flow::InSharedWorld() && !flow::HostWorldLoading(); }
+// ProfileApplied: a gift taken in a new world's first frames, before the partner's profile was put over it, went with
+// the weapons the profile takes away (and the giver had its answer by then)
+bool Ready() { return core::IsPlayerReady() && flow::InSharedWorld() && !flow::HostWorldLoading() && ProfileApplied(); }
 
 // eWeaponType has no 19-21 (rockets, the bomb), and the detonator goes with the satchels already thrown
 bool Giftable(int type) { return type >= 1 && type <= 46 && (type < 19 || type > 21) && type != 40; }

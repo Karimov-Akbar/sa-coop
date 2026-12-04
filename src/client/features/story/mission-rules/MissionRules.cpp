@@ -111,6 +111,7 @@ void DeconTurn(void* script) {
 }
 
 // The answer of the command at ip for that person, as it stands (NOT off) or as written (NOT on): its handler again
+bool g_asking = false;
 bool Ask(void* script, void* handler, int command, const uint8_t* ip, int32_t who, bool written) {
     uint8_t*& cur = Field<uint8_t*>(script, 0x14);     // CRunningScript::m_pCurrentIP
     uint8_t& cond = Field<uint8_t>(script, 0xC5);      // m_CondResult
@@ -124,7 +125,9 @@ bool Ask(void* script, void* handler, int command, const uint8_t* ip, int32_t wh
     andOr = 0;
     if (!written) notFlag = 0;
     cur = const_cast<uint8_t*>(ip) + 2;
+    g_asking = true;
     ((CommandHandlerFn)handler)(script, command);
+    g_asking = false;
     bool yes = cond != 0;
     Actor() = own;
     cur = after, cond = c, andOr = a, notFlag = n;
@@ -215,9 +218,9 @@ void HostThrow(const CVector& from, const CVector& to, float power) {
 // host's screen only. "Burning Desire" lowers the fire's harm to its player: the partner in the same house
 // burnt three times faster. The siren of the carrier in "Vertical Bird" was the host's alone (05.11): its sound bank comes
 // with the mission's audio (MissionSpeech), the two events with this message.
-enum : uint8_t { ENV_AREA51 = 1, ENV_CARRIER = 2, ENV_DARK = 3, ENV_FIRE = 4, ENV_ALARM = 5 };
+enum : uint8_t { ENV_AREA51 = 1, ENV_CARRIER = 2, ENV_DARK = 3, ENV_FIRE = 4, ENV_ALARM = 5, ENV_ROPE = 6 };
 constexpr int32_t kAlarmStart = 1161, kAlarmStop = 1162;  // AE_SCRIPT_VERTICAL_BIRD_ALARM_START, _STOP
-bool g_changed[6] = {};
+bool g_changed[ENV_ALARM + 1] = {};
 void SendEnv(uint8_t kind, int32_t a, int32_t b) {
     Writer w(proto::G_MISSION_ENV);
     w.U8(kind);
@@ -239,9 +242,128 @@ void ApplyEnv(uint8_t kind, int32_t a, int32_t b) {
     }
 }
 
+// The ropes of the cranes and the helicopters' winches (#159, #162, 25.11). Each game hangs its own rope from a crane
+// (CObject::ProcessControlLogic registers it every frame) or from a helicopter given a winch (CVehicle::InitWinch, then
+// CHeli::ProcessControl), and lets it out and takes it in by its own player's keys (CRope::Update). The host worked the
+// docks' crane of "Customs Fast Track": the partner's crane stood still with its rope up, the containers hung in the
+// air. "Up, Up and Away!" gives the host's Leviathan a magnet: the partner's copy had none. The host says each rope of
+// its own vehicle or of an object its partners follow (Objects.cpp: a crane's parts, Missions) with its length; a
+// partner gives the copy the same winch and holds its rope at that length. That rope picks nothing up here: what the
+// host's carries is a copy that follows the host's (a vehicle, a mission object).
+// CRopes::aRopes, 8 x CRope (0x328): +0x310 the holder, +0x318 what it carries, +0x31C its length (0.01-0.9 of the whole,
+// the field gta-reversed calls m_fSegmentLength: GET_ROPE_HEIGHT_FOR_OBJECT reads it), +0x325 the type, +0x326 frames
+// before it picks up again.
+constexpr uintptr_t kRopes = 0xB768B8;
+uintptr_t RopeAt(int i) { return kRopes + (uintptr_t)i * 0x328; }
+constexpr int32_t kRopeVehicle = 1 << 16;  // ENV_ROPE's a: u16 the holder's net id, this bit for a vehicle, the type in bits 20-22
+struct RopeSeen {
+    float length = -1.0f;
+    uint64_t ms = 0;
+};
+std::map<int32_t, RopeSeen> g_ropesSent;  // host: what each said last
+struct RopeWanted {
+    float length = 0.0f;
+    uint64_t ms = 0;
+    bool winchGiven = false;  // we gave this copy its winch
+};
+std::map<int32_t, RopeWanted> g_ropesWanted;  // partner: the host's ropes
+
+void HostRopes() {
+    static uint64_t scanMs = 0;
+    if (NowMs() - scanMs < 150) return;
+    scanMs = NowMs();
+    for (int i = 0; i < 8; ++i) {
+        uintptr_t rope = RopeAt(i);
+        uint8_t type = Ref<uint8_t>(rope + 0x325);
+        auto* holder = Ref<CEntity*>(rope + 0x310);
+        if (!type || type > 7 || !holder) continue;  // free, a SWAT officer's (none holds it)
+        int32_t key = 0;
+        if (holder->IsVehicle()) {
+            NetVehicle* nv = Vehicles::Instance().Find((CVehicle*)holder);
+            if (!nv || Vehicles::Instance().IsMirror(*nv) || type > 3) continue;  // a winch is 1-3 (InitWinch keeps two bits)
+            key = nv->netId | kRopeVehicle;
+        } else if (uint16_t id = holder->IsObject() ? MissionObjectNetId(holder) : 0) {
+            key = id;
+        } else {
+            continue;
+        }
+        key |= (int32_t)type << 20;
+        float length = Ref<float>(rope + 0x31C);
+        RopeSeen& seen = g_ropesSent[key];
+        if (std::fabs(length - seen.length) < 0.005f && NowMs() - seen.ms < 2000) continue;  // again every 2 s at rest
+        seen = {length, NowMs()};
+        int32_t bits;
+        memcpy(&bits, &length, 4);
+        SendEnv(ENV_ROPE, key, bits);
+    }
+}
+
+void RemoveRopeOf(CEntity* holder) {
+    for (int i = 0; i < 8; ++i)
+        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + 0x325) && Ref<CEntity*>(rope + 0x310) == holder)
+            CallMethod<0x556780>((void*)rope);  // CRope::Remove: its hook too
+}
+
+// every frame: the rope's length is the host's, and it picks nothing up. One the host said nothing of for 6 s is gone
+// there (its vehicle went out of reach, the mission dropped it): the winch we gave goes too.
+void PartnerRopes() {
+    for (auto it = g_ropesWanted.begin(); it != g_ropesWanted.end();) {
+        int32_t key = it->first;
+        RopeWanted& want = it->second;
+        uint16_t id = (uint16_t)(key & 0xFFFF);
+        int type = (key >> 20) & 7;
+        CEntity* holder = nullptr;
+        if (key & kRopeVehicle) {
+            NetVehicle* nv = Vehicles::Instance().Find(id);
+            holder = nv && Vehicles::Alive(*nv) && Vehicles::Instance().IsMirror(*nv) ? nv->veh : nullptr;
+        } else if (int h = MissionObjectCopyHandle(id); h >= 0) {
+            holder = GetObject(h);
+        }
+        bool gone = NowMs() - want.ms > 6000;
+        if (holder && (key & kRopeVehicle)) {
+            uint8_t& winch = Field<uint8_t>(holder, 0x4A8);  // CVehicle::m_ropeType, bits 5-6
+            if (!gone && !((winch >> 5) & 3)) {
+                CallMethod<0x6D3B60>(holder, type);  // CVehicle::InitWinch, as ATTACH_WINCH_TO_HELI does
+                want.winchGiven = true;
+                LOGI("Vehicle %04X: a winch (type %d) as the host's has", id, type);
+            } else if (gone && want.winchGiven) {
+                CallMethod<0x6D3B60>(holder, 0);
+                RemoveRopeOf(holder);
+                LOGI("Vehicle %04X: its winch off, as the host's is", id);
+            }
+        }
+        if (gone) {
+            it = g_ropesWanted.erase(it);
+            continue;
+        }
+        for (int i = 0; holder && i < 8; ++i) {
+            uintptr_t rope = RopeAt(i);
+            if (!Ref<uint8_t>(rope + 0x325) || Ref<CEntity*>(rope + 0x310) != holder) continue;
+            Ref<float>(rope + 0x31C) = want.length;
+            // CRope::ReleasePickedUpObject: it turns its hook's collision back on unchecked, and a rope carries by its hook
+            if (Ref<void*>(rope + 0x318) && Ref<void*>(rope + 0x314)) CallMethod<0x556030>((void*)rope);
+            Ref<uint8_t>(rope + 0x326) = 60;  // what CRope::ReleasePickedUpObject leaves: no pick up for 60 frames
+        }
+        ++it;
+    }
+}
+
+void TakeRope(int32_t key, int32_t bits) {
+    float length;
+    memcpy(&length, &bits, 4);
+    int type = (key >> 20) & 7;
+    if (!std::isfinite(length) || type < 1 || ((key & kRopeVehicle) && type > 3) || (key & ~(0xFFFF | kRopeVehicle | (7 << 20))))
+        return;
+    RopeWanted& want = g_ropesWanted[key];
+    want.length = std::clamp(length, 0.01f, 0.9f);  // CRope::Update holds it there
+    want.ms = NowMs();
+}
+
 void HandleEnv(uint8_t from, Reader& r) {
     uint8_t kind = r.U8();
     int32_t a = r.I32(), b = r.I32();
+    if (r.Ok() && kind == ENV_ROPE && from == Net().HostId() && !Net().IsHost() && core::IsPlayerReady())
+        return TakeRope(a, b);
     if (!r.Ok() || from != Net().HostId() || Net().IsHost() || !core::IsPlayerReady() || !flow::InHostWorld() || kind < ENV_AREA51 ||
         kind > ENV_ALARM || (kind == ENV_ALARM && a != kAlarmStart && a != kAlarmStop))
         return;
@@ -395,7 +517,13 @@ public:
         Net().SetHandler(proto::G_MISSION_FX, &HandleFx);
     }
     void OnPostProcess() override {
-        if (Net().Online() && !Net().IsHost() && core::IsPlayerReady()) SendAim();
+        if (!Net().Online() || !core::IsPlayerReady()) return;
+        if (Net().IsHost()) {
+            HostRopes();
+        } else {
+            SendAim();
+            if (!g_ropesWanted.empty()) PartnerRopes();
+        }
     }
     void OnPeerLeave(uint8_t id) override {
         g_aims.erase(id);
@@ -405,6 +533,13 @@ public:
         g_aims.clear();
         g_enterMs.clear();
         g_stretch = {};
+        g_ropesSent.clear();
+        g_ropesWanted.clear();  // the copies go with the session, their winches with them
+    }
+    // a new world: the effects of the host's mission went with the old one, and their handles may be other effects' now
+    void OnGameStarted() override {
+        g_fx.clear();
+        g_ropesWanted.clear();
     }
 };
 MissionRules g_rules;
@@ -412,6 +547,8 @@ struct Reg {
     Reg() { core::RegisterModule(&g_rules); }
 } g_reg;
 }  // namespace
+
+bool Asking() { return g_asking; }
 
 int32_t* BeforeCommand(void* script, const uint8_t* ip, int32_t& was) {
     uintptr_t rel = (uintptr_t)ip - kMissionBlock;

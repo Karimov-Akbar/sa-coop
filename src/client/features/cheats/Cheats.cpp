@@ -89,6 +89,8 @@ public:
             int id = r.U8();
             bool on = r.U8() != 0;
             if (!r.Ok() || !WorldCheat(id) || !core::IsPlayerReady() || !flow::InSharedWorld()) return;
+            // a partner whose game types cheats all the same (the ban is its own game's to keep): not here
+            if (from != Net().HostId() && !Net().PartnerCheats()) return;
             CPlayerPed* me = FindPlayerPed(0);
             CPedClothesDesc look = *me->ClothesDesc();
             int melee = me->Weapons()[1].type, current = me->ActiveWeapon().type;  // the hand weapon's slot

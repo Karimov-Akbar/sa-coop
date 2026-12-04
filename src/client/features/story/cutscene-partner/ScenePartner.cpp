@@ -2514,6 +2514,7 @@ constexpr float kClipBlend = 0.8f;  // s
 // the clips act: the next one drawn from the spot (the same in both games), never the one that ends
 void NextClip(Held& h, float blend) {
     size_t n = MocapCount();
+    if (!n) return;  // this game has no clips (see Hold)
     uint32_t r = Mix(h.seed, ++h.clips);
     const char* c = MocapClip(r % n);
     if (c == h.clip) c = MocapClip(r % n + 1);
@@ -3047,8 +3048,12 @@ void Hold(CPed* ped, const Spot& s) {
     bool moved = !h.placed || (h.spot.ground - s.ground).Length() > 0.05f || std::fabs(h.spot.heading - s.heading) > 0.01f;
     h.handle = handle;
     if (s.pose == POSE_WALK || s.pose == POSE_CAR || s.pose == POSE_WAY) h.going = false;
-    if (s.pose == POSE_WALK) return HoldWalk(ped, h, s, newAct);
-    if (s.pose == POSE_WAY && MocapWalkCount() && MocapCount() > 1) return HoldWay(ped, h, s, newAct);
+    // The host's game chose the walk by its own clips, and this game may have none: its animation arrays full (a game
+    // with many animation mods), or a cutscene began before the clips were loaded (they load between cutscenes). The
+    // walk then divided by their count (NextClip) or played a clip with no name: he stands instead, as with no way.
+    bool clips = MocapWalkCount() && MocapCount() > 1;
+    if (s.pose == POSE_WALK && clips) return HoldWalk(ped, h, s, newAct);
+    if (s.pose == POSE_WAY && clips) return HoldWay(ped, h, s, newAct);
     if (s.pose == POSE_CAR) return HoldInCar(ped, h, s, newAct || moved);
     float clock = cam::Mode() == kModeFlyBy ? Ref<float>(cam::Active() + 0x90) : -1.0f;
     bool fromFoot = h.going || h.spot.pose == POSE_STAND || h.spot.pose == POSE_LEAN;

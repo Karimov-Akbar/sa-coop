@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "common/lib/log/Log.h"
+#include "shared/lib/memory/Memory.h"
 
 namespace game {
 
@@ -148,6 +149,61 @@ bool IsValidModel(int model) { return ModelInfoOf(model) != nullptr; }
 bool IsVehicleModel(int model) { return ModelType(model) == 6; }
 bool IsPedModel(int model) { return ModelType(model) == 7; }
 bool IsObjectModel(int model) { return IsValidModel(model) && !IsVehicleModel(model) && !IsPedModel(model); }
+
+// Past the game's own types its table holds the skills' copies of its guns and then no weapon at all, so those stay
+// out. A limit adjuster moves the table and adds weapons to it (issue #143: type 70 of fastman92's with ProperAddWeapons),
+// and the game's own CWeaponInfo::GetWeaponInfo (0x743C60, which the adjuster corrects or replaces) says where: such a
+// type counts when its entry has a slot and a weapon's model. With the table where the game has it nothing changes.
+bool WeaponInTable(int type) {
+    if (type >= 0 && type <= 46) return true;
+    static const bool moved = Call<0x743C60, void*>(0, 1) != (void*)0xC8AAB8;  // aWeaponInfo, by the standard skill
+    if (!moved || type < 0 || type > 0x7FFF) return false;                     // the game's index is 16 bits
+    auto* info = Call<0x743C60, uint8_t*>(type, 1);
+    if (!coop::mem::IsReadable(info, 0x70)) return false;  // past the end of the adjuster's table
+    int model = Field<int32_t>(info, 0x0C), slot = Field<int32_t>(info, 0x14);  // CWeaponInfo: m_nModelId1, m_nSlot
+    return slot >= 0 && slot < 13 && model > 0 && ModelType(model) == 4;       // MODEL_INFO_WEAPON
+}
+
+// models\player.img's directory: CClothesBuilder::playerImg (0xBC12C0, CDirectory {entries, capacity, count}), read by
+// CClothesBuilder::LoadCdDirectory (0x5A4190) at each build of a player. Before the first one it is empty: read here.
+bool ClothesPieceKnown(uint32_t key, bool model) {
+    constexpr uintptr_t kPlayerImg = 0xBC12C0;
+    if (!key) return true;
+    if (!Ref<uint32_t>(kPlayerImg + 8)) Call<0x5A4190>();  // CClothesBuilder::LoadCdDirectory
+    if (!Ref<uint32_t>(kPlayerImg + 8)) return true;       // no directory to look in: the game's own way
+    uint32_t name = Call<0x53CF70, uint32_t>(key, model ? ".DFF" : ".TXD");  // CKeyGen::AppendStringToKey
+    uint32_t pos = 0, size = 0;
+    return CallMethod<0x5324D0, bool>((void*)kPlayerImg, name, &pos, &size);  // CDirectory::FindItem by key
+}
+
+int TakeOffUnknownClothes(CPedClothesDesc& d) {
+    static int told = 0;
+    for (int i = 0; i < 5; ++i)  // the body: torso, head, hands, legs, shoes
+        if (!ClothesPieceKnown(d.modelKeys[i], true)) {
+            if (told++ < 10) LOGW("Clothes: body model %d (%08X) is no piece of this game: the look is not put on", i, d.modelKeys[i]);
+            return -1;
+        }
+    for (int t = 0; t < 4; ++t)
+        if (!ClothesPieceKnown(d.textureKeys[t], false)) {
+            if (told++ < 10) LOGW("Clothes: body texture %d (%08X) is no piece of this game: the look is not put on", t, d.textureKeys[t]);
+            return -1;
+        }
+    int cut = 0;
+    for (int i = 5; i < 10; ++i) {  // necklace, watch, glasses, hat, extra1: model i with texture 8 + i
+        if (ClothesPieceKnown(d.modelKeys[i], true) && ClothesPieceKnown(d.textureKeys[8 + i], false)) continue;
+        if (told++ < 10)
+            LOGW("Clothes: accessory %d (model %08X, texture %08X) is no piece of this game: taken off", i, d.modelKeys[i], d.textureKeys[8 + i]);
+        d.modelKeys[i] = d.textureKeys[8 + i] = 0;
+        ++cut;
+    }
+    for (int t = 4; t <= 12; ++t) {  // the tattoos
+        if (ClothesPieceKnown(d.textureKeys[t], false)) continue;
+        if (told++ < 10) LOGW("Clothes: tattoo %d (texture %08X) is no piece of this game: taken off", t, d.textureKeys[t]);
+        d.textureKeys[t] = 0;
+        ++cut;
+    }
+    return cut;
+}
 
 // CJ's csplay and player have bones 301 and 302 where the upper arms are; the game's people have them 16-20 cm away on the
 // chest, and the skin packs' 5-95 cm (four of the beta pack are rigged as CJ). The upper arm's matrix copied into them

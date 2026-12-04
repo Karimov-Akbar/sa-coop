@@ -53,5 +53,7 @@ bool Check(uintptr_t addr, const void* expected, size_t size);
 
 // Whether addr lies in committed executable memory (VirtualQuery: slow, for rare checks or cached answers).
 bool IsCode(const void* addr);
+// Whether [addr, addr + size) lies in one committed, readable region (VirtualQuery: slow, as IsCode).
+bool IsReadable(const void* addr, size_t size);
 
 }  // namespace coop::mem

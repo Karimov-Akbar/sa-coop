@@ -120,6 +120,13 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     // GANGS is no activity block
     void* hold = FindTask(ped, TASK_SIMPLE_HOLD_ENTITY);
     void* holdAnim = hold ? Field<void*>(hold, 0x38) : nullptr;  // CTaskSimpleHoldEntity::m_pAnimBlendAssociation
+    // A blow at one lying on the ground (CTaskSimpleFight::m_pAnim 0x1C while its move 0x25 is 3: ChooseAttackPlayer
+    // after FindTargetOnGround): a copy strikes by its owner's button, and where nobody lies at its own feet it stood
+    // while its owner kicked a man down (29.11: a phone saw no kick of a PC's player; the phone sends its own this way).
+    // The blow's own animation goes, laid over the copy without holding it.
+    void* mind = ped->Intelligence();
+    void* fight = mind ? CallMethod<0x600F30, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskFighting
+    void* groundBlow = fight && Field<int8_t>(fight, 0x25) == 3 ? Field<void*>(fight, 0x1C) : nullptr;
     bool down = false;
     for (int t : kDownTasks) down = down || FindTask(ped, t);
     int walk = Field<int32_t>(ped, 0x4D4);  // CPed::m_nAnimGroup
@@ -140,7 +147,8 @@ bool CurrentActivity(CPed* ped, Activity& out) {
         // A crouched roll (CROUCH_ROLL_L/R) starts on the stick held sideways while aiming: the copy, its stick a moment
         // late, rolled late, or made a crouched step instead by the split-screen rules (see Patches). It rolls as its owner.
         bool roll = anim::Group(a) == 0 && (anim::Id(a) == 57 || anim::Id(a) == 59);  // ANIM_GROUP_DEFAULT
-        if (!IsActivityBlock(block) && a != script && a != stealthAnim && a != holdAnim && !(down && fall) && !push && !roll)
+        if (!IsActivityBlock(block) && a != script && a != stealthAnim && a != holdAnim && a != groundBlow && !(down && fall) &&
+            !push && !roll)
             continue;
         if (best && anim::BlendAmount(a) <= anim::BlendAmount(best)) continue;
         best = a;

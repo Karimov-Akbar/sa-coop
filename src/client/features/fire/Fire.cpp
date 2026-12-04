@@ -615,9 +615,9 @@ public:
         });
     }
     void OnSessionEnd() override {
-        // the copied cars stay as this game's: a script's fire on one would burn for good
-        for (auto& [id, c] : g_copies)
-            if (c.script) Drop(c);
+        // The copied cars stay as this game's: a script's fire on one would burn for good. The others' fires go as
+        // well, as when their player leaves (OnPeerLeave): a mission's fire kept burning here for minutes.
+        for (auto& [id, c] : g_copies) Drop(c);
         Forget();
     }
     void OnGameStarted() override { Forget(); }

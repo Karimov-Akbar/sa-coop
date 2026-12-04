@@ -456,6 +456,11 @@ public:
         mem::RedirectCallFn(0x744905, &HookButtonDown, &g_origButtonDown);      // a gamepad's button -> AffectControllerStateOn_ButtonDown
     }
     void OnPeerJoin(uint8_t) override { g_sent = {}, g_toyTold = 0; }  // the newcomer hears it all again
+    // the host gone in the middle of its mission while a dedicated server goes on: its toy or turret goes as with the
+    // session (the next host stayed on the turret, immortal)
+    void OnPeerLeave(uint8_t id) override {
+        if (id == Net().HostId() && !Net().IsHost()) OnSessionEnd();
+    }
     void OnSessionEnd() override {
         if (CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr) TakeAway(me);
         g_phase = g_sent = {};

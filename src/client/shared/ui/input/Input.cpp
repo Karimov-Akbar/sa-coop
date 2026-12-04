@@ -83,6 +83,7 @@ void Input::FeedGameMouse(float dx, float dy, bool lmb, int wheel) {
     m_gameX += dx * 1.25f, m_gameY += dy * 1.25f;
     m_gameLmb = lmb;
     m_state.wheel += wheel;  // the window gets no wheel messages either
+    m_typed.wheel += wheel;
 }
 
 void Input::SetMouseCapture(bool on) {
@@ -125,7 +126,9 @@ void Input::UpdateMouse(float bbW, float bbH) {
     }
     m_state.mouseX = (float)p.x * bbW / cw;
     m_state.mouseY = (float)p.y * bbH / ch;
-    m_state.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    // Ctrl alone: AltGr is Ctrl with Alt to Windows, and the characters it types (@ { } [ ] \ on a German layout, @ # on
+    // a French one) were dropped as a Ctrl shortcut's
+    m_state.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0 && !(GetKeyState(VK_MENU) & 0x8000);
     m_state.shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
     bool down = fromGame ? m_gameLmb : (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 && game::IsForeground();
     if (down && !m_state.lmb) m_state.lmbPressed = true;
@@ -139,6 +142,7 @@ bool Input::OnMessage(unsigned msg, uintptr_t wParam, intptr_t lParam) {
         case WM_SYSKEYDOWN: {
             int vk = (int)wParam;
             m_state.keyDowns.push_back(vk);
+            if (m_typed.keyDowns.size() < 256) m_typed.keyDowns.push_back(vk);  // no game step to take them (a menu)
             // Global hotkeys are handled by the core; it tells us whether to swallow the key.
             bool consumed = core::OnKeyDown(vk, (lParam & (1 << 30)) != 0);
             if (consumed) return true;
@@ -155,12 +159,16 @@ bool Input::OnMessage(unsigned msg, uintptr_t wParam, intptr_t lParam) {
         case WM_CHAR:
             if (m_kbCapture) {
                 wchar_t c = (wchar_t)wParam;
-                if (c >= 0x20 && c != 0x7F) m_state.chars.push_back(c);
+                if (c >= 0x20 && c != 0x7F) {
+                    m_state.chars.push_back(c);
+                    if (m_typed.chars.size() < 256) m_typed.chars.push_back(c);
+                }
                 return true;
             }
             return false;
         case WM_MOUSEWHEEL:
             m_state.wheel += GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+            m_typed.wheel += GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
             return m_mouseCapture;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:

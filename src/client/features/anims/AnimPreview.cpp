@@ -309,9 +309,16 @@ void Bones(Body& b) {
 }
 
 // a soft spot on the floor: `argb` in its middle fading to nothing at the rim
+// Where the picture's little world stands in the game's: by our player, not at the map's origin. A graphics mod that
+// lights and fogs what is drawn by its place in the game's world (Proper Shaders, players' report of 18.11: its fog
+// goes by the distance from the game's camera) drew the bodies, kilometres away from that camera, as a flat shape of
+// the sky's colour. Nothing else of the picture depends on the place.
+CVector g_base;
+
 void Spot(float x, float y, float rx, float ry, uint32_t argb) {
     constexpr int kRim = 32;
     ImVertex v[kRim + 2]{};
+    const float kFloor = anims::kFloor + g_base.z;
     v[0].pos = {x, y, kFloor};
     v[0].color = argb;
     for (int i = 0; i <= kRim; ++i) {
@@ -388,6 +395,11 @@ void Draw() {
         src = ModelClump(g_model);
     }
     if (!me || !src || !MakeCamera() || !MakeBody(g_body[0], src)) return;
+    // taken when the picture is framed anew (the camera jumps then anyway), and again once our player is far from it
+    if (!g_camSet || (me->GetPosition() - g_base).Length() > 50.0f) {
+        g_base = me->GetPosition() + CVector{0, 0, 2.5f};
+        g_camSet = g_seenSet = false;
+    }
     const Emote* e = g_model < 0 && g_want ? Find(g_want) : nullptr;
     bool pair = e && e->kind == PAIR;
     if (pair) {
@@ -418,7 +430,7 @@ void Draw() {
         m.up = forward;  // a ped's forward is its Y
         m.at = {0, 0, 1};
         m.right = forward.Cross(m.at);
-        m.pos = {pair ? (i == 0 ? -half : half) : 0.0f, 0, 0};
+        m.pos = CVector{pair ? (i == 0 ? -half : half) : 0.0f, 0, 0} + g_base;
         m.flags = kOrthonormal;
         SetFrame(Field<void*>(b.clump, 0x04), m);  // the clump's frame (RwObject::parent)
         Call<0x4D34F0>(b.clump, dt, true);         // RpAnimBlendClumpUpdateAnimations
@@ -544,6 +556,10 @@ void Draw() {
     Field<uint8_t>(direct, 0x02) = savedFlags;
     SetFrame(lightFrame, savedLight);
     Call<0x735C40>();  // ReSetAmbientAndDirectionalColours
+    // The frame's camera once more, with nothing drawn: the device's target, its view and projection are that camera's
+    // again, as the frame left them. With ours the last one set, Proper Shaders took the next frame's view from it and
+    // its shadows and lighting were gone from the screen for as long as a window with the picture stood open (18.11).
+    if (void* scene = Ref<void*>(0xC1703C); scene && Call<0x7EE190, void*>(scene)) Call<0x7EE180>(scene);  // Scene.m_pRwCamera
 }
 
 // after the frame's camera is done (Idle -> RwCameraEndUpdate, Core's hook before ours), before the picture goes to the

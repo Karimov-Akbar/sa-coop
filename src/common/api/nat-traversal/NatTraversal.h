@@ -18,13 +18,17 @@ struct Endpoint {
     uint16_t port = 0;
     bool Valid() const { return ip != 0 && port != 0; }
     std::string ToString() const;
+    std::string ForLog() const;  // a public address without its last two numbers: players post their logs
     static bool Parse(const std::string& s, Endpoint& out);  // "1.2.3.4:5678"
 };
 
 // ---------------------------------------------------------------- local network
 uint32_t LocalIp();                     // IPv4 of the default-route interface (network order)
 bool IsPrivateIp(uint32_t ipNet);       // 10/8, 172.16/12, 192.168/16, 100.64/10 (CGNAT), 127/8
+bool IsPublicIp(uint32_t ipNet);        // one host's address on the internet: not private, link-local, multicast or broadcast
 std::string IpToString(uint32_t ipNet);
+std::string IpForLog(uint32_t ipNet);   // "203.0.x.x" for a public address, a private one whole
+std::string IpForLog(const std::string& ip);  // the same of its text; not an address: the text as it is
 
 // ---------------------------------------------------------------- UPnP
 struct UpnpResult {
@@ -48,10 +52,13 @@ bool ParseStunResponse(const uint8_t* data, size_t len, const uint8_t txid[12], 
 bool IsStunPacket(const uint8_t* data, size_t len);
 
 // ---------------------------------------------------------------- invite code
-// 12 characters of Crockford base32: 4 bits version, 32 bits IPv4, 16 bits port, 8 bits key.
-std::string MakeInviteCode(const Endpoint& ep, uint8_t key);
-bool ParseInviteCode(const std::string& code, Endpoint& ep, uint8_t& key);
-std::string SignalTopic(const std::string& code);  // channel name derived from the code
+// 20 characters of Crockford base32 ("XXXXX-XXXXX-XXXXX-XXXXX"): 4 bits version, 32 bits IPv4, 16 bits port, 48 bits
+// secret. The secret names the signalling channel: up to 0.3.4 the code had 8 bits of a key, and who knew the host's
+// address found the channel among 256, read the joiners' addresses there and could name a relay of its own.
+std::string MakeInviteCode(const Endpoint& ep, uint64_t secret);
+bool ParseInviteCode(const std::string& code, Endpoint& ep, uint64_t& secret);
+bool IsOldInviteCode(const std::string& code);  // a code of 0.3.4 or older (12 characters)
+std::string SignalTopic(uint64_t secret);       // the channel's name: whoever has the code finds it, nobody else
 
 // ---------------------------------------------------------------- HTTP / signalling
 struct HttpResponse {

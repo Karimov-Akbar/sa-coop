@@ -21,6 +21,9 @@ void MissionOver();
 // host: a stretch of script going for another player skips this command (its player's controls stay its own)
 bool SkipCommand(void* script, uint16_t op);
 
+// Inside a question about one player (Answer asks about each in turn): the game's own answer for that one is wanted
+bool Asking();
+
 // partner: our player throws a box off the train of "Catalyst" (power 0..100)
 void Throw(float power);
 

@@ -329,6 +329,13 @@ void PassengerUpdate() {
             g_unproven = false;
             return;
         }
+        // Our radio is on one of the driver's next tracks already. A phone's message is of the track that sounds, and
+        // the radio names the track its stream reads, seconds ahead of the sound: ours goes on to the next one while
+        // the phone's last one still sounds. Started over then, our radio would lose a moment of sound at the end of
+        // every track of a phone at the wheel (28.11, by the code of both games). It goes on by itself and is compared
+        // once the driver comes to that track.
+        for (int i = 1; i < s.n; ++i)
+            if (track == s.tracks[i]) return;
         if (g_fixedTrack != s.tracks[0]) g_fixedTrack = s.tracks[0], g_fixes = 0;
         if (g_fixes >= kMaxFixes) {
             if (g_unproven) LOGW("Radio: track %d at %d ms kept missing player %d's track %d at %d ms, left as it is", track, pos, rp->id, s.tracks[0], at);

@@ -1,5 +1,6 @@
 #include "features/internet/Internet.h"
 
+#include <cstdio>
 #include <random>
 
 #include "common/lib/log/Log.h"
@@ -32,6 +33,7 @@ void Internet::Stop() {
         m_upnp.ok = false;
     }
     if (m_host) m_host->intercept = nullptr;
+    m_host = nullptr;  // destroyed by the server right after: the destructor's Stop() wrote into it again
     g_self = nullptr;
 }
 
@@ -74,7 +76,7 @@ int ENET_CALLBACK Internet::Intercept(ENetHost* host, ENetEvent*) {
 void Internet::Worker() {
     // 1. the router forwards the port (works for most home routers; useless behind carrier NAT)
     m_upnp = nat::UpnpMapPort(m_port, "SA:COOP server");
-    if (m_upnp.ok) LOGI("UPnP: порт %u проброшен. Внешний адрес роутера: %s", m_port, m_upnp.externalIp.c_str());
+    if (m_upnp.ok) LOGI("UPnP: порт %u проброшен. Внешний адрес роутера: %s", m_port, nat::IpForLog(m_upnp.externalIp).c_str());
     else LOGI("UPnP недоступен (%s). Будем пробивать NAT", m_upnp.error.c_str());
 
     // 2. the address the internet sees for our socket
@@ -109,15 +111,22 @@ void Internet::Worker() {
         m_stunWaiting = false;
     }
 
-    nat::Endpoint ep;
-    nat::Endpoint upnpEp;
-    if (m_upnp.ok && nat::Endpoint::Parse(m_upnp.externalIp + ":" + std::to_string(m_port), upnpEp) &&
-        !nat::IsPrivateIp(upnpEp.ip)) {
-        ep = upnpEp;  // directly reachable
-    } else {
+    nat::Endpoint ep, upnpEp, seen;
+    {
         std::lock_guard<std::mutex> lock(m_mutex);
-        ep = m_mapped;
+        seen = m_mapped;
     }
+    bool forwarded = m_upnp.ok && nat::Endpoint::Parse(m_upnp.externalIp + ":" + std::to_string(m_port), upnpEp) &&
+                     !nat::IsPrivateIp(upnpEp.ip);
+    // The router's own "external" address counts only when the internet sees us under it too: behind a provider's
+    // network whose inner addresses look public (DS-Lite, a carrier NAT on borrowed ranges) the code led nowhere.
+    // Then the address STUN saw goes into the code, and the way in is punched.
+    if (forwarded && seen.Valid() && seen.ip != upnpEp.ip) {
+        LOGI("UPnP: адрес роутера %s не тот, под которым нас видит интернет (%s). В код идёт второй", upnpEp.ForLog().c_str(),
+             seen.ForLog().c_str());
+        forwarded = false;
+    }
+    ep = forwarded ? upnpEp : seen;  // forwarded: directly reachable
     // the relay address goes to the signalling channel (or into the code when nothing else works)
     nat::Endpoint relay;
     for (int i = 0; i < 150 && m_turnEnabled && !m_quit && !(relay = m_turn.Relayed()).Valid(); ++i) Sleep(100);
@@ -126,20 +135,27 @@ void Internet::Worker() {
         LOGW("Внешний адрес не определён (нет интернета?). Подключиться можно только по локальной сети или по IP");
         return;
     }
+    // the code's secret names the signalling channel (NatTraversal.h): 48 bits of the system's generator
     std::random_device rd;
-    std::string code = nat::MakeInviteCode(ep, (uint8_t)rd());
+    uint64_t secret = (((uint64_t)rd() << 32) | rd()) & 0xFFFFFFFFFFFFull;
+    std::string code = nat::MakeInviteCode(ep, secret);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_code = code;
         m_codeNew = true;
     }
-    LOGI("Код приглашения: %s (внешний адрес %s)", code.c_str(), ep.ToString().c_str());
+    // The log is what players post when something fails: no code in it (it holds the address and the channel), the
+    // address without its last two numbers. A server run by hand shows the code in its window and in invite.txt.
+    LOGI("Код приглашения готов (внешний адрес %s)", ep.ForLog().c_str());
+    std::printf("Код приглашения: %s\n", code.c_str());
+    std::fflush(stdout);
 
     // 3. joiners behind NAT announce their endpoint; we answer with packets that open our NAT for them
-    m_signal.Start(nat::kDefaultSignalUrl, nat::SignalTopic(code), [this](const std::string& msg) { QueuePunch(msg); });
+    if (m_quit) return;  // stopped meanwhile: no channel's thread started behind Stop()'s back
+    m_signal.Start(nat::kDefaultSignalUrl, nat::SignalTopic(secret), [this](const std::string& msg) { QueuePunch(msg); });
     if (relay.Valid() && relay.ip != ep.ip) {
-        nat::SignalPublish(nat::kDefaultSignalUrl, nat::SignalTopic(code), "RELAY " + relay.ToString());
-        LOGI("Ретранслятор для друзей за любым NAT: %s", relay.ToString().c_str());
+        nat::SignalPublish(nat::kDefaultSignalUrl, nat::SignalTopic(secret), "RELAY " + relay.ToString());
+        LOGI("Ретранслятор для друзей за любым NAT: %s", relay.ForLog().c_str());
     }
 
     // 4. while the server runs: renew a finite UPnP lease, and keep the port's mapping alive. A router gave a forwarded
@@ -169,7 +185,7 @@ void Internet::Worker() {
             std::lock_guard<std::mutex> lock(m_mutex);
             if (coded.Valid() && m_mapped.Valid() && (m_mapped.ip != coded.ip || m_mapped.port != coded.port) && !told) {
                 told = true;
-                LOGW("Внешний адрес сервера сменился (%s): код приглашения больше не ведёт сюда", m_mapped.ToString().c_str());
+                LOGW("Внешний адрес сервера сменился (%s): код приглашения больше не ведёт сюда", m_mapped.ForLog().c_str());
             }
         }
     }
@@ -179,14 +195,16 @@ void Internet::QueuePunch(const std::string& message) {
     // "PUNCH 1.2.3.4:5678"
     if (message.rfind("PUNCH ", 0) != 0) return;
     nat::Endpoint ep;
-    if (!nat::Endpoint::Parse(message.substr(6), ep)) return;
+    // a joiner's address as STUN saw it is a host on the internet: no packets of ours to an address inside our own
+    // network, to a broadcast or a multicast one, whoever wrote it into the channel
+    if (!nat::Endpoint::Parse(message.substr(6), ep) || !nat::IsPublicIp(ep.ip)) return;
     ENetAddress addr{};
     addr.host = ep.ip;
     addr.port = ep.port;
-    LOGI("Пробивка NAT к %s", ep.ToString().c_str());
+    LOGI("Пробивка NAT к %s", ep.ForLog().c_str());
     if (m_turnEnabled) m_turn.AllowPeer(ep.ip);  // TURN forwards only peers we named
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_punches.push_back({addr, 10, 0});
+    if (m_punches.size() < 16) m_punches.push_back({addr, 10, 0});
 }
 
 void Internet::Service() {

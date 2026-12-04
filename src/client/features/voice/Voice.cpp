@@ -231,6 +231,7 @@ private:
             waveInAddBuffer(m_hin, &m_inHdr[i], sizeof(WAVEHDR));
         }
         m_nextIn = 0;
+        m_inMs = NowMs();
         if ((r = waveInStart(m_hin)) != MMSYSERR_NOERROR) {
             LOGW("Voice: the microphone does not start (waveInStart failed: %u)", r);
             CloseMic();
@@ -264,10 +265,14 @@ private:
             if (!OpenMic() && retry) m_micFailed = true;  // the game's thread tells the player
             return;
         }
+        // The device went (a USB headset pulled out): its buffers no longer queue, or never come back, and the capture stood
+        // for good with the microphone's icon on. Closed here, it opens again as at the start (above).
+        bool lost = NowMs() - m_inMs > 2000;
         // in the order they were queued: by index, a wrap-around would swap 20 ms pieces
-        for (int n = 0; n < kInBuffers; ++n) {
+        for (int n = 0; n < kInBuffers && !lost; ++n) {
             WAVEHDR& h = m_inHdr[m_nextIn];
             if (!(h.dwFlags & WHDR_DONE)) break;
+            m_inMs = NowMs();
             {
                 std::lock_guard<std::mutex> lock(m_mx);
                 if (h.dwBytesRecorded == sizeof(m_inBuf[m_nextIn])) {
@@ -280,8 +285,13 @@ private:
             }
             h.dwFlags &= ~WHDR_DONE;
             h.dwBytesRecorded = 0;
-            waveInAddBuffer(m_hin, &h, sizeof(WAVEHDR));
+            lost = waveInAddBuffer(m_hin, &h, sizeof(WAVEHDR)) != MMSYSERR_NOERROR;
             m_nextIn = (m_nextIn + 1) % kInBuffers;
+        }
+        if (lost) {
+            LOGW("Voice: the microphone stopped (its device is gone?): closed, it opens again when it can");
+            CloseMic();
+            m_micTriedMs = NowMs();
         }
     }
 
@@ -327,9 +337,9 @@ private:
                 }
                 for (WAVEHDR& h : o.hdr) h.dwFlags = WHDR_DONE;  // all free
             }
-            bool any = false;
+            bool any = false, lost = false;
             size_t next = 0;
-            for (int i = 0; i < kOutBuffers; ++i) {
+            for (int i = 0; i < kOutBuffers && !lost; ++i) {
                 WAVEHDR& h = o.hdr[i];
                 if (!(h.dwFlags & WHDR_DONE)) {
                     any = true;
@@ -342,8 +352,13 @@ private:
                 h.lpData = (LPSTR)o.buf[i];
                 h.dwBufferLength = sizeof(o.buf[i]);
                 waveOutPrepareHeader(o.out, &h, sizeof(h));
-                waveOutWrite(o.out, &h, sizeof(h));
+                lost = waveOutWrite(o.out, &h, sizeof(h)) != MMSYSERR_NOERROR;
                 any = true;
+            }
+            if (lost) {  // the device went: a buffer it refused never frees, and after sixteen the player was silent to the session's end
+                LOGW("Voice: the output of player %d stopped (its device is gone?): closed, the next talk opens one again", id);
+                m_outputs.erase(id);  // ~Output closes it
+                continue;
             }
             o.playing = any || more;  // re-buffer after a gap
         }
@@ -451,12 +466,16 @@ private:
         while (in.queue.size() > kMaxQueue) in.queue.pop_front();
     }
 
-    // full volume up to 15 m, then down to a radio-like floor at 80 m (co-op partners keep talking)
+    // proximity 1: full volume up to 15 m, then down to a radio-like floor at 80 m (co-op partners keep talking). 2, a
+    // player's wish (#155): down to nothing at 60 m, nothing from another interior or from a player not placed yet
     static float Proximity(uint8_t id) {
-        if (!Cfg().voiceProximity || !core::IsPlayerReady()) return 1.0f;
+        int mode = Cfg().voiceProximity;
+        if (mode == 0 || !core::IsPlayerReady()) return 1.0f;
         const RemotePlayer* rp = Players::Instance().Get(id);
-        if (!rp || !rp->hasState) return 1.0f;
-        float d = (rp->state.pos - game::FindPlayerPed(0)->GetPosition()).Length();
+        if (!rp || !rp->hasState) return mode == 2 ? 0.0f : 1.0f;
+        game::CPed* me = game::FindPlayerPed(0);
+        float d = (rp->state.pos - me->GetPosition()).Length();
+        if (mode == 2) return rp->state.area != me->AreaCode() ? 0.0f : std::clamp(1.0f - (d - 15.0f) / 45.0f, 0.0f, 1.0f);
         return std::clamp(1.0f - (d - 15.0f) / 65.0f, 0.35f, 1.0f);
     }
 
@@ -475,6 +494,7 @@ private:
     HWAVEIN m_hin = nullptr;
     int m_nextIn = 0;  // the capture buffer the device fills first
     uint64_t m_micTriedMs = 0;
+    uint64_t m_inMs = 0;  // a capture buffer last came back full (the audio thread's)
     WAVEHDR m_inHdr[kInBuffers] = {};
     int16_t m_inBuf[kInBuffers][kFrame] = {};
     std::map<uint8_t, Output> m_outputs;

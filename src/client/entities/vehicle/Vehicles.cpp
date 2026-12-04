@@ -191,7 +191,9 @@ NetVehicle* Vehicles::Find(uint16_t netId) {
 
 NetVehicle* Vehicles::Find(CVehicle* v) {
     auto it = m_byPtr.find(v);
-    return it == m_byPtr.end() ? nullptr : Find(it->second);
+    NetVehicle* nv = it == m_byPtr.end() ? nullptr : Find(it->second);
+    // a car deleted and another made in its pool slot before the sweep: not the one this record knows
+    return nv && nv->handle == GetVehicleRef(v) ? nv : nullptr;
 }
 
 bool Vehicles::IsMirror(const NetVehicle& nv) const { return nv.owner != Net().MyId(); }
@@ -316,6 +318,7 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
 void Vehicles::TakeOwnership(NetVehicle& nv) {
     if (nv.owner == Net().MyId()) return;
     nv.owner = Net().MyId();
+    nv.handedUntil = 0, nv.handedTo = 0xFF;  // ours now: the wait for its hand-over would delete it with our player in it
     nv.hasState = false;
     nv.lastChangeMs = NowMs();
     nv.damageOn = nullptr;  // a mirror again later: its owner's damage is rebuilt anew
@@ -431,12 +434,18 @@ CVehicle* Vehicles::SpawnMirror(const VehicleSpawn& sp) {
 
 void Vehicles::HandleCreate(uint8_t from, Reader& r) {
     VehicleSpawn sp;
-    if (!sp.Read(r) || from == Net().MyId()) return;
+    // a car is announced by its own game alone (Announce): one naming another owner handed that player a car of the
+    // sender's making, or ours a copy that was "our own" from its first frame
+    if (!sp.Read(r) || from == Net().MyId() || sp.owner != from) return;
     if (!core::IsPlayerReady()) return;
     if (NetVehicle* existing = Find(sp.netId)) {
         // announced again: its owner may have changed. Not a car of ours or another model: the id came twice (a game
         // that started over counts its ids from the start), and it handed our car to the other player.
-        if (IsMirror(*existing) && existing->model == sp.model) existing->owner = sp.owner;
+        if (IsMirror(*existing) && existing->model == sp.model && existing->owner != sp.owner) {
+            existing->owner = sp.owner;
+            existing->hasState = false;  // its new owner's clock is another one (HandleOwner)
+            existing->handedUntil = 0, existing->handedTo = 0xFF;
+        }
         return;
     }
     if (!IsVehicleModel(sp.model)) {
@@ -510,7 +519,7 @@ void Vehicles::Forget(uint16_t netId, bool deleteVehicle) {
     auto it = m_byId.find(netId);
     if (it == m_byId.end()) return;
     NetVehicle& nv = it->second;
-    if (deleteVehicle && nv.veh && IsVehicleValid(nv.veh)) {
+    if (deleteVehicle && Alive(nv) && IsVehicleValid(nv.veh)) {  // by its handle: another car may stand in its pool slot
         // a deleted car takes its occupants along: the other player's character gets out first
         for (auto& [id, rp] : Players::Instance().All())
             if (rp.ped && IsPedValid(rp.ped) && rp.ped->InVehicle() && rp.ped->Vehicle() == nv.veh) {
@@ -520,7 +529,7 @@ void Vehicles::Forget(uint16_t netId, bool deleteVehicle) {
         StopEntering(nv.veh);
         Cmd(0x00A6).I(GetVehicleRef(nv.veh)).Run();  // DELETE_CAR
     }
-    m_byPtr.erase(nv.veh);
+    Unlink(nv.veh, netId);
     m_byId.erase(it);
 }
 
@@ -761,9 +770,18 @@ void Vehicles::HandleHandover(uint8_t from, Reader& r) {
             nv->handedUntil = NowMs() + 1500, nv->handedTo = to;
             return;
         }
-        return Forget(id, true);
+        return LeftByAll(id);
     }
     TakeOver(*nv, from);
+}
+
+// Its owner gave it away and no game has it: gone, as it went there. With our player sitting in it it is this game's
+// car from now on: deleted, it took the player along (three or four players, 18.11 audit).
+void Vehicles::LeftByAll(uint16_t id) {
+    NetVehicle* nv = Find(id);
+    CPlayerPed* me = FindPlayerPed(0);
+    if (nv && me && me->InVehicle() && me->Vehicle() == nv->veh) return Drop(id);
+    Forget(id, true);
 }
 
 void Vehicles::TakeOver(NetVehicle& nv, uint8_t from) {
@@ -802,6 +820,7 @@ void Vehicles::ApplyDriverState(uint8_t from, uint16_t netId, const VehicleState
     nv->state = st;
     nv->hasState = true;
     nv->recvMs = NowMs();
+    stateage::Arrived(nv->clock, st.time, nv->recvMs);
 }
 
 void Vehicles::HandleOwner(uint8_t from, Reader& r) {
@@ -809,7 +828,11 @@ void Vehicles::HandleOwner(uint8_t from, Reader& r) {
     uint8_t owner = r.U8();
     if (!r.Ok()) return;
     NetVehicle* nv = Find(id);
-    if (auto it = nv ? m_pending.end() : m_pending.find(id); it != m_pending.end()) it->second.owner = owner;
+    auto pending = nv ? m_pending.end() : m_pending.find(id);
+    // Its owner gives it to whoever it names, any other game only takes it for itself: a game naming a third one made a
+    // car "ours" here while its real owner still drove it
+    if (uint8_t was = nv ? nv->owner : pending != m_pending.end() ? pending->second.owner : from; owner != from && was != from) return;
+    if (pending != m_pending.end()) pending->second.owner = owner;
     if (!nv) return;
     CPlayerPed* me = FindPlayerPed(0);
     bool iDrive = me && nv->veh && me->InVehicle() && me->Vehicle() == nv->veh && nv->veh->Driver() == me;
@@ -836,6 +859,7 @@ void Vehicles::HandleOwner(uint8_t from, Reader& r) {
     }
     bool wasMine = nv->owner == Net().MyId();
     nv->owner = owner;
+    nv->handedUntil = 0, nv->handedTo = 0xFF;  // another game has it under this number: nothing to wait for
     nv->hasState = false;
     if (owner == Net().MyId()) {
         Release(*nv);
@@ -964,7 +988,11 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
         nv.bumpMs = NowMs();
     uint64_t sinceBump = NowMs() - nv.bumpMs;
 
-    float age = std::min(0.3f, (float)(NowMs() - nv.recvMs) / 1000.0f);
+    // Our player rides in it: its camera is on this copy, and the age counted from each state's arrival shook the copy
+    // with every state that came late (#84: a passenger's camera in another player's car). The age by the state's own
+    // clock there (StateAge.h); every other copy as before.
+    bool ridden = me && me->InVehicle() && me->Vehicle() == v;
+    float age = ridden ? stateage::Age(nv.clock, st.time, NowMs(), 0.3f) : std::min(0.3f, (float)(NowMs() - nv.recvMs) / 1000.0f);
     CVector target = st.pos + st.vel * age;
     // the turn as far on as the position: pulled back each frame to where the state left it, a car spun on the spot
     // (W+S, a donut) turned slower here and jerked back with every state (issue #22)
@@ -1040,7 +1068,7 @@ void Vehicles::OnPreProcess() {
     std::vector<uint16_t> late;
     for (auto& [id, nv] : m_byId)
         if (nv.handedUntil && NowMs() > nv.handedUntil) late.push_back(id);
-    for (uint16_t id : late) Forget(id, true);
+    for (uint16_t id : late) LeftByAll(id);
     for (auto it = m_pending.begin(); it != m_pending.end();)
         it = CreateMirror(it->second) ? m_pending.erase(it) : std::next(it);
     float dt = TimeStep() / 50.0f;
@@ -1076,7 +1104,7 @@ void Vehicles::OnPreProcess() {
             w.U8(nv->gaveWay);
             Net().Send(proto::CH_RELIABLE, w);
         }
-        if (nv) m_byPtr.erase(nv->veh);
+        if (nv) Unlink(nv->veh, id);
         m_byId.erase(id);
     }
 }
@@ -1297,6 +1325,11 @@ void Vehicles::OnPostProcess() {
 
 void Vehicles::OnSessionEnd() {
     ReleaseKeptCar();
+    // the cars held still for want of ground (HoldCarsWithoutGround lets them go only in a session): one left frozen
+    // stood so in the game played on alone, and would not drive
+    for (int h : m_heldNoGround)
+        if (CVehicle* v = GetVehicle(h); v && (Field<uint32_t>(v, 0x40) & 0x2000)) Cmd(0x0519).I(h).I(0).Run();  // FREEZE_CAR_POSITION off
+    m_heldNoGround.clear();
     // mirrors stay in the world as this game's cars (the other game's scripts hold nothing here any more)
     for (auto& [id, nv] : m_byId)
         if (IsMirror(nv)) {

@@ -58,7 +58,12 @@ public:
         U8((uint8_t)v);
     }
     void Str(std::string_view s, size_t maxLen = 4096) {
-        if (s.size() > maxLen) s = s.substr(0, maxLen);
+        if (s.size() > maxLen) {
+            // not in the middle of a UTF-8 character (three bytes follow its first at most): its first bytes alone
+            // were read back as a broken one
+            for (int i = 0; i < 3 && maxLen && ((uint8_t)s[maxLen] & 0xC0) == 0x80; ++i) --maxLen;
+            s = s.substr(0, maxLen);
+        }
         VarU32((uint32_t)s.size());
         Raw(s.data(), s.size());
     }

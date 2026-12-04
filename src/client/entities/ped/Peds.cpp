@@ -91,7 +91,9 @@ void ReadState(Reader& r, PedSyncState& s) {
     s.health = r.U8();
     s.armour = r.U8();
     s.weapon = r.U8();
-    if (s.weapon > 46) s.weapon = 0;  // eWeaponType ends with the parachute: the weapon info past it is garbage
+    // eWeaponType ends with the parachute: past it the weapon info is garbage, unless a limit adjuster's table has a mod's
+    // weapon there (#143)
+    if (!WeaponInTable(s.weapon)) s.weapon = 0;
     s.flags = r.U8();
     s.vehNetId = r.U16();
     s.seat = r.I8();
@@ -434,7 +436,8 @@ NetPed* Peds::Find(CPed* ped) {
     auto it = m_byPtr.find(ped);
     if (it == m_byPtr.end()) return nullptr;
     auto it2 = m_byId.find(it->second);
-    return it2 == m_byId.end() ? nullptr : &it2->second;
+    // a ped deleted and another made in its pool slot before the sweep: not the one this record knows
+    return it2 == m_byId.end() || it2->second.handle != GetPedRef(ped) ? nullptr : &it2->second;
 }
 
 CPed* Peds::FindOwned(uint16_t netId) {
@@ -458,7 +461,7 @@ PedSyncState Peds::Capture(NetPed& np) {
     s.moveState = (uint8_t)std::clamp(ped->MoveState(), 0, 7);
     s.health = Clamp8(ped->Health());
     s.armour = Clamp8(ped->Armour());
-    s.weapon = (uint8_t)ped->ActiveWeapon().type;
+    s.weapon = ped->ActiveWeapon().type >= 0 && ped->ActiveWeapon().type <= 255 ? (uint8_t)ped->ActiveWeapon().type : 0;
     s.area = AreaOf(ped);
     s.flags = (IsPedDead(ped) ? PedSyncState::F_DEAD : 0) | (ped->IsDucking() ? PedSyncState::F_DUCKING : 0) |
               (ped->PedFlags() & (1u << 29) ? PedSyncState::F_NO_DRAG : 0);  // CPed::bDontDragMeOutCar
@@ -564,7 +567,7 @@ void Peds::RespawnCopiesOf(int model) {
     for (auto& [id, np] : m_byId) {
         if (np.owner == Net().MyId() || !IsAlive(np) || np.ped->ModelIndex() != model) continue;
         Cmd(0x009B).I(np.handle).Run();  // DELETE_CHAR: SpawnMirror makes it again
-        m_byPtr.erase(np.ped);
+        Unlink(np.ped, id);
         np.ped = nullptr;
         np.handle = -1;
         LOGI("Mirror ped %04X makes way for another special character", id);
@@ -577,7 +580,7 @@ void Peds::Forget(uint16_t netId, bool deletePed) {
     NetPed& np = it->second;
     if (np.blip) Cmd(0x0164).I(np.blip).Run();  // REMOVE_BLIP
     if (deletePed && IsAlive(np)) Cmd(0x009B).I(np.handle).Run();  // DELETE_CHAR
-    m_byPtr.erase(np.ped);
+    Unlink(np.ped, netId);
     m_byId.erase(it);
 }
 
@@ -718,7 +721,7 @@ bool Peds::EvictRandomCopy() {
     if (!far) return false;
     LOGD("Ped pool full: the copy %04X %.0f m away makes room for a mission's", far->netId, farD);
     Cmd(0x009B).I(far->handle).Run();  // DELETE_CHAR
-    m_byPtr.erase(far->ped);
+    Unlink(far->ped, far->netId);
     far->ped = nullptr;
     far->handle = -1;
     return true;
@@ -1003,7 +1006,7 @@ void Peds::Adopt(NetPed& np) {
         if (CPed* c = GetPed(cop)) {
             c->CurrentRotation() = c->AimingRotation() = np.ped->CurrentRotation();
             c->AreaCode() = np.ped->AreaCode();
-            m_byPtr.erase(np.ped);
+            Unlink(np.ped, np.netId);
             Cmd(0x009B).I(np.handle).Run();  // DELETE_CHAR: the stand-in
             np.ped = c;
             np.handle = cop;
@@ -1092,13 +1095,13 @@ void Peds::ApplyMirror(NetPed& np) {
     }
     CPed* ped = np.ped;
     if (!IsAlive(np)) {  // deleted by the game (should not happen to mission peds): spawn again
-        m_byPtr.erase(ped);
+        Unlink(ped, np.netId);
         np.ped = nullptr;
         return;
     }
     if (OwnGirl(np.model)) {  // this game's own date with her began meanwhile: one of her (see OwnGirl)
         Cmd(0x009B).I(np.handle).Run();  // DELETE_CHAR
-        m_byPtr.erase(ped);
+        Unlink(ped, np.netId);
         np.ped = nullptr;
         np.handle = -1;
         return;
@@ -1106,7 +1109,7 @@ void Peds::ApplyMirror(NetPed& np) {
     if (np.pedType < 24 /* PED_TYPE_MISSION1.. */ && !(np.model >= kSpecialFirst && np.model <= kSpecialLast) && !ped->InVehicle() &&
         FarFromUs(st.pos, st.area, kFootOut)) {  // near a third player, no more near ours (SpawnMirror)
         Cmd(0x009B).I(np.handle).Run();  // DELETE_CHAR
-        m_byPtr.erase(ped);
+        Unlink(ped, np.netId);
         np.ped = nullptr;
         np.handle = -1;
         return;
@@ -1521,6 +1524,7 @@ void Peds::OnSessionEnd() {
     // mirrors stay in the world as ordinary random peds
     for (auto& [id, np] : m_byId) {
         if (np.blip) Cmd(0x0164).I(np.blip).Run();  // REMOVE_BLIP
+        if (np.apart && IsAlive(np)) np.ped->Flags() |= 0x80u;  // hidden for the other game's lesson: this game's driver now
         if (np.owner != Net().MyId() && IsAlive(np)) {
             Cmd(0x02AB).I(np.handle).I(0).I(0).I(0).I(0).I(0).Run();
             Cmd(0x01C2).I(np.handle).Run();  // MARK_CHAR_AS_NO_LONGER_NEEDED (default decision maker, wander task)

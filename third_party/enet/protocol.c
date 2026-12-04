@@ -1375,7 +1375,7 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
 
        if (peer -> earliestTimeout != 0 &&
              (ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMaximum ||
-               ((1u << (outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit &&
+               ((outgoingCommand -> sendAttempts > 31 || (1u << (outgoingCommand -> sendAttempts - 1)) >= peer -> timeoutLimit) &&
                  ENET_TIME_DIFFERENCE (host -> serviceTime, peer -> earliestTimeout) >= peer -> timeoutMinimum)))
        {
           enet_protocol_notify_disconnect (host, peer, event);
@@ -1386,6 +1386,18 @@ enet_protocol_check_timeouts (ENetHost * host, ENetPeer * peer, ENetEvent * even
        ++ peer -> packetsLost;
 
        outgoingCommand -> roundTripTimeout *= 2;
+
+       /* SA:COOP: the wait between two sends of one command stops growing at half a second (four round trips on a
+          slow line). Doubled without end, a command lost a few times in a row was next sent 2, 4 and 8 s later: the
+          whole reliable stream behind it stood (a host's teleport request and its cars never came to a phone on
+          Wi-Fi), and nine losses in a row dropped the peer after 15 s, some thirty are needed now (30.11.2026). The
+          shift above is guarded for the attempts this makes. */
+       {
+          enet_uint32 longest = ENET_MAX (peer -> roundTripTime * 4, 500);
+
+          if (outgoingCommand -> roundTripTimeout > longest)
+            outgoingCommand -> roundTripTimeout = longest;
+       }
 
        if (outgoingCommand -> packet != NULL)
        {

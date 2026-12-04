@@ -422,9 +422,10 @@ int StandardModel(const std::string& key) {
     return info && index >= 7 && index <= 288 && IsPedModel(index) ? index : -1;
 }
 
-void LetUnusedGo(const std::string& keep) {
+void LetUnusedGo(const std::string& keep, const std::string& shown) {
     for (auto& [name, o] : g_own)
-        if (o.loaded && name != keep && Field<uint16_t>(o.info, 0x08) == 1 && ModelLoadState(o.model) == 1) Unload(name, o);
+        if (o.loaded && name != keep && name != shown && Field<uint16_t>(o.info, 0x08) == 1 && ModelLoadState(o.model) == 1)
+            Unload(name, o);
 }
 
 // CModelInfo::ShutDown shuts the model infos of the game's stores only: ours kept its clump past CGame::Shutdown, and

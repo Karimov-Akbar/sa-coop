@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <psapi.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -19,6 +20,7 @@ LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
 volatile LONG g_firstChanceReports = 0, g_unhandledReports = 0;  // apart: first-chance ones used up the real crash's
 volatile LONG g_inFilter = 0;
 volatile LONG g_heartbeat = 0;
+volatile LONG g_watchAll = 0;  // WatchAllModules
 uintptr_t g_exeBase = 0, g_exeEnd = 0, g_selfBase = 0, g_selfEnd = 0;
 DWORD g_mainThreadId = 0;
 unsigned g_hangSeconds = 15;
@@ -52,9 +54,9 @@ bool IsExecutable(uintptr_t addr) {
 }
 
 // Writes return-address-looking values of a stack (from its top at esp).
-void WriteStack(FILE* f, const uint8_t* stack, size_t size) {
+void WriteStack(FILE* f, const uint8_t* stack, size_t size, int most = 40) {
     int found = 0;
-    for (size_t a = 0; a + 4 <= size && found < 40; a += 4) {
+    for (size_t a = 0; a + 4 <= size && found < most; a += 4) {
         uintptr_t v = *(const uintptr_t*)(stack + a);
         if (v < 0x401000 || !IsExecutable(v)) continue;
         char d[160];
@@ -90,10 +92,12 @@ void WriteReport(EXCEPTION_POINTERS* ep, bool firstChance) {
             (unsigned)ctx->Eax, (unsigned)ctx->Ebx, (unsigned)ctx->Ecx, (unsigned)ctx->Edx, (unsigned)ctx->Esi,
             (unsigned)ctx->Edi, (unsigned)ctx->Ebp, (unsigned)ctx->Esp, (unsigned)ctx->Eip, (unsigned)ctx->EFlags);
     fprintf(f, "Probable call stack (return addresses on the stack):\r\n");
-    // the handler runs on the faulting thread: its stack ends at NT_TIB::StackBase
-    uintptr_t stackBase = (uintptr_t)((NT_TIB*)NtCurrentTeb())->StackBase;
-    uintptr_t to = std::min<uintptr_t>(stackBase, (uintptr_t)ctx->Esp + 4096);
-    WriteStack(f, (const uint8_t*)ctx->Esp, to - ctx->Esp);
+    // the handler runs on the faulting thread: its stack lies between NT_TIB::StackLimit and StackBase. A stack pointer
+    // off it (the crash itself broke it) is not read: the read faulted in here, and the whole report was lost.
+    auto* tib = (NT_TIB*)NtCurrentTeb();
+    uintptr_t base = (uintptr_t)tib->StackBase, limit = (uintptr_t)tib->StackLimit, sp = (uintptr_t)ctx->Esp;
+    if (sp >= limit && sp < base) WriteStack(f, (const uint8_t*)sp, std::min<uintptr_t>(base, sp + 4096) - sp);
+    else fprintf(f, "  ESP is not on the thread's stack\r\n");
     fclose(f);
     LOGE("Exception %08X at %s (%s) - see crash.log", (unsigned)er->ExceptionCode, where,
          firstChance ? "first-chance" : "unhandled");
@@ -107,13 +111,18 @@ bool Quitting() { return *(volatile uint8_t*)0xC17050 != 0; }
 LONG WINAPI VectoredHandler(EXCEPTION_POINTERS* ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
     if (Quitting()) return EXCEPTION_CONTINUE_SEARCH;
-    // the game's and ours only: drivers and plugins take and handle their own (IsBadReadPtr), the reports ran out on them
+    // the game's and ours only: drivers and plugins take and handle their own (IsBadReadPtr), the reports ran out on them.
+    // While the mod has the game do something its player did not ask for (WatchAllModules), any module's is told too.
     uintptr_t at = (uintptr_t)ep->ExceptionRecord->ExceptionAddress;
-    bool ours = (at >= g_exeBase && at < g_exeEnd) || (at >= g_selfBase && at < g_selfEnd);
+    bool ours = (at >= g_exeBase && at < g_exeEnd) || (at >= g_selfBase && at < g_selfEnd) || g_watchAll;
     if (ours && (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
                  code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == EXCEPTION_PRIV_INSTRUCTION || code == STATUS_HEAP_CORRUPTION)) {
         WriteReport(ep, true);
     }
+    // A stack overflow is the end of the process wherever it happens, and the filter below may get no stack to write with:
+    // told now, from any module, in the room InstallCrashHandler keeps for it. A host's game closed on a bike with no
+    // crash.log and no line in its log (#153); a run-away recursion between two plugins' hooks would look like that.
+    if (code == EXCEPTION_STACK_OVERFLOW) WriteReport(ep, true);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -157,37 +166,91 @@ void WriteStreaming(FILE* f) {
     }
 }
 
-void DumpThread(DWORD tid, const char* why) {
+// Only the registers and a copy of the stack while it stands: it may hold the heap's, the CRT's or the loader's lock
+// (a long load is where this trips), and the file and module calls after it waited for it forever.
+bool Freeze(DWORD tid, CONTEXT& ctx, uint8_t* stack, size_t cap, size_t& size) {
     HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
-    if (!th) return;
-    // Only the registers and a copy of the stack while it stands: it may hold the heap's, the CRT's or the loader's lock
-    // (a long load is where this trips), and the file and module calls below waited for it forever.
-    static uint8_t stack[8192];
-    size_t size = 0;
-    CONTEXT ctx{};
+    if (!th) return false;
+    size = 0;
+    ctx = {};
     ctx.ContextFlags = CONTEXT_FULL;
-    SuspendThread(th);
+    if (SuspendThread(th) == (DWORD)-1) {
+        CloseHandle(th);
+        return false;
+    }
     bool got = GetThreadContext(th, &ctx) != 0;
     MEMORY_BASIC_INFORMATION mbi{};
-    if (got && VirtualQuery((void*)ctx.Esp, &mbi, sizeof(mbi))) {
-        size = std::min<uintptr_t>((uintptr_t)mbi.BaseAddress + mbi.RegionSize - ctx.Esp, sizeof(stack));
+    if (got && VirtualQuery((void*)ctx.Esp, &mbi, sizeof(mbi)) && mbi.State == MEM_COMMIT) {
+        size = std::min<uintptr_t>((uintptr_t)mbi.BaseAddress + mbi.RegionSize - ctx.Esp, cap);
         memcpy(stack, (void*)ctx.Esp, size);
     }
     ResumeThread(th);
     CloseHandle(th);
-    if (!got) return;
+    return got;
+}
+
+// The game's other threads, the tops of their stacks: a hang that is a wait for a lock another thread holds names that
+// thread here. Three hangs of a partner (21.11, 0.3.4) stood in a file open of the game's CRT through modloader's
+// std.asi, and the main thread's stack alone did not show what it waited for. Written after the main thread's report
+// is closed: a thread that holds the loader's lock stops the module names below, and that report is on disk then.
+void DumpOtherThreads(DWORD mainTid) {
+    struct Shot {
+        DWORD tid;
+        uintptr_t eip;
+        size_t size;
+        uint8_t stack[2048];
+    };
+    static Shot shots[80];
+    int n = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof(te);
+    DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+    for (BOOL ok = Thread32First(snap, &te); ok && n < 80; ok = Thread32Next(snap, &te)) {
+        if (te.th32OwnerProcessID != pid || te.th32ThreadID == self || te.th32ThreadID == mainTid) continue;
+        CONTEXT ctx;
+        Shot& s = shots[n];
+        if (!Freeze(te.th32ThreadID, ctx, s.stack, sizeof(s.stack), s.size)) continue;
+        s.tid = te.th32ThreadID;
+        s.eip = ctx.Eip;
+        ++n;
+    }
+    CloseHandle(snap);
+    FILE* f = _wfopen(g_crashPath.c_str(), L"ab");
+    if (!f) return;
+    fprintf(f, "Other threads: %d\r\n", n);
+    fflush(f);
+    for (int i = 0; i < n; ++i) {
+        char where[160];
+        DescribeAddress(shots[i].eip, where, sizeof(where));
+        fprintf(f, " thread %u: EIP %s\r\n", (unsigned)shots[i].tid, where);
+        WriteStack(f, shots[i].stack, shots[i].size, 10);
+        fflush(f);
+    }
+    fclose(f);
+}
+
+void DumpThread(DWORD tid, const char* why, bool others) {
+    static uint8_t stack[8192];
+    size_t size = 0;
+    CONTEXT ctx;
+    if (!Freeze(tid, ctx, stack, sizeof(stack), size)) return;
     char where[160];
     DescribeAddress(ctx.Eip, where, sizeof(where));
     if (FILE* f = _wfopen(g_crashPath.c_str(), L"ab")) {
         SYSTEMTIME st;
         GetLocalTime(&st);
-        fprintf(f, "\r\n==== %s - %02d:%02d:%02d - main thread %s ====\r\nEIP %s ESP=%08X EBP=%08X\r\n", COOP_NAME,
-                st.wHour, st.wMinute, st.wSecond, why, where, (unsigned)ctx.Esp, (unsigned)ctx.Ebp);
-        WriteStack(f, stack, size);
+        fprintf(f, "\r\n==== %s %s - %04d-%02d-%02d %02d:%02d:%02d - main thread %s ====\r\nEIP %s ESP=%08X EBP=%08X\r\n",
+                COOP_NAME, COOP_VERSION_STR, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, why, where,
+                (unsigned)ctx.Esp, (unsigned)ctx.Ebp);
+        // deeper than a crash's: 40 return addresses ended inside the CRT's file open, short of whoever called it (21.11)
+        WriteStack(f, stack, size, 120);
         WriteStreaming(f);
         fclose(f);
     }
     LOGE("Main thread %s at %s - stack written to crash.log", why, where);
+    if (others) DumpOtherThreads(tid);
 }
 
 DWORD WINAPI HangThread(void*) {
@@ -208,7 +271,8 @@ DWORD WINAPI HangThread(void*) {
             // a minimized game waits in WinMain's loop and draws no frames: no hang, though it looked like one (#97)
             uintptr_t ps = *(const uintptr_t*)0xC17054;  // RsGlobal.ps, its window first
             HWND window = ps ? *(const HWND*)ps : nullptr;
-            DumpThread(g_mainThreadId, window && IsIconic(window) ? "not responding (its window minimized)" : "not responding");
+            bool minimized = window && IsIconic(window);
+            DumpThread(g_mainThreadId, minimized ? "not responding (its window minimized)" : "not responding", !minimized);
         }
     }
 }
@@ -231,13 +295,20 @@ void InstallCrashHandler(const std::wstring& coopDir) {
     ModuleRange(self, g_selfBase, g_selfEnd);
     AddVectoredExceptionHandler(0, VectoredHandler);
     g_prevFilter = SetUnhandledExceptionFilter(UnhandledFilter);
+    // After a stack overflow the handlers get the guard page alone (4 KB), and a report with its log line needs more (the
+    // log's own buffers are 8 KB). This is the game's main thread (DllMain at its start): 64 KB of its 2 MB kept for them.
+    ULONG keep = 64 * 1024;
+    if (!SetThreadStackGuarantee(&keep)) LOGW("The main thread's stack for the crash report was not set aside (%lu)", GetLastError());
 }
+
+void WatchAllModules(bool on) { InterlockedExchange(&g_watchAll, on ? 1 : 0); }
 
 void ReclaimCrashFilter() {
     LPTOP_LEVEL_EXCEPTION_FILTER prev = SetUnhandledExceptionFilter(UnhandledFilter);
     if (prev == UnhandledFilter) return;
     g_prevFilter = prev;  // theirs runs after ours
-    LOGI("A plugin loaded later had taken the crash filter: coop's runs first again");
+    static int told = 0;  // a plugin that takes it back as often as we do would fill the log
+    if (told++ < 5) LOGI("A plugin had taken the crash filter: coop's runs first again");
 }
 
 }  // namespace coop

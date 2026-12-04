@@ -21,6 +21,8 @@ bool Betting();
 // the second player: we said yes to that player's pool contest; until its game for two starts (or a minute and more
 // passes) our own table offers no game of ours
 void Expect(uint8_t owner);
+// the contest that asked for a game for two is off before the game began: neither side waits for it any more
+void Forget();
 // that player's game shows us its table: its texts and help are ours to show (Missions' MissionSource)
 bool TextsFrom(uint8_t id);
 // Missions' command hook, after a command of any script: an answer to put in place of its own for the second pad and

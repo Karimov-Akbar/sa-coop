@@ -22,7 +22,7 @@ bool IsOwn(int model);
 // the game's ordinary ped of that name (peds.ide, 7-288; a pack's skin by the name after its pack), -1: none
 int StandardModel(const std::string& key);
 // own skins nothing wears and nothing shows are taken out of memory, all but keep
-void LetUnusedGo(const std::string& keep);
+void LetUnusedGo(const std::string& keep, const std::string& shown = "");
 // the game closes, its peds gone: every own skin out of memory while RenderWare is up (Module::OnGameExit)
 void LetAllGo();
 

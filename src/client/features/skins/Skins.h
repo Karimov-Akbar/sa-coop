@@ -33,7 +33,8 @@ bool AnyChosen();
 std::string WhyNot();
 // puts it on now and keeps it (null: CJ again); false: why says why
 bool Wear(const Skin* s, std::string& why);
-// the window closed: the own skins it loaded to show and nobody wears are taken out of memory
-void LetUnusedGo();
+// the own skins the window loaded to show and nobody wears are taken out of memory, but the one it shows now (none:
+// the window closed)
+void LetUnusedGo(const Skin* shown = nullptr);
 
 }  // namespace coop::skins

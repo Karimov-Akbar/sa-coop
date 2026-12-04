@@ -61,7 +61,6 @@ struct LeftAt {
     int8_t area = 0;
 };
 std::map<uint8_t, LeftAt> g_leftAt;
-constexpr int kLastWeapon = 46;  // eWeaponType: the parachute
 constexpr int kCellphone = 330;  // MODEL_CELLPHONE
 constexpr float kTeleportDist = 5.0f;
 
@@ -191,6 +190,16 @@ void ApplyRemote(RemotePlayer& rp) {
     bool firstPerson = c.mode == 7 || c.mode == 8 || c.mode == 34 || c.mode == 46 || c.mode == 51;
     if (rp.ped->PlayerData())
         rp.ped->LookPitch() = firstPerson ? -std::atan2(c.front.z, std::hypot(c.front.x, c.front.y)) : c.lookPitch;
+    // its sprint as long as its owner's, whatever its own sprint energy (CPlayerPedData::m_fTimeCanRun 0x18, spent by
+    // the rules of the empty second slot, whose m_bDoesNotGetTired is not its owner's; SprintKeep.h). On its feet: in
+    // the water and with a jetpack the key is another thing (CPedIntelligence::GetTaskSwim, GetTaskJetPack)
+    if (rp.ped->PlayerData()) {
+        void* mind = rp.ped->Intelligence();
+        bool feet = rp.mode == RemotePlayer::Mode::OnFoot && mind && !CallMethod<0x601070, void*>(mind) &&
+                    !CallMethod<0x601110, void*>(mind);
+        sprint::Follow(rp.sprintKeep, Field<float>(rp.ped->PlayerData(), 0x18), feet ? rp.state.moveState : 0,
+                       rp.ped->MoveState(), feet && rp.padNew.ButtonCross != 0, NowMs());
+    }
     // A task walks its owner (the walk-in through a shop's door, a script's go-to) while its pad is still: the copy slid
     // along standing and spun round. Its stick here is the one that walks it the same way: the game turns a player to
     // atan2(-x, -y) of the stick less the camera's orientation, a stick of 60 walks and of 120 runs (as fast as its owner
@@ -203,6 +212,23 @@ void ApplyRemote(RemotePlayer& rp) {
         float a = rp.state.rotation + c.orientation;
         p0->NewState.LeftStickX = p1->NewState.LeftStickX = (int16_t)(-std::sin(a) * stick);
         p0->NewState.LeftStickY = p1->NewState.LeftStickY = (int16_t)(-std::cos(a) * stick);
+        // Its steps with a two-handed gun up. The game hands the stick to the gun task as its move command, eased by 0.07
+        // of the time step a call (CTaskSimpleUseGun::ControlGunMove 0x61E0C0: m_MoveCmd 0x14, m_HasMoveControl 0x0A), and
+        // the task drops a command under 0.1 after each of its steps and plays the steps as fast as the command is long
+        // (SetMoveAnim). A stick made here is a walk's 60: over some 35 frames a second the command never got past 0.1,
+        // under that the steps went at half pace, and the copy of a phone's player slid after its owner with its gun up
+        // (29.11). The command is set whole before the game's call, along its owner's velocity on the copy's own axes (x
+        // to its right, -y ahead), as the phone does for its copies. Not an arm-aimed or a first-person gun (the gun's
+        // flags at 0x18 of the task's weapon info at 0x30, bits 1 and 2): those walk by the camera.
+        void* mind = rp.ped->Intelligence();
+        void* gun = mind && stick > 0.0f ? CallMethod<0x600F70, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskUseGun
+        void* info = gun ? Field<void*>(gun, 0x30) : nullptr;
+        if (info && !(Field<uint8_t>(info, 0x18) & 6)) {
+            float h = rp.state.rotation, vx = rp.state.vel.x, vy = rp.state.vel.y;
+            float along = -std::sin(h) * vx + std::cos(h) * vy, aside = std::cos(h) * vx + std::sin(h) * vy;
+            Field<float>(gun, 0x14) = aside / speed, Field<float>(gun, 0x18) = -along / speed;
+            Field<uint8_t>(gun, 0x0A) = 1;
+        }
     }
 }
 
@@ -492,6 +518,19 @@ void* __fastcall HookDieCtor(void* task, void* edx, int weapon, int group, int a
     return g_origDieCtor(task, edx, weapon, group, anim, delta, speed, stealth, falling, dir, railing);
 }
 
+// Both riders of a bike come off by one event each (CBike::DamageKnockOffRider: CEventKnockOffBike with the bike's speed,
+// the impact and the side it came from), and CEventKnockOffBike::CalcForcesAndAnims (0x4B0020) throws the rider it is
+// handled for. The rider behind ours is another player's copy: thrown here by our physics, while in its own game our
+// bike is a copy that runs into nothing, so its player only saw ours fall and stepped off, and its copy here got up and
+// was carried over to it (26.11). The event's numbers go to that player, whose game throws its own player with the same
+// event (HandleKnockOff).
+using KnockForcesFn = void(__fastcall*)(void*, void*, CPed*);
+KnockForcesFn g_origKnockForces = nullptr;
+void __fastcall HookKnockForces(void* ev, void* edx, CPed* ped) {
+    Players::Instance().TellKnockOff(ev, ped);
+    g_origKnockForces(ev, edx, ped);
+}
+
 // DELETE_CHAR deletes whoever it is given (CTheScripts::RemoveThisPed). A mission that clears "the player's car" for
 // the people it brings deletes its passengers: in "Sweet's Girl" the host rode with the partner driving, the host's own
 // CJ was deleted, and the host's game crashed on its next look at him (the partner's screen stayed dark). A player, ours
@@ -639,7 +678,7 @@ void __fastcall HookVehicleAudioService(void* audio, void* edx) {
 // The other players' weapon icon goes next to the health bar over their heads. The HUD's sprite code draws it right
 // after the HUD: the icons are textures of the weapon models' dictionaries ("<model>ICON"), the fist is a HUD sprite.
 void DrawWeaponIcon(int weapon, float x, float y, float w, float h, uint8_t alpha) {
-    if (weapon < 0 || weapon > kLastWeapon) return;  // from the network
+    if (weapon < 0 || !WeaponInTable(weapon)) return;  // from the network: a mod's weapon our table knows too (#143)
     struct { void* texture; } sprite{};  // CSprite2d
     void* info = Call<0x743C60, void*>(weapon, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo, standard skill
     int model = info ? Field<int32_t>(info, 0x0C) : -1;     // m_nModelId1
@@ -828,12 +867,13 @@ void __fastcall HookJoinGroup2(CPlayerPed* self, void* edx, CPed* ped) {
 
 // A save whose player had a weapon type no weapon has (slot 2 of a host's save, four times on loading it: something
 // outside the mod wrote it) crashed the load in CStreaming::RequestModel (0x404C95): CPedSaveStructure::Extract took the
-// model of its GetWeaponInfo, read past the table. The slot is left empty (type 0: Extract skips it).
+// model of its GetWeaponInfo, read past the table. The slot is left empty (type 0: Extract skips it). A weapon of a
+// limit adjuster's table stays: it went with every load, in a game with no session too (issue #143).
 using PedExtractFn = void(__fastcall*)(uint8_t*, void*, CPed*);
 PedExtractFn g_origPedExtract = nullptr;
 void __fastcall HookPedExtract(uint8_t* s, void* edx, CPed* ped) {
     for (int i = 0; i < 13; ++i)  // CPedSaveStructure::m_aWeapons: CWeapon, type first
-        if (int32_t& type = Field<int32_t>(s, 0x14 + i * 0x1C); type < 0 || type > kLastWeapon) {
+        if (int32_t& type = Field<int32_t>(s, 0x14 + i * 0x1C); !WeaponInTable(type)) {
             LOGW("A loaded player had weapon type %d in slot %d: left out", type, i);
             type = 0;
         }
@@ -923,12 +963,15 @@ uint8_t WantedLevel(CPlayerPed* me) {
     return wanted ? (uint8_t)std::clamp(Field<int32_t>(wanted, 0x2C), 0, 6) : 0;  // CWanted::m_nWantedLevel
 }
 
+// 0 only for the dead: the states of a driver and a passenger carry no flags, and their death is read from it
+uint8_t HealthByte(CPlayerPed* me) { return me->Health() > 0.0f ? std::max<uint8_t>(ClampByte(me->Health()), 1) : 0; }
+
 void FillCommon(OnFootState& st, CPlayerPed* me) {
-    st.health = ClampByte(me->Health());
+    st.health = HealthByte(me);
     st.wanted = WantedLevel(me);
     st.armour = ClampByte(me->Armour());
     CWeapon& w = me->ActiveWeapon();
-    st.weapon = (uint8_t)w.type;
+    st.weapon = w.type >= 0 && w.type <= 255 ? (uint8_t)w.type : 0;  // a limit adjuster's type past a byte: the fists
     st.ammo = (uint16_t)std::clamp(w.ammoTotal, 0, 65535);
     st.area = me->AreaCode();
     CPad* pad = GetPad(0);
@@ -1196,6 +1239,7 @@ void Players::OnInstallHooks() {
         LOGW("The radio keeps the wheel for a passenger leaning out: no call at 0x4EB72A or 0x4EB753 (another mod?)");
     mem::HookFn(0x442060, &HookRestorePlayer, &g_origRestore, "CGameLogic::RestorePlayerStuffDuringResurrection");
     mem::HookFn(0x630040, &HookDieCtor, &g_origDieCtor, "CTaskComplexDie::CTaskComplexDie");
+    mem::HookFn(0x4B0020, &HookKnockForces, &g_origKnockForces, "CEventKnockOffBike::CalcForcesAndAnims");
     mem::RedirectCallFn(0x4677A5, &HookDeleteChar, &g_origRemoveThisPed);  // DELETE_CHAR -> CTheScripts::RemoveThisPed
     mem::HookFn(0x609FF0, &HookGetPlayerInfoForThisPlayerPed, &g_origGetPlayerInfo,
                 "CPlayerPed::GetPlayerInfoForThisPlayerPed");
@@ -1238,6 +1282,59 @@ void Players::OnInstallHooks() {
     Net().SetHandler(proto::G_PLAYER_ENTER_CAR, [](uint8_t from, Reader& r) { Instance().HandleEnterCar(from, r); });
     Net().SetHandler(proto::G_PLAYER_EXIT_CAR, [](uint8_t from, Reader& r) { Instance().HandleExitCar(from, r); });
     Net().SetHandler(proto::G_TAKE_WHEEL, [](uint8_t from, Reader& r) { Instance().HandleTakeWheel(from, r); });
+    Net().SetHandler(proto::G_KNOCK_OFF, [](uint8_t from, Reader& r) { Instance().HandleKnockOff(from, r); });
+}
+
+// CEventKnockOffBike (0x3C bytes): move speed 0x0C, impact velocity 0x18, damage intensity 0x24, force 0x28, the side it
+// came from 0x34, bit 0 of 0x35 its victim is the driver, bit 1 forced, type 0x36, the vehicle 0x38
+void Players::TellKnockOff(void* ev, CPed* ped) {
+    RemotePlayer* rp = Net().Online() ? FindByPed(ped) : nullptr;
+    CVehicle* veh = Field<CVehicle*>(ev, 0x38);
+    if (!rp || !veh || (Field<uint8_t>(ev, 0x35) & 1)) return;  // a copy at the wheel: its own game throws it
+    NetVehicle* nv = Vehicles::Instance().Find(veh);
+    if (!nv || Vehicles::Instance().IsMirror(*nv)) return;  // only off a vehicle this game runs
+    const CVector &move = Field<CVector>(ev, 0x0C), &impact = Field<CVector>(ev, 0x18);
+    Writer w(proto::G_KNOCK_OFF);
+    w.U8(rp->id);
+    w.U16(nv->netId);
+    w.Vec({move.x, move.y, move.z});
+    w.Vec({impact.x, impact.y, impact.z});
+    w.F32(Field<float>(ev, 0x24));
+    w.F32(Field<float>(ev, 0x28));
+    w.U8(Field<uint8_t>(ev, 0x36));
+    w.U8(Field<uint8_t>(ev, 0x34));
+    Net().Send(proto::CH_RELIABLE, w);
+    LOGI("Player %d's copy is thrown off our vehicle %04X (type %d, side %d): told to its game", rp->id, nv->netId,
+         Field<uint8_t>(ev, 0x36), Field<uint8_t>(ev, 0x34));
+}
+
+// The game that runs the bike we ride behind threw our copy off it there (TellKnockOff): our player comes off the same
+// way here, by the game's own event with that game's numbers, forced (our player is "never knocked off" on a copy of
+// another game's bike: OnPostProcess). Only on that player's vehicle, as its passenger; the numbers within what the
+// game makes itself.
+void Players::HandleKnockOff(uint8_t from, Reader& r) {
+    uint8_t to = r.U8();
+    uint16_t netId = r.U16();
+    Vec3 move = r.Vec(), impact = r.Vec();
+    float intensity = r.F32(), force = r.F32();
+    uint8_t type = r.U8(), side = r.U8();
+    if (!r.Ok() || to != Net().MyId() || !core::IsPlayerReady()) return;
+    CPlayerPed* me = FindPlayerPed(0);
+    NetVehicle* nv = Vehicles::Instance().Find(netId);
+    CVehicle* v = nv && Vehicles::Alive(*nv) ? nv->veh : nullptr;
+    auto sane = [](const Vec3& a) { return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z) && std::fabs(a.x) + std::fabs(a.y) + std::fabs(a.z) < 15.0f; };
+    bool known = type == 49 || type == 51 || type == 53 || type == 54 || type == 55;
+    if (!me || !v || nv->owner != from || !me->InVehicle() || me->Vehicle() != v || v->Driver() == me || !me->Intelligence() ||
+        !sane(move) || !sane(impact) || !(intensity >= 0.0f && intensity < 1.0e6f) || !(force >= 0.0f && force < 1.0e5f) || !known || side > 3)
+        return;
+    alignas(4) uint8_t ev[0x40];
+    CVector m{move.x, move.y, move.z}, i{impact.x, impact.y, impact.z};
+    // CEventKnockOffBike(vehicle, move speed, impact velocity, intensity, force, type, side, time, by, driver, forced)
+    CallMethod<0x4AFCF0>(ev, v, &m, &i, intensity, force, type, side, 0, (CPed*)nullptr, false, true);
+    CallMethod<0x4AB420>((uint8_t*)me->Intelligence() + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
+    if (CEntity* held = Field<CEntity*>(ev, 0x38)) CallMethod<0x571A00>(held, &Field<CEntity*>(ev, 0x38));  // its reference: CleanUpOldReference
+    if (RemotePlayer* rp = Get(from)) rp->exitTaskMs = NowMs();  // no step-off on top of it (ApplyState)
+    LOGI("Player %d's game threw our copy off its vehicle %04X (type %d, side %d): our player comes off the same way", from, netId, type, side);
 }
 
 RemotePlayer* Players::FindByPed(CPed* ped) {
@@ -1302,6 +1399,11 @@ void Players::OnSessionEnd() {
     g_ourDriveBy.clear();
     if (g_shopCamera && core::IsPlayerReady()) Cmd(0x02EB).Run();  // RESTORE_CAMERA_JUMPCUT: the shop's driver is gone
     g_shopCamera = false;
+    // behind the other player on its bike at that moment (OnPostProcess): "never knocked off" stayed on our player for
+    // the rest of its own game
+    if (CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr; me && m_knockOffSaved >= 0)
+        me->PedFlags3() = (me->PedFlags3() & ~(3u << 27)) | ((uint32_t)m_knockOffSaved << 27);
+    m_knockOffSaved = -1;
 }
 
 void Players::OnPeerLeave(uint8_t id) {
@@ -1316,6 +1418,7 @@ void Players::OnGameStarted() {
     Cmd(0x0501).I(0).I(1).Run();  // SET_PLAYER_CAN_DO_DRIVE_BY: passengers may shoot from the window
     g_ourDriveBy.clear();
     g_copyGroup = -1;  // the groups were made anew with the world (CPedGroups::Init)
+    m_knockOffSaved = -1;  // the new world's player has its own
     m_enterReported = nullptr;
     m_lastCar = -1;  // another world
     m_exitReported = false;
@@ -1474,6 +1577,9 @@ void Players::DestroyRemote(RemotePlayer& rp) {
     }
     rp.ped = nullptr;
     rp.pedHandle = -1;
+    // what was shown on that body: the next one made while its player is still dead stood alive until the respawn,
+    // and one made on a shared spot stayed in sight
+    rp.deadShown = rp.hiddenOnSpot = false;
 }
 
 void Players::HandleOnFoot(uint8_t from, Reader& r) {
@@ -1508,6 +1614,9 @@ void Players::HandleDriver(uint8_t from, Reader& r) {
     OnFootState st;
     ReadCommon(r, st);
     if (!r.Ok()) return;
+    // Dead at the wheel: these states have no flags, and its copy sat there alive, "Shared life" did not fail the host's
+    // mission, and the host fallen in its mission got up beside the dead one (HealthByte: 0 is the dead alone)
+    if (!st.health) st.flags |= OnFootState::F_DEAD;
     RemotePlayer& rp = Touch(from);
     if (rp.hasState && (int32_t)(vs.time - rp.lastStateTime) < 0) return;
     rp.lastStateTime = vs.time;
@@ -1534,6 +1643,7 @@ void Players::HandlePassenger(uint8_t from, Reader& r) {
     OnFootState st;
     ReadCommon(r, st);
     if (!r.Ok()) return;
+    if (!st.health) st.flags |= OnFootState::F_DEAD;  // dead in its seat (HandleDriver)
     RemotePlayer& rp = Touch(from);
     if (rp.hasState && (int32_t)(time - rp.lastStateTime) < 0) return;
     rp.lastStateTime = time;
@@ -1592,7 +1702,10 @@ void Players::HandleTeleport(uint8_t from, Reader& r) {
     uint8_t target = r.U8();
     CVector pos{r.F32(), r.F32(), r.F32()};
     int8_t area = r.I8();
-    if (!r.Ok() || target != Net().MyId() || !core::IsPlayerReady()) return;
+    if (!r.Ok() || target != Net().MyId() || !core::IsPlayerReady() || area < 0) return;
+    // only the move we said yes to a moment ago (/tphere, AllowBring): any game moved our player anywhere at any time
+    if (m_bringFrom != from || NowMs() > m_bringUntil) return;
+    m_bringFrom = 0xFF;
     CPlayerPed* me = FindPlayerPed(0);
     int handle = GetPedRef(me);
     CVector was = me->GetPosition();
@@ -1858,7 +1971,9 @@ void Players::ApplyState(RemotePlayer& rp) {
 
     // weapon in hand
     CWeapon& active = ped->ActiveWeapon();
-    int weapon = st.weapon <= kLastWeapon ? st.weapon : 0;  // from the network
+    // from the network. A mod's weapon past the game's 46 (#143: type 70 of a limit adjuster and ProperAddWeapons) is in the
+    // copy's hands when our table has it too (the same mods), else the fists as before
+    int weapon = WeaponInTable(st.weapon) ? st.weapon : 0;
     if (int model = weapon != 0 ? WeaponModel(weapon) : 0;
         active.type != weapon && NowMs() - rp.lastWeaponTry > 500 && (model <= 0 || ModelReady(model))) {
         rp.lastWeaponTry = NowMs();
@@ -1881,9 +1996,12 @@ void Players::ApplyState(RemotePlayer& rp) {
 
     // the copy on a bike that is not ours (it is the other game's) falls only when its game says so: knocked off here
     // by this game's impacts it ran riderless until the next warp. On our bike it stays knockable, else our own
-    // driver never fell (DamageKnockOffRider returns when either rider can never be knocked off).
+    // driver never fell (DamageKnockOffRider returns when either rider can never be knocked off). A bike with nobody at
+    // its handlebars counts as ours too: our player, thrown off first, left the seat empty, the copy behind turned
+    // "never knocked off" before its own event of the same crash was handled, and it came off only as our player got
+    // on again, four seconds later (29.11, a PC driver and a phone behind it: five crashes, four of them so).
     CVehicle* rv = ped->InVehicle() ? ped->Vehicle() : nullptr;
-    uint32_t never = rv && rv->IsBike() && rv->Driver() != FindPlayerPed(0) ? 1u << 27 : 0;
+    uint32_t never = rv && rv->IsBike() && rv->Driver() && rv->Driver() != FindPlayerPed(0) ? 1u << 27 : 0;
     ped->PedFlags3() = (ped->PedFlags3() & ~(3u << 27)) | never;
     if (rp.mode != RemotePlayer::Mode::OnFoot) {
         ApplyVehicleSeat(rp);
@@ -1907,12 +2025,21 @@ void Players::ApplyState(RemotePlayer& rp) {
         RideTrain(rp);
         return;
     }
-    // thrown off its bike in its game (on foot without an exit message) while our player rides behind it: ours falls too
+    // thrown off its bike in its game (on foot without an exit message) while our player rides behind it: ours falls too.
+    // Its game tells our fall as it throws our copy there (G_KNOCK_OFF, HandleKnockOff): that word gets 0.4 s to come
+    // before our player gets off by itself, as with a game that sends none (one older than 28.11).
     if (CPlayerPed* me = FindPlayerPed(0); rv && rv->IsBike() && rv->Driver() == ped && me->InVehicle() &&
                                            me->Vehicle() == rv && NowMs() - rp.exitTaskMs > 1000) {
-        Cmd(0x0622).I(GetPedRef(me)).I(GetVehicleRef(rv)).Run();  // TASK_LEAVE_CAR_IMMEDIATELY
-        rp.exitTaskMs = NowMs();
-        LOGI("Player %d fell off the bike in its game: ours gets off too", rp.id);
+        if (!rp.offBikeMs) {
+            rp.offBikeMs = NowMs();
+        } else if (NowMs() - rp.offBikeMs > 400) {
+            Cmd(0x0622).I(GetPedRef(me)).I(GetVehicleRef(rv)).Run();  // TASK_LEAVE_CAR_IMMEDIATELY
+            rp.exitTaskMs = NowMs();
+            rp.offBikeMs = 0;
+            LOGI("Player %d fell off the bike in its game: ours gets off too", rp.id);
+        }
+    } else {
+        rp.offBikeMs = 0;
     }
     // on foot but still sitting in a vehicle here: the exit animation gets a few seconds, then warp out. Not right after
     // its enter task either: the copy sat down before its owner's states said so and was warped out again.
@@ -2167,7 +2294,7 @@ bool Players::TryEnterAsPassenger() {
             bestSeat = freeSeat;
         }
     }
-    if (!best) return onNoSeat && onNoSeat();
+    if (!best) return onNoSeat && onNoSeat(nullptr);
     Cmd(0x05CA).I(GetPedRef(me)).I(GetVehicleRef(best)).I(10000).I(bestSeat).Run();  // TASK_ENTER_CAR_AS_PASSENGER
     return true;
 }
@@ -2500,10 +2627,10 @@ void Players::SendLocalState() {
     st.vel = me->MoveSpeed() * 50.0f;
     st.rotation = me->CurrentRotation();
     st.aimRotation = me->AimingRotation();
-    st.health = ClampByte(me->Health());
+    st.health = HealthByte(me);
     st.armour = ClampByte(me->Armour());
     CWeapon& w = me->ActiveWeapon();
-    st.weapon = (uint8_t)w.type;
+    st.weapon = w.type >= 0 && w.type <= 255 ? (uint8_t)w.type : 0;  // a limit adjuster's type past a byte: the fists
     st.ammo = (uint16_t)std::clamp(w.ammoTotal, 0, 65535);
     st.flags = (me->IsDucking() ? OnFootState::F_DUCKING : 0) | (me->IsInTheAir() ? OnFootState::F_IN_AIR : 0) |
                (HasJetpack(me) ? OnFootState::F_JETPACK : 0) |

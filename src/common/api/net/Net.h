@@ -22,6 +22,19 @@ constexpr enet_uint32 kMtu = 1200;
 // 8 KB unacknowledged towards such a peer: ENet derives its window from the bandwidth the peer announces).
 constexpr enet_uint32 kRelayMtu = 576;
 constexpr enet_uint32 kRelayBandwidth = 128 * 1024;  // bytes/s
+// A phone's line (its client, and the server it hosts): ENet's smallest datagram. On Wi-Fi the full-size ones of a PC
+// host were lost for tens of seconds at a time while the small ones passed (acknowledgements came, the reliable packets
+// did not: 30.11.2026), and a frame half as long is on the air half as long. The two ends take the smaller MTU.
+constexpr enet_uint32 kPhoneMtu = 576;
+
+// ENet takes packets of 32 MB and keeps 32 MB of them waiting for each peer unless told otherwise: one peer filled the
+// memory of a 32-bit server or game, and ENet aborts when it gets none. The largest packet of ours is a partner's
+// profile (64 KB), the world goes in chunks of 16 KB. Set on every host: a packet over the limit is not sent at all.
+constexpr size_t kMaxPacket = 256 * 1024, kMaxWaiting = 4 * 1024 * 1024;
+inline void Limit(ENetHost* host) {
+    host->maximumPacketSize = kMaxPacket;
+    host->maximumWaitingData = kMaxWaiting;
+}
 
 // Packet flags for a channel: reliable channels get ENET_PACKET_FLAG_RELIABLE.
 uint32_t FlagsForChannel(uint8_t channel);
