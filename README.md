@@ -55,7 +55,7 @@ partner far from Zero's shop gets the toy at its door. When the host is a gunner
 Da Nang Thang" and "Reuniting the Families", the partner shoots beside them from the other side. In "Reuniting the
 Families" with three or four players the partners get a car like Sweet's of their own: the first one drives it behind
 Sweet, the others shoot from it. If the host reaches a mission's objective while the partner is still on the way, the
-mission waits for the partner up to 45 seconds.
+mission waits for the partner up to 45 seconds. The host sees whom it waits for and stops waiting with Y.
 
 <p align="center">
   <img src="docs/images/jetpack.gif" width="49%" alt="The host and the partner fly up the shaft with jetpacks in Black Project">
@@ -169,7 +169,8 @@ back in his clothes. Your own skins go into the `coop/skins` folder as a .dff an
 player sees such a skin if they have the same files. A skin speaks with its person's voice and walks its walk. For
 your own skin a line of the game's `peds.ide` in `coop/skins/peds.ide` gives them. In cutscenes and story dialogue
 the hero in a skin has a voice of their own, female or male by the skin, and CJ's name is heard neither in speech nor
-in subtitles. These voices are in the archive's `coop/voices` folder, without it CJ's voice plays.
+in subtitles. Barbers, shop staff, girlfriends and gang members do not call the hero by name either. These voices are
+in the archive's `coop/voices` folder, without it CJ's voice plays.
 
 <p align="center">
   <img src="docs/images/skins.gif" width="49%" alt="The F4 skins window: previews of pack skins, then the chosen Families skin on CJ in his house">
@@ -211,7 +212,8 @@ triathlons.
 
 ### Everything else
 
-There is text chat and voice chat, and the farther away the partner is, the quieter they sound. A waypoint one player
+There is text chat and voice chat, and the farther away the partner is, the quieter they sound (with `proximity = 2`
+in the `[voice]` section of `coop.ini` a partner farther than 60 m or in another interior is not heard at all). A waypoint one player
 sets on the map shows up on the other players' radar (with more than one partner, a partner's one in the colour of its
 arrow), and a house one player buys appears for everyone.
 Everyone picks the colour of their arrow in the F9 window or with `/blip`, the host too. The others see that player's
@@ -250,11 +252,12 @@ other.
 The host presses F9, opens the "Host a game" tab, picks a save and clicks "Start the server". If the host is
 already in the game, the server is created from the current game. Beside the password the host chooses how many will
 play: 2, 3 or 4. The "Friendly fire" checkbox above the button lets the players hurt each other. A couple of seconds
-later the window shows a code like `XXXX-XXXX-XXXX`, which the host sends to the friends. The code contains the host's
+later the window shows a code like `XXXXX-XXXXX-XXXXX-XXXXX`, which the host sends to the friends. The code contains the host's
 external IP address, so only send it to the people you play with.
 
 The friend opens the "Join a game" tab, pastes the code and clicks "Connect". After that, the host's world loads
-on the friend's side.
+on the friend's side. A friend in the same network can type the address from the "In the same network" line under the
+host's code instead.
 
 <p align="center"><img src="docs/images/menu.jpg" alt="The SA:COOP window in Russian: the Host a game tab with 4 players chosen" width="600"></p>
 
@@ -284,7 +287,7 @@ sees "The server does not answer", even on a home network. If an antivirus remov
 | B | voice chat while the key is held (the mode is set in the F9 window) |
 | G | get into the nearest car as a passenger, by the nearest door |
 | Triangle (hold) | on a gamepad: get in as a passenger |
-| Y / N | yes or no to a question in the middle of the screen (/tp, an invitation, a challenge). In a mission marker the host starts the mission at once with Y |
+| Y / N | yes or no to a question in the middle of the screen (/tp, an invitation, a challenge). In a mission marker the host starts the mission at once with Y, at a mission's objective Y stops the wait for the partners |
 | D-pad right / left | on a gamepad: the same as Y and N |
 | Right mouse button | in a vehicle with a gun: lean out and aim, fire with the left button |
 | F2 | the players: money, giving money and weapons, and with more than two players their numbers and /tp and /tphere by a click |
@@ -338,6 +341,8 @@ section clears everything the mod draws: the chat, the names over the players an
 - Only `gta_sa.exe` version 1.0 US is supported. The players' builds may differ, but mods that change the story or
   the saves are needed by everyone. If the partner's `data\script\main.scm` differs from the host's, the host's
   world does not load for them, and the mod says so in the chat.
+- Put the mod itself into the game folder, not into the modloader folder: from there it does not start, asks to
+  move its files and closes the game.
 - Mods installed through modloader work. Each player sees their own models, textures and effects. A car that a mod
   adds under a new ID is only visible to the player who has that mod.
 - CLEO, SilentPatch, fastman92's limit adjuster and the first-person mod (BoPoH's First Person Mod 3.0) with own skins
