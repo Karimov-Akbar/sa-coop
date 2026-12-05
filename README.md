@@ -22,6 +22,8 @@ and play in the same world as characters of their own, with their own money, ski
 For phones there is [SA:COOP for Android](https://github.com/Karimov-Akbar/sa-coop-android), the same mod for GTA San Andreas
 on Android. Phones and computers play together.
 
+The mod's website: [karimov-akbar.github.io/sa-coop-landing](https://karimov-akbar.github.io/sa-coop-landing/).
+
 ![CJ and the partner in a green jacket at a wall they have just tagged](docs/images/hero.jpg)
 
 ## What the mod does

@@ -22,6 +22,8 @@ SA:COOP - мод для GTA San Andreas, с которым сюжет можно
 Для телефонов есть [SA:COOP для Android](https://github.com/Karimov-Akbar/sa-coop-android): тот же мод для GTA San Andreas на
 Android. Телефоны и компьютеры играют вместе.
 
+Сайт мода: [karimov-akbar.github.io/sa-coop-landing](https://karimov-akbar.github.io/sa-coop-landing/).
+
 ![CJ и напарник в зелёной куртке у стены, которую они закрасили граффити](docs/images/hero.jpg)
 
 ## Что умеет мод
