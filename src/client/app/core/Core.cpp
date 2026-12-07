@@ -308,19 +308,19 @@ void HandleChatSubmit(const std::string& text) {
             }
             const anims::Emote* e = anims::Find((uint16_t)std::clamp(atoi(args[0].c_str()), 0, 65535));
             std::string why;
-            if (!e) ui::TheChat().AddError(Format(TR("Анимации с номером %s нет.", "There is no animation number %s."), args[0].c_str()));
+            if (!e) ui::TheChat().AddError(Format(TR("Анимации с номером %s нет.", "There is no animation number %s.", "Não existe uma animação com o número %s."), args[0].c_str()));
             else if (!anims::Play(*e, why)) ui::TheChat().AddError(why);
             return;
         }
         for (auto* m : Modules())
             if (m->OnCommand(cmd, args)) return;
         if (Net().Online()) Net().SendChat(text);
-        else ui::TheChat().AddError(TR("Вы не подключены к серверу.", "You are not connected to a server."));
+        else ui::TheChat().AddError(TR("Вы не подключены к серверу.", "You are not connected to a server.", "Você não está conectado a um servidor."));
         return;
     }
     if (Net().Online()) Net().SendChat(text), anims::ChatGesture();
     else ui::TheChat().AddError(TR("Вы не подключены. Окно SA:COOP открывается клавишей F9.",
-                                   "You are not connected. Press F9 to open the SA:COOP window."));
+                                   "You are not connected. Press F9 to open the SA:COOP window.", "Você não está conectado. Pressione F9 para abrir o menu do SA:COOP."));
 }
 
 void CommonFrame() {
@@ -384,15 +384,18 @@ std::wstring CoopDirFromModule(void* hModule) {
 }
 
 void WriteDefaultConfig(const std::wstring& path) {
-    bool ru = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;  // a new install speaks the language of Windows
+    const LANGID uiLanguage = GetUserDefaultUILanguage();
+    const bool pt = uiLanguage == MAKELANGID(
+        LANG_PORTUGUESE, SUBLANG_PORTUGUESE_BRAZILIAN);
+    const bool ru = PRIMARYLANGID(uiLanguage) == LANG_RUSSIAN;  // a new install speaks the language of Windows
     std::string text =
         std::string("; Настройки SA:COOP (файл в кодировке UTF-8). Ник, адрес и пароль проще менять в игре, в окне F9.\r\n"
                     "\r\n"
                     "[player]\r\n"
                     "; Ник: до 20 символов (буквы, цифры, знаки _-.[])\r\n") +
         (ru ? "name = Игрок\r\n" : "name = Player\r\n") +
-        "; Язык окна F9, чата и подсказок: ru или en. Переключается и в окне F9.\r\n"
-        "language = " + (ru ? "ru" : "en") + "\r\n"
+        "; Язык окна F9, чата и подсказок: ru, en или pt-BR. Переключается и в окне F9.\r\n"
+        "language = " + (pt ? "pt-BR" : ru ? "ru" : "en") + "\r\n"
         "\r\n"
         "[connect]\r\n"
         "; Поставьте 1, чтобы подключаться сразу при запуске игры, без окна F9.\r\n"
@@ -849,7 +852,7 @@ void Init(void* hModule) {
                        L"SA:COOP is inside the modloader folder. The game crashes on loading this way: modloader takes "
                        L"the mod's files for the game's own.\n\n"
                        L"Move coop.asi and the coop folder into the game folder, next to gta_sa.exe.\n\n"
-                       L"The game will close now."),
+                       L"The game will close now.", L"O SA:COOP está dentro da pasta modloader. Isso causa falhas ao carregar o jogo, pois o modloader confunde os arquivos do mod com os arquivos do jogo.\n\nMova coop.asi e a pasta coop para a pasta do jogo, ao lado de gta_sa.exe.\n\nO jogo será encerrado agora."),
                     L"SA:COOP", MB_ICONWARNING);
         TerminateProcess(GetCurrentProcess(), 0);
         return;
@@ -876,7 +879,7 @@ void Init(void* hModule) {
                        L"SA:COOP works only with GTA San Andreas 1.0 US.\n"
                        L"If your game comes from Steam or the Rockstar Games Launcher, downgrade it to 1.0 US\n"
                        L"with GTA SA Downgrader.\n\n"
-                       L"The mod stays off for now."),
+                       L"The mod stays off for now.", L"O SA:COOP funciona apenas com GTA San Andreas 1.0 US.\nSe o seu jogo veio da Steam ou do Rockstar Games Launcher, converta-o para a versão 1.0 US\nutilizando o GTA SA Downgrader.\n\nO mod permanecerá desativado por enquanto."),
                     L"SA:COOP", MB_ICONWARNING);
         return;
     }
@@ -917,7 +920,7 @@ void Init(void* hModule) {
         for (auto* m : Modules()) m->OnSessionEnd();
     };
     net.onPeerJoin = [](uint8_t id) {
-        ui::TheChat().AddSystem(Format(TR("%s подключается...", "%s is connecting..."), Net().PeerName(id).c_str()));
+        ui::TheChat().AddSystem(Format(TR("%s подключается...", "%s is connecting...", "%s está se conectando..."), Net().PeerName(id).c_str()));
         for (auto* m : Modules()) m->OnPeerJoin(id);
     };
     net.onPeerLeave = [](uint8_t id) {
@@ -940,7 +943,7 @@ void Init(void* hModule) {
     // and the name of its signalling channel. A stream shows the chat as well.
     net.onInvite = [](const std::string&) {
         if (Net().IsHost())
-            ui::TheChat().AddSystem(TR("Код для друга готов. Он в окне F9.", "The code for your friend is ready. It is in the F9 window."));
+            ui::TheChat().AddSystem(TR("Код для друга готов. Он в окне F9.", "The code for your friend is ready. It is in the F9 window.", "O código de convite está pronto. Ele está disponível no menu F9."));
     };
 
     // auto-connect (launcher / test setups) is performed on the first main-menu frame:

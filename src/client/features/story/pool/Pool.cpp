@@ -61,7 +61,7 @@ void Settle(int32_t stake, bool won) {
     if (stake <= 0) return;
     Money() += won ? stake : -stake;
     if (!Net().IsHost()) SaveProfileNow();  // a world reload puts the profile's money back
-    ui::TheChat().AddSystem(Format(won ? TR("Выигрыш: $%d.", "You win $%d.") : TR("Проигрыш: $%d.", "You lose $%d."), stake));
+    ui::TheChat().AddSystem(Format(won ? TR("Выигрыш: $%d.", "You win $%d.", "Você ganhou $%d.") : TR("Проигрыш: $%d.", "You lose $%d.", "Você perdeu $%d."), stake));
     LOGI("Pool for two: %s $%d", won ? "won" : "lost", stake);
 }
 
@@ -137,10 +137,10 @@ void OwnerStart() {
     Send(OP_START, g_own.with);
     if (g_own.stake > 0) SendStake(g_own.with, g_own.stake);
     contest::Drop();  // played together now: the game's winner is the result
-    ui::TheChat().AddSystem(Format(TR("Партия вдвоём: %s играет вторым, удары по очереди.", "A game for two: %s plays second, turn by turn."),
+    ui::TheChat().AddSystem(Format(TR("Партия вдвоём: %s играет вторым, удары по очереди.", "A game for two: %s plays second, turn by turn.", "Partida em dupla: %s joga em segundo, alternando as jogadas."),
                                    Name(g_own.with).c_str()));
     if (g_own.stake > 0)
-        ui::TheChat().AddSystem(Format(TR("Ставка $%d: проигравший отдаёт её победителю.", "The stake is $%d: the loser gives it to the winner."),
+        ui::TheChat().AddSystem(Format(TR("Ставка $%d: проигравший отдаёт её победителю.", "The stake is $%d: the loser gives it to the winner.", "A aposta é de $%d: o perdedor pagará ao vencedor."),
                                        g_own.stake));
     LOGI("Pool for two with %s at our table, stake $%d", Name(g_own.with).c_str(), g_own.stake);
 }
@@ -165,15 +165,15 @@ void OwnerAlone(bool busy = false) {
     CueBack();
     g_own.alone = true;
     ui::TheChat().AddSystem(Format(busy ? TR("У игрока %s своя партия: удары второго игрока теперь ваши.",
-                                             "%s plays a game of their own: the second player's shots are yours now.")
-                                        : TR("%s нет в игре: удары второго игрока теперь ваши.", "%s is gone: the second player's shots are yours now."),
+                                             "%s plays a game of their own: the second player's shots are yours now.", "%s está jogando outra partida: as jogadas do segundo jogador agora são suas.")
+                                        : TR("%s нет в игре: удары второго игрока теперь ваши.", "%s is gone: the second player's shots are yours now.", "%s saiu: as jogadas do segundo jogador agora são suas."),
                                    Name(g_own.with).c_str()));
 }
 
 void Won(uint8_t second) {
     Send(OP_RESULT, g_own.with, second);
-    ui::TheChat().AddSystem(second ? Format(TR("Партия: побеждает %s.", "The game: %s wins."), Name(g_own.with).c_str())
-                                   : TR("Партия: побеждаете вы.", "The game: you win."));
+    ui::TheChat().AddSystem(second ? Format(TR("Партия: побеждает %s.", "The game: %s wins.", "Resultado da partida: %s venceu."), Name(g_own.with).c_str())
+                                   : TR("Партия: побеждаете вы.", "The game: you win.", "Resultado da partida: você venceu."));
     LOGI("Pool for two: %s won", second ? "the second player" : "we");
     Settle(g_own.stake, !second);
     g_own.stake = 0;
@@ -378,7 +378,7 @@ void JoinStart(uint8_t from) {
     if (Pool2()) {  // a game of our own runs all the same: the owner plays the second player's shots itself
         Send(OP_BUSY, from);
         ui::TheChat().AddSystem(Format(TR("У вас своя партия: за столом игрока %s удары второго игрока делает он сам.",
-                                          "You play a game of your own: at %s's table they take the second player's shots."),
+                                          "You play a game of your own: at %s's table they take the second player's shots.", "Você está jogando sua própria partida: na mesa de %s, ele realiza as jogadas do segundo jogador."),
                                        Name(from).c_str()));
         LOGI("Pool for two at %s's table refused: a POOL2 of our own runs", Name(from).c_str());
         return;
@@ -395,7 +395,7 @@ void JoinStart(uint8_t from) {
         Cmd(0x06AB).I(GetPedRef(me)).I(1).Run();  // HIDE_CHAR_WEAPON_FOR_SCRIPTED_CUTSCENE: the cue in hand, as POOL2 has it
     }
     ui::TheChat().AddSystem(Format(TR("Партия вдвоём за столом игрока %s: вы играете вторым, удары по очереди.",
-                                      "A game for two at %s's table: you play second, turn by turn."),
+                                      "A game for two at %s's table: you play second, turn by turn.", "Partida em dupla na mesa de %s: você joga em segundo, alternando as jogadas."),
                                    Name(from).c_str()));
     LOGI("Pool for two at %s's table", Name(from).c_str());
 }
@@ -876,17 +876,17 @@ void Handle(uint8_t from, Reader& r) {
             if (from == g_expectFrom) g_expectFrom = 0xFF;
             bool away = r.U8() != 0;
             ui::TheChat().AddSystem(Format(away ? TR("Игрок %s сейчас не за столом: сыграйте свою партию на деньги, сравнится выигрыш.",
-                                                     "%s is not at the table now: play your own game for money, the winnings are compared.")
+                                                     "%s is not at the table now: play your own game for money, the winnings are compared.", "%s não está na mesa agora. Jogue sua própria partida valendo dinheiro: os ganhos serão comparados.")
                                                 : TR("У игрока %s уже идёт партия с соперником из бара: сыграйте свою за другим столом.",
-                                                     "%s plays the bar's player already: play your own game at another table."),
+                                                     "%s plays the bar's player already: play your own game at another table.", "%s já está jogando contra o jogador do bar. Jogue sua própria partida em outra mesa."),
                                            Name(from).c_str()));
             break;
         }
         case OP_RESULT: {
             bool second = r.U8() != 0;
             if (!r.Ok() || from != g_join.from) return;
-            ui::TheChat().AddSystem(second ? TR("Партия: побеждаете вы.", "The game: you win.")
-                                           : Format(TR("Партия: побеждает %s.", "The game: %s wins."), Name(from).c_str()));
+            ui::TheChat().AddSystem(second ? TR("Партия: побеждаете вы.", "The game: you win.", "Resultado da partida: você venceu.")
+                                           : Format(TR("Партия: побеждает %s.", "The game: %s wins.", "Resultado da partida: %s venceu."), Name(from).c_str()));
             Settle(g_join.stake, second);
             g_join.stake = 0;
             break;
@@ -900,15 +900,15 @@ void Handle(uint8_t from, Reader& r) {
                 g_join.stake = std::min(stake, std::max(Money(), 0));
                 if (g_join.stake < stake) SendStake(from, g_join.stake);
                 ui::TheChat().AddSystem(g_join.stake > 0 ? Format(TR("Ставка $%d: проигравший отдаёт её победителю.",
-                                                                     "The stake is $%d: the loser gives it to the winner."),
+                                                                     "The stake is $%d: the loser gives it to the winner.", "A aposta é de $%d: o perdedor pagará ao vencedor."),
                                                                   g_join.stake)
-                                                         : TR("У вас нет денег: партия без ставки.", "You have no money: the game has no stake."));
+                                                         : TR("У вас нет денег: партия без ставки.", "You have no money: the game has no stake.", "Você não tem dinheiro: a partida não terá aposta."));
                 LOGI("Pool for two: the owner's stake $%d, ours $%d", stake, g_join.stake);
             } else if (from == g_own.with && g_own.on && stake < g_own.stake) {
                 g_own.stake = stake;
-                ui::TheChat().AddSystem(stake ? Format(TR("У игрока %s только $%d: ставка теперь такая.", "%s has only $%d: that is the stake now."),
+                ui::TheChat().AddSystem(stake ? Format(TR("У игрока %s только $%d: ставка теперь такая.", "%s has only $%d: that is the stake now.", "%s possui apenas $%d: este será o valor da aposta."),
                                                        Name(from).c_str(), stake)
-                                              : Format(TR("У игрока %s нет денег: партия без ставки.", "%s has no money: the game has no stake."),
+                                              : Format(TR("У игрока %s нет денег: партия без ставки.", "%s has no money: the game has no stake.", "%s não tem dinheiro: a partida não terá aposta."),
                                                        Name(from).c_str()));
                 LOGI("Pool for two: the second player's stake is only $%d", stake);
             }

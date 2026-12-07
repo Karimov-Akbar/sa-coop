@@ -55,15 +55,15 @@ void Send(uint8_t op, uint8_t to, int32_t amount) {
 void Take(const Incoming& in) {
     Mine() = (int32_t)std::min<int64_t>((int64_t)Mine() + in.amount, kMaxMoney);
     if (!in.back.empty()) {
-        ui::TheChat().AddSystem(Format(TR("Деньги не дошли до игрока %s: $%d вернулись к вам.", "The money did not reach %s: $%d came back to you."),
+        ui::TheChat().AddSystem(Format(TR("Деньги не дошли до игрока %s: $%d вернулись к вам.", "The money did not reach %s: $%d came back to you.", "O dinheiro não chegou a %s. Você recebeu $%d de volta."),
                                        in.back.c_str(), in.amount));
         LOGI("Gift of $%d to player %d never came: given back", in.amount, in.from);
     } else if (in.share) {
-        ui::TheChat().AddSystem(Format(TR("Ваша доля денег курьера: $%d.", "Your share of the courier's cash: $%d."), in.amount));
+        ui::TheChat().AddSystem(Format(TR("Ваша доля денег курьера: $%d.", "Your share of the courier's cash: $%d.", "Sua parte do pagamento das entregas: $%d."), in.amount));
         LOGI("Courier share: $%d", in.amount);
     } else {
         Send(OP_GOT, in.from, in.amount);
-        ui::TheChat().AddSystem(Format(TR("%s передаёт вам $%d.", "%s gives you $%d."), Net().PeerName(in.from).c_str(), in.amount));
+        ui::TheChat().AddSystem(Format(TR("%s передаёт вам $%d.", "%s gives you $%d.", "%s entregou $%d para você."), Net().PeerName(in.from).c_str(), in.amount));
         LOGI("Money from player %d: $%d", in.from, in.amount);
     }
     if (!Net().IsHost()) SaveProfileNow();  // a world reload puts the profile's money back
@@ -138,21 +138,21 @@ bool Of(uint8_t id, int32_t& money) {
 bool Give(uint8_t to, int32_t amount, std::string& error) {
     int32_t theirs = 0;
     if (!Net().Online() || !Net().Peers().count(to)) {
-        error = TR("Этого игрока уже нет в игре.", "That player has left.");
+        error = TR("Этого игрока уже нет в игре.", "That player has left.", "Esse jogador saiu da partida.");
     } else if (!core::IsPlayerReady() || !flow::InSharedWorld()) {
-        error = TR("Передать деньги можно, когда вы в игре.", "You can give money once you are in the game.");
+        error = TR("Передать деньги можно, когда вы в игре.", "You can give money once you are in the game.", "Você poderá entregar dinheiro quando estiver no jogo.");
     } else if (amount <= 0) {
-        error = TR("Введите сумму.", "Enter an amount.");
+        error = TR("Введите сумму.", "Enter an amount.", "Informe um valor.");
     } else if (amount > Mine()) {
-        error = Format(TR("У вас только $%d.", "You have only $%d."), std::max(Mine(), 0));
+        error = Format(TR("У вас только $%d.", "You have only $%d.", "Você possui apenas $%d."), std::max(Mine(), 0));
     } else if (Of(to, theirs) && (int64_t)theirs + amount > kMaxMoney) {
-        error = Format(TR("У игрока %s не поместится столько: больше $%d не бывает.", "%s cannot hold that much: $%d is the most."),
+        error = Format(TR("У игрока %s не поместится столько: больше $%d не бывает.", "%s cannot hold that much: $%d is the most.", "%s não pode receber essa quantia. O máximo é $%d."),
                        Net().PeerName(to).c_str(), kMaxMoney);
     } else {
         Mine() -= amount;
         g_unsure[to] += amount;
         Send(OP_GIVE, to, amount);
-        ui::TheChat().AddSystem(Format(TR("Вы передали $%d игроку %s.", "You gave $%d to %s."), amount, Net().PeerName(to).c_str()));
+        ui::TheChat().AddSystem(Format(TR("Вы передали $%d игроку %s.", "You gave $%d to %s.", "Você entregou $%d para %s."), amount, Net().PeerName(to).c_str()));
         LOGI("Money to player %d: $%d", to, amount);
         if (!Net().IsHost()) SaveProfileNow();
         return true;

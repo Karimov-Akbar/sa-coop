@@ -135,7 +135,7 @@ void RenderAnimsMenu() {
     w::BeginFrame();
     g.Rect(x, y, W, H, 0xF0000000);
     g.RectOutline(x, y, W, H, kSaLine, std::max(1.0f, s));
-    g.Text(FONT_MENU, cx, cy, TR("Анимации", "Animations"), kSaBlue, TEXT_SHADOW);
+    g.Text(FONT_MENU, cx, cy, TR("Анимации", "Animations", "Animações"), kSaBlue, TEXT_SHADOW);
     cy += mh + 14 * s;
 
     // the keys: up and down the list, left and right between the tabs, Enter plays (U and Esc close it, Core), Page Up and
@@ -236,14 +236,14 @@ void RenderAnimsMenu() {
     }
     if (!n && g_kind == anims::PACKS)
         for (auto& line : g.Wrap(FONT_SMALL,
-                                 Widen(Format(TR("В папке %s нет паков анимаций.", "There are no animation packs in the %s folder."),
+                                 Widen(Format(TR("В папке %s нет паков анимаций.", "There are no animation packs in the %s folder.", "Não há pacotes de animações na pasta %s."),
                                               anims::PacksFolder().c_str())),
                                  listW))
             g.TextW(FONT_SMALL, cx, cy, line, kSaMuted, TEXT_SHADOW), cy += sh;
     if (!n && g_kind == anims::CUSTOM)
         for (auto& line : g.Wrap(FONT_SMALL,
                                  Widen(Format(TR("Свои анимации берутся из файлов .ifp в папке %s. Игра читает их при запуске.",
-                                                 "Own animations come from .ifp files in the %s folder. The game reads them when it starts."),
+                                                 "Own animations come from .ifp files in the %s folder. The game reads them when it starts.", "As animações personalizadas vêm dos arquivos .ifp na pasta %s. O jogo os carrega ao iniciar."),
                                               anims::CustomFolder().c_str())),
                                  listW))
             g.TextW(FONT_SMALL, cx, cy, line, kSaMuted, TEXT_SHADOW), cy += sh;
@@ -264,9 +264,9 @@ void RenderAnimsMenu() {
     // under it: what plays it from the chat, or what the last try said
     float ny = footY - sh - 12 * s;
     if (NowMs() < g_noteUntil) g.Text(FONT_SMALL, cx, ny, Fit(FONT_SMALL, g_note, cw), g_noteError ? kSaRed : kSaBlue, TEXT_SHADOW);
-    else if (chosen) g.Text(FONT_SMALL, cx, ny, Format(TR("В чате: /anims %u", "In the chat: /anims %u"), chosen->id), kSaMuted, TEXT_SHADOW);
-    const char* playText = TR("Включить", "Play");
-    const char* close = TR("Закрыть", "Close");
+    else if (chosen) g.Text(FONT_SMALL, cx, ny, Format(TR("В чате: /anims %u", "In the chat: /anims %u", "No chat: /anims %u"), chosen->id), kSaMuted, TEXT_SHADOW);
+    const char* playText = TR("Включить", "Play", "Reproduzir");
+    const char* close = TR("Закрыть", "Close", "Fechar");
     float closeX = cx + cw - g.TextWidth(FONT_MENU, close), playX = closeX - room - 40 * s - g.TextWidth(FONT_MENU, playText);
     if (w::Button("anim-play", playX - room, footY, g.TextWidth(FONT_MENU, playText) + 2 * room, rowH, playText, chosen != nullptr)) play = true;
     bool closing = w::Button("anim-close", closeX - room, footY, g.TextWidth(FONT_MENU, close) + 2 * room, rowH, close);

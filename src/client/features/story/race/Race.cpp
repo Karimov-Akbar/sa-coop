@@ -257,7 +257,7 @@ void ReadState(uint8_t from, Reader& r) {
         JoinEnd();
         g_join.from = from;
         ui::TheChat().AddSystem(TR("Гонка вдвоём: вы тоже соревнуетесь, место видно справа.",
-                                   "A race for two: you race too, your place shows on the right."));
+                                   "A race for two: you race too, your place shows on the right.", "Corrida em dupla: você também participa e sua posição aparece à direita."));
         LOGI("Race for two at %s's race", Net().PeerName(from).c_str());
     }
     g_join.heardMs = NowMs();
@@ -271,7 +271,7 @@ void ReadState(uint8_t from, Reader& r) {
 }
 
 // "2-е место из 5": Russian puts the ending after the number
-std::string Place(int place, int of) { return Format(TR("%d-е место из %d", "place %d of %d"), place, of); }
+std::string Place(int place, int of) { return Format(TR("%d-е место из %d", "place %d of %d", "posição %d de %d"), place, of); }
 
 // ---------------------------------------------------------------- one riding with the racer or near it
 struct Watch {
@@ -300,7 +300,7 @@ void Handle(uint8_t from, Reader& r) {
     int place = r.U8(), racers = r.U8();
     bool finished = r.U8() != 0;
     if (!r.Ok()) return;
-    ui::TheChat().AddSystem(Format(finished ? TR("Финиш: %s.", "Finish: %s.") : TR("Гонка окончена: %s.", "The race is over: %s."),
+    ui::TheChat().AddSystem(Format(finished ? TR("Финиш: %s.", "Finish: %s.", "Chegada: %s.") : TR("Гонка окончена: %s.", "The race is over: %s.", "A corrida terminou: %s."),
                                    Place(place, racers).c_str()));
     LOGI("Race for two: %s, place %d of %d", finished ? "finished" : "over", place, racers);
     JoinEnd();
@@ -325,19 +325,19 @@ public:
         auto& g = ui::Gfx();
         float s = g.Scale(), x = g.Width() - 48 * s, y = g.Height() * 0.34f;
         if (g_join.from == 0xFF && g_watch.from != 0xFF) {  // the place of the one we ride with
-            g.Text(ui::FONT_MENU_SMALL, x, y, Format(TR("Место игрока %s", "%s's place"), Net().PeerName(g_watch.from).c_str()),
+            g.Text(ui::FONT_MENU_SMALL, x, y, Format(TR("Место игрока %s", "%s's place", "Posição de %s"), Net().PeerName(g_watch.from).c_str()),
                    0xFFE2C063, ui::TEXT_RIGHT | ui::TEXT_OUTLINE);
             y += g.LineHeight(ui::FONT_MENU_SMALL);
             g.GameText(ui::GAME_FONT_PRICEDOWN, x, y, Format("%d/%d", g_watch.place, g_watch.racers), 52 * s, 0xFFFFFFFF, ui::TEXT_RIGHT);
             return;
         }
         if (g_join.from == 0xFF || !g_join.racers) return;
-        g.Text(ui::FONT_MENU_SMALL, x, y, TR("Место", "Place"), 0xFFE2C063, ui::TEXT_RIGHT | ui::TEXT_OUTLINE);
+        g.Text(ui::FONT_MENU_SMALL, x, y, TR("Место", "Place", "Posição"), 0xFFE2C063, ui::TEXT_RIGHT | ui::TEXT_OUTLINE);
         y += g.LineHeight(ui::FONT_MENU_SMALL);
         g.GameText(ui::GAME_FONT_PRICEDOWN, x, y, Format("%d/%d", g_join.place, g_join.racers), 52 * s, 0xFFFFFFFF, ui::TEXT_RIGHT);
         y += 56 * s;
         if (g_join.laps > 1) {
-            g.Text(ui::FONT_SMALL, x, y, Format(TR("Круг %d из %d", "Lap %d of %d"), g_join.lap, g_join.laps), 0xFFFFFFFF,
+            g.Text(ui::FONT_SMALL, x, y, Format(TR("Круг %d из %d", "Lap %d of %d", "Volta %d de %d"), g_join.lap, g_join.laps), 0xFFFFFFFF,
                    ui::TEXT_RIGHT | ui::TEXT_OUTLINE);
             y += g.LineHeight(ui::FONT_SMALL);
         }

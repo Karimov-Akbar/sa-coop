@@ -1,0 +1,73 @@
+﻿SA:COOP — Guia rápido em português brasileiro
+=============================================
+
+INSTALAÇÃO
+
+1. Utilize o GTA San Andreas para PC, versão 1.0 US.
+2. Extraia o pacote completo na pasta do gta_sa.exe.
+3. Execute install-pt-br.bat.
+4. Abra o jogo e selecione PT-BR no menu F9.
+5. Escolha seu apelido.
+
+Não instale o SA:COOP dentro da pasta modloader.
+
+CRIAR UMA PARTIDA
+
+1. Pressione F9 e selecione Criar partida.
+2. Escolha um jogo salvo ou Novo jogo.
+3. Selecione a quantidade de jogadores: 2 a 4.
+4. Clique em Iniciar servidor.
+5. Copie o código de convite e envie aos seus amigos.
+
+ENTRAR EM UMA PARTIDA
+
+1. Pressione F9 e selecione Entrar.
+2. Informe seu apelido.
+3. Cole o código de convite recebido.
+4. Clique em Conectar.
+
+Na mesma rede local, também é possível conectar
+diretamente pelo endereço IP e pela porta do servidor.
+
+CONTROLES
+
+F9       Menu SA:COOP
+F2       Lista de jogadores e transferências
+F4       Seleção de skins
+F7       Ocultar ou restaurar a interface
+T        Chat de texto
+B        Chat de voz
+G        Entrar como passageiro
+U        Animações
+Y / N    Aceitar ou recusar solicitações
+
+COMANDOS
+
+/help     Lista de comandos
+/players  Lista de jogadores
+/tp       Solicitar teletransporte até um parceiro
+/tphere   Solicitar que um parceiro venha até você
+/anims    Menu de animações
+
+PROGRESSO
+
+O anfitrião controla o progresso da história.
+Os perfis dos parceiros são armazenados pelo servidor.
+Preserve a pasta coop\server-data e seus jogos salvos.
+Em Program Files, os dados podem estar em
+%LOCALAPPDATA%\SA-COOP\server-data.
+
+IDIOMA
+
+O idioma pode ser alterado no menu F9 ou no arquivo
+coop\coop.ini:
+
+[player]
+language = pt-BR
+
+PROJETO ORIGINAL
+
+https://github.com/Karimov-Akbar/sa-coop
+
+SA:COOP é um projeto independente, distribuído sob
+a licença MIT, sem vínculo com a Rockstar Games.

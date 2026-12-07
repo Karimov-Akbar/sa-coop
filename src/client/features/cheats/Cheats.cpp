@@ -109,7 +109,7 @@ public:
                 LOGD("Cheat %d: its katana taken back (%d in hand)", id, current);
             }
             ui::TheChat().AddSystem(
-                Format(TR("Чит-код от %s действует и у вас.", "The cheat %s entered works for you too."), Net().PeerName(from).c_str()));
+                Format(TR("Чит-код от %s действует и у вас.", "The cheat %s entered works for you too.", "O código de trapaça utilizado por %s também funciona para você."), Net().PeerName(from).c_str()));
             LOGI("Cheat %d from player %d applied", id, from);
         });
     }

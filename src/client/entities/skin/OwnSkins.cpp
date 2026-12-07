@@ -299,28 +299,28 @@ void Define(uint8_t* info, const std::string& name) {
 }
 
 bool Load(const std::string& name, Own& o, std::string& why) {
-    if (!ModelTablesKnown()) return why = TR("Другой мод изменил код моделей игры.", "Another mod changed the game's model code."), false;
+    if (!ModelTablesKnown()) return why = TR("Другой мод изменил код моделей игры.", "Another mod changed the game's model code.", "Outro mod alterou o código de modelos do jogo."), false;
     int from = StandardModel(name);
     if (!PedInfoToCopy(from)) from = kTemplate;
-    if (!PedInfoToCopy(from)) return why = TR("Другой мод изменил модели людей игры.", "Another mod changed the game's people models."), false;
+    if (!PedInfoToCopy(from)) return why = TR("Другой мод изменил модели людей игры.", "Another mod changed the game's people models.", "Outro mod alterou os modelos de personagens do jogo."), false;
     std::vector<uint8_t> dff, txd;
     std::wstring base = PathOf(name);
     if (!ReadFileBytes(base + L".dff", dff) || !ReadFileBytes(base + L".txd", txd) || dff.empty() || txd.empty())
-        return why = TR("Файлы скина не читаются.", "The skin's files cannot be read."), false;
-    if (dff.size() > kMaxFileBytes || txd.size() > kMaxFileBytes) return why = TR("Файлы скина слишком большие.", "The skin's files are too big."), false;
+        return why = TR("Файлы скина не читаются.", "The skin's files cannot be read.", "Não foi possível ler os arquivos da skin."), false;
+    if (dff.size() > kMaxFileBytes || txd.size() > kMaxFileBytes) return why = TR("Файлы скина слишком большие.", "The skin's files are too big.", "Os arquivos da skin são grandes demais."), false;
     if (std::string trouble = ChunkTrouble(dff); !trouble.empty()) {
         LOGW("Own skin %s: not a person's (%s)", name.c_str(), trouble.c_str());
-        return why = TR("Это не скин персонажа.", "This is not a person's skin."), false;
+        return why = TR("Это не скин персонажа.", "This is not a person's skin.", "Este não é um modelo de personagem."), false;
     }
-    if (o.model < 0 && (o.model = FreeModel()) < 0) return why = TR("В игре нет свободных номеров моделей.", "The game has no free model numbers."), false;
+    if (o.model < 0 && (o.model = FreeModel()) < 0) return why = TR("В игре нет свободных номеров моделей.", "The game has no free model numbers.", "Não há identificadores de modelos disponíveis."), false;
     if (o.txd < 0) {
-        if (!TxdRoom()) return why = TR("В игре нет места для текстур.", "The game has no room for textures."), false;
+        if (!TxdRoom()) return why = TR("В игре нет места для текстур.", "The game has no room for textures.", "Não há espaço disponível para texturas."), false;
         o.txd = Call<0x731C80, int>(("coop_" + name).c_str());  // CTxdStore::AddTxdSlot
     }
     if (!ReadTxd(txd, o.txd)) {
         Call<0x731E90>(o.txd);  // CTxdStore::RemoveTxd
         LOGW("Own skin %s: its txd is not one", name.c_str());
-        return why = TR("Файл .txd повреждён.", "The .txd file is broken."), false;
+        return why = TR("Файл .txd повреждён.", "The .txd file is broken.", "O arquivo .txd está corrompido."), false;
     }
     void* clump = ReadClump(dff, o.txd);
     std::string wrong = clump ? WhatIsWrong(clump) : "no model";
@@ -328,7 +328,7 @@ bool Load(const std::string& name, Own& o, std::string& why) {
         if (clump) Call<0x74A310>(clump);  // RpClumpDestroy
         Call<0x731E90>(o.txd);
         LOGW("Own skin %s: not a person's (%s)", name.c_str(), wrong.c_str());
-        return why = TR("Это не скин персонажа.", "This is not a person's skin."), false;
+        return why = TR("Это не скин персонажа.", "This is not a person's skin.", "Este não é um modelo de personagem."), false;
     }
     if (!o.info) o.info = new uint8_t[0x44];
     memcpy(o.info, InfoSlot(from), 0x44);
@@ -392,7 +392,7 @@ int OwnModel(const std::string& name, std::string* why) {
         Call<0x731E90>(o.txd);  // CTxdStore::RemoveTxd
         o.loaded = false;
     }
-    if (!Listed(name)) reason = TR("Такого скина нет в папке coop\\skins.", "No such skin in coop\\skins.");
+    if (!Listed(name)) reason = TR("Такого скина нет в папке coop\\skins.", "No such skin in coop\\skins.", "Skin não encontrada em coop\\skins.");
     else if (it != g_own.end() && !it->second.failed.empty()) reason = it->second.failed;
     else {
         Own& o = g_own[name];

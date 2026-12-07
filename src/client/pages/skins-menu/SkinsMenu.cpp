@@ -69,7 +69,7 @@ std::vector<const Skin*> Items(skins::Group g) {
 
 void WearChosen(const Skin* s) {
     std::string why;
-    if (skins::Wear(s, why)) Note(s ? Format(TR("Надет скин %s.", "Skin %s is on."), s->name.c_str()) : TR("Вы снова CJ.", "You are CJ again."), false);
+    if (skins::Wear(s, why)) Note(s ? Format(TR("Надет скин %s.", "Skin %s is on.", "Skin %s equipada."), s->name.c_str()) : TR("Вы снова CJ.", "You are CJ again.", "Você voltou a ser CJ."), false);
     else Note(why, true);
 }
 }  // namespace
@@ -139,7 +139,7 @@ void RenderSkinsMenu() {
     w::BeginFrame();
     g.Rect(x, y, W, H, 0xF0000000);
     g.RectOutline(x, y, W, H, kSaLine, std::max(1.0f, s));
-    g.Text(FONT_MENU, cx, cy, TR("Скины", "Skins"), kSaBlue, TEXT_SHADOW);
+    g.Text(FONT_MENU, cx, cy, TR("Скины", "Skins", "Skins"), kSaBlue, TEXT_SHADOW);
     cy += mh + 14 * s;
 
     bool wear = false, moved = false, home = false, end = false;
@@ -213,7 +213,7 @@ void RenderSkinsMenu() {
         g.Rect(cx, ry, listW, rowH - 3 * s, i == sel ? 0xFF16202A : hover ? 0xFF10161D : 0xFF090C10);
         bool own = !items[i]->file.empty();
         if (!own) g.Text(FONT_SMALL, cx + 58 * s, ry + (rowH - sh) * 0.5f, std::to_string(items[i]->model), kSaMuted, TEXT_RIGHT);
-        std::string label = items[i]->name + (skins::IsChosen(*items[i]) ? TR(" · надет", " · worn") : "");
+        std::string label = items[i]->name + (skins::IsChosen(*items[i]) ? TR(" · надет", " · worn", " · equipada") : "");
         float lx = cx + (own ? 18 : 74) * s;
         g.Text(FONT_NORMAL, lx, ry + (rowH - lh) * 0.5f, Fit(FONT_NORMAL, label, cx + listW - 16 * s - lx), i == sel ? kSaBlue : kText,
                TEXT_SHADOW);
@@ -225,10 +225,10 @@ void RenderSkinsMenu() {
     }
     g.ClipEnd();
     if (!n && g_group == skins::PACKS)
-        g.Text(FONT_SMALL, cx, cy + 6 * s, TR("В папке coop\\skinpacks нет паков скинов.", "There are no skin packs in coop\\skinpacks."),
+        g.Text(FONT_SMALL, cx, cy + 6 * s, TR("В папке coop\\skinpacks нет паков скинов.", "There are no skin packs in coop\\skinpacks.", "Não há pacotes de skins em coop\\skinpacks."),
                kSaMuted, TEXT_SHADOW);
     if (!n && g_group == skins::OWN)
-        g.Text(FONT_SMALL, cx, cy + 6 * s, TR("Положите файлы .dff и .txd с одним именем в папку coop\\skins.", "Put a .dff and a .txd of one name into coop\\skins."),
+        g.Text(FONT_SMALL, cx, cy + 6 * s, TR("Положите файлы .dff и .txd с одним именем в папку coop\\skins.", "Put a .dff and a .txd of one name into coop\\skins.", "Coloque um .dff e um .txd com o mesmo nome em coop\\skins."),
                kSaMuted, TEXT_SHADOW);
     if (nr > shown) {  // where the list is scrolled to
         float bh = listH * (float)shown / (float)nr, by = cy + listH * g_view / (float)nr;
@@ -260,12 +260,12 @@ void RenderSkinsMenu() {
     if (NowMs() < g_noteUntil) g.Text(FONT_SMALL, cx, ny, g_note, g_noteError ? kSaRed : kSaBlue, TEXT_SHADOW);
     else if (g_group == skins::OWN)
         g.Text(FONT_SMALL, cx, ny, TR("Свой скин видят игроки с такими же файлами. Он остаётся и в катсценах.",
-                                      "Players with the same files see your own skin. It stays in cutscenes too."), kSaMuted, TEXT_SHADOW);
-    else g.Text(FONT_SMALL, cx, ny, TR("Скин видят все игроки. Он остаётся и в катсценах.", "Everybody sees the skin. It stays in cutscenes too."),
+                                      "Players with the same files see your own skin. It stays in cutscenes too.", "Jogadores com os mesmos arquivos verão sua skin personalizada. Ela também aparece nas cenas."), kSaMuted, TEXT_SHADOW);
+    else g.Text(FONT_SMALL, cx, ny, TR("Скин видят все игроки. Он остаётся и в катсценах.", "Everybody sees the skin. It stays in cutscenes too.", "Todos os jogadores verão a skin. Ela também aparece nas cenas."),
                 kSaMuted, TEXT_SHADOW);
-    const char* wearText = TR("Надеть", "Wear");
-    const char* cjText = TR("Вернуть CJ", "CJ again");
-    const char* close = TR("Закрыть", "Close");
+    const char* wearText = TR("Надеть", "Wear", "Equipar");
+    const char* cjText = TR("Вернуть CJ", "CJ again", "Voltar ao CJ");
+    const char* close = TR("Закрыть", "Close", "Fechar");
     float closeX = cx + cw - g.TextWidth(FONT_MENU, close);
     float cjX = closeX - room - 40 * s - g.TextWidth(FONT_MENU, cjText);
     float wearX = cjX - room - 40 * s - g.TextWidth(FONT_MENU, wearText);

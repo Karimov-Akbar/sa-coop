@@ -41,7 +41,7 @@ void Note(const std::string& text, bool error) { g_note = text, g_noteError = er
 std::string MoneyText(int32_t m) {
     std::string digits = std::to_string(m < 0 ? -(int64_t)m : (int64_t)m), out;
     for (size_t i = 0; i < digits.size(); ++i) {
-        if (i && (digits.size() - i) % 3 == 0) out += TR(" ", ",");
+        if (i && (digits.size() - i) % 3 == 0) out += TR(" ", ",", ".");
         out += digits[i];
     }
     return (m < 0 ? "-$" : "$") + out;
@@ -101,11 +101,11 @@ void Submit() {
     std::string error;
     if (g_giveGun) {
         if (!weapon_gift::Give(g_giveTo, g_gun, (int)amount, error)) return Note(error, true);
-        Note(Format(TR("Вы передали игроку %s: %s.", "You gave %s: %s."), Net().PeerName(g_giveTo).c_str(), weapon_gift::Name(g_gun)),
+        Note(Format(TR("Вы передали игроку %s: %s.", "You gave %s: %s.", "Você entregou ao jogador %s: %s."), Net().PeerName(g_giveTo).c_str(), weapon_gift::Name(g_gun)),
              false);
     } else {
         if (!money::Give(g_giveTo, (int32_t)amount, error)) return Note(error, true);
-        Note(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s."), MoneyText((int32_t)amount).c_str(),
+        Note(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s.", "Você entregou %s para %s."), MoneyText((int32_t)amount).c_str(),
                     Net().PeerName(g_giveTo).c_str()),
              false);
     }
@@ -158,11 +158,11 @@ void RenderPlayersMenu() {
     bool many = net.Peers().size() > 1, tp = many && (net.IsHost() || net.PartnerTeleport());
     auto label = [many](uint8_t id, const std::string& name) { return many ? Format("[%d] %s", id, name.c_str()) : name; };
     float actW = (tp ? 4 : 2) * bs + (tp ? 3 : 1) * bgap;
-    float pingW = std::max(g.TextWidth(FONT_SMALL, TR("999 мс", "999 ms")), g.TextWidth(FONT_MENU_SMALL, TR("Пинг", "Ping")));
-    float moneyW = std::max(g.TextWidth(FONT_NORMAL, MoneyText(-99999999)), g.TextWidth(FONT_MENU_SMALL, TR("Деньги", "Money")));
-    float roleW = std::max({g.TextWidth(FONT_MENU_SMALL, TR("напарник", "partner")), g.TextWidth(FONT_MENU_SMALL, TR("хост", "host")),
-                            g.TextWidth(FONT_MENU_SMALL, TR("Роль", "Role"))});
-    float nameW = std::max(g.TextWidth(FONT_NORMAL, label(net.MyId(), Cfg().nickname) + TR(" (вы)", " (you)")), g.TextWidth(FONT_MENU_SMALL, TR("Ник", "Nickname")));
+    float pingW = std::max(g.TextWidth(FONT_SMALL, TR("999 мс", "999 ms", "999 ms")), g.TextWidth(FONT_MENU_SMALL, TR("Пинг", "Ping", "Ping")));
+    float moneyW = std::max(g.TextWidth(FONT_NORMAL, MoneyText(-99999999)), g.TextWidth(FONT_MENU_SMALL, TR("Деньги", "Money", "Dinheiro")));
+    float roleW = std::max({g.TextWidth(FONT_MENU_SMALL, TR("напарник", "partner", "parceiro")), g.TextWidth(FONT_MENU_SMALL, TR("хост", "host", "anfitrião")),
+                            g.TextWidth(FONT_MENU_SMALL, TR("Роль", "Role", "Função"))});
+    float nameW = std::max(g.TextWidth(FONT_NORMAL, label(net.MyId(), Cfg().nickname) + TR(" (вы)", " (you)", " (você)")), g.TextWidth(FONT_MENU_SMALL, TR("Ник", "Nickname", "Apelido")));
     for (auto& [id, p] : net.Peers()) nameW = std::max(nameW, g.TextWidth(FONT_NORMAL, label(id, p.name)));
     float need = 14 * s + nameW + roleW + moneyW + pingW + actW + 4 * colGap;
     float W = std::min(std::max(820 * s, need + 2 * pad), g.Width() - 32 * s), cw = W - 2 * pad;
@@ -174,29 +174,29 @@ void RenderPlayersMenu() {
     w::BeginFrame();
     g.Rect(x, y, W, H, 0xF0000000);
     g.RectOutline(x, y, W, H, kSaLine, std::max(1.0f, s));
-    g.Text(FONT_MENU, cx, cy, TR("Игроки", "Players"), kSaBlue, TEXT_SHADOW);
+    g.Text(FONT_MENU, cx, cy, TR("Игроки", "Players", "Jogadores"), kSaBlue, TEXT_SHADOW);
     g.Text(FONT_SMALL, cx + cw, cy + (mh - sh) * 0.5f, net.ServerName(), kSaMuted, TEXT_RIGHT | TEXT_SHADOW);
     cy += mh + 18 * s;
 
     float colAct = cx + cw - actW, colPing = colAct - colGap, colMoney = colPing - pingW - colGap,
           colRole = colMoney - moneyW - colGap - roleW;  // right edges of the ping and the money, left of the others
-    g.Text(FONT_MENU_SMALL, cx + 14 * s, cy, TR("Ник", "Nickname"), kSaMuted);
-    g.Text(FONT_MENU_SMALL, colRole, cy, TR("Роль", "Role"), kSaMuted);
-    g.Text(FONT_MENU_SMALL, colMoney, cy, TR("Деньги", "Money"), kSaMuted, TEXT_RIGHT);
-    g.Text(FONT_MENU_SMALL, colPing, cy, TR("Пинг", "Ping"), kSaMuted, TEXT_RIGHT);
+    g.Text(FONT_MENU_SMALL, cx + 14 * s, cy, TR("Ник", "Nickname", "Apelido"), kSaMuted);
+    g.Text(FONT_MENU_SMALL, colRole, cy, TR("Роль", "Role", "Função"), kSaMuted);
+    g.Text(FONT_MENU_SMALL, colMoney, cy, TR("Деньги", "Money", "Dinheiro"), kSaMuted, TEXT_RIGHT);
+    g.Text(FONT_MENU_SMALL, colPing, cy, TR("Пинг", "Ping", "Ping"), kSaMuted, TEXT_RIGHT);
     cy += ch + 8 * s;
     auto row = [&](uint8_t id, const std::string& name, bool isHost, uint32_t ping, bool me) {
         g.Rect(cx, cy, cw, rowH, 0xFF090C10);
         float ty = cy + (rowH - lh) * 0.5f;
         bool talking = me ? VoiceIsTransmitting() : VoiceIsSpeaking(id);
-        std::string shown = (talking ? TalkingMark() : std::string()) + label(id, name) + (me ? TR(" (вы)", " (you)") : "");
+        std::string shown = (talking ? TalkingMark() : std::string()) + label(id, name) + (me ? TR(" (вы)", " (you)", " (você)") : "");
         g.Text(FONT_NORMAL, cx + 14 * s, ty, shown, me ? 0xFFFFFFFF : kText, TEXT_SHADOW);
-        g.Text(FONT_MENU_SMALL, colRole, cy + (rowH - ch) * 0.5f, isHost ? TR("хост", "host") : TR("напарник", "partner"),
+        g.Text(FONT_MENU_SMALL, colRole, cy + (rowH - ch) * 0.5f, isHost ? TR("хост", "host", "anfitrião") : TR("напарник", "partner", "parceiro"),
                isHost ? kSaBlue : kSaGreen);
         int32_t m = 0;
         if (me ? (m = game::PlayerInfos()[0].money, true) : money::Of(id, m))
             g.Text(FONT_NORMAL, colMoney, ty, MoneyText(m), kSaGreen, TEXT_RIGHT | TEXT_SHADOW);
-        g.Text(FONT_SMALL, colPing, cy + (rowH - sh) * 0.5f, Format(TR("%u мс", "%u ms"), ping), kSaMuted, TEXT_RIGHT);
+        g.Text(FONT_SMALL, colPing, cy + (rowH - sh) * 0.5f, Format(TR("%u мс", "%u ms", "%u ms"), ping), kSaMuted, TEXT_RIGHT);
         if (!me) {
             const RemotePlayer* rp = Players::Instance().Get(id);
             bool inGame = rp && rp->hasState;
@@ -220,23 +220,23 @@ void RenderPlayersMenu() {
     if (g_giveTo != 0xFF && g_giveGun) {  // which weapon of ours, and how many of its rounds
         if (guns.empty()) guns = weapon_gift::Ours();  // opened in this frame
         cy += 12 * s - gap;
-        const char* give = TR("Передать", "Give");
-        const char* cancel = TR("Отмена", "Cancel");
+        const char* give = TR("Передать", "Give", "Entregar");
+        const char* cancel = TR("Отмена", "Cancel", "Cancelar");
         float kx = cx + cw - g.TextWidth(FONT_MENU, cancel), gx = cx + room;
         bool enter = false;
         if (guns.empty()) {
-            g.Text(FONT_SMALL, cx, cy, TR("У вас нет оружия, которое можно передать.", "You have no weapon to give."), kSaMuted,
+            g.Text(FONT_SMALL, cx, cy, TR("У вас нет оружия, которое можно передать.", "You have no weapon to give.", "Você não tem armas para entregar."), kSaMuted,
                    TEXT_SHADOW);
             cy += sh + 8 * s;
         } else {
             size_t i = 0;
             while (i < guns.size() && guns[i].type != g_gun) ++i;
             if (i == guns.size()) i = 0, g_gun = guns[0].type, g_amount = Rounds(guns[0].ammo);  // gone meanwhile
-            g.Text(FONT_SMALL, cx, cy, Format(TR("Что передать игроку %s", "What to give %s"), net.PeerName(g_giveTo).c_str()), kSaMuted,
+            g.Text(FONT_SMALL, cx, cy, Format(TR("Что передать игроку %s", "What to give %s", "O que entregar para %s"), net.PeerName(g_giveTo).c_str()), kSaMuted,
                    TEXT_SHADOW);
             cy += sh + 8 * s;
             std::string label = guns[i].whole ? std::string(weapon_gift::Name(guns[i].type))
-                                              : Format(TR("%s, патроны: %d", "%s, ammo: %d"), weapon_gift::Name(guns[i].type), guns[i].ammo);
+                                              : Format(TR("%s, патроны: %d", "%s, ammo: %d", "%s, munição: %d"), weapon_gift::Name(guns[i].type), guns[i].ammo);
             if (int step = w::Selector("gun", cx, cy, cw, rowH, label)) {
                 i = (i + guns.size() + step) % guns.size();
                 g_gun = guns[i].type;
@@ -245,7 +245,7 @@ void RenderPlayersMenu() {
             cy += rowH + 8 * s;
             if (!guns[i].whole) {
                 float boxW = 300 * s;
-                enter = w::TextBox("amount", cx, cy, boxW, rowH, g_amount, 5, false, true, TR("патроны", "rounds"));
+                enter = w::TextBox("amount", cx, cy, boxW, rowH, g_amount, 5, false, true, TR("патроны", "rounds", "munição"));
                 gx = cx + boxW + 24 * s + room;
             }
             if (w::Button("give", gx - room, cy, g.TextWidth(FONT_MENU, give) + 2 * room, rowH, give) || enter) Submit();
@@ -256,14 +256,14 @@ void RenderPlayersMenu() {
     } else if (g_giveTo != 0xFF) {  // how much of ours to give that player
         cy += 12 * s - gap;
         g.Text(FONT_SMALL, cx, cy,
-               Format(TR("Сколько передать игроку %s (у вас %s)", "How much to give %s (you have %s)"), net.PeerName(g_giveTo).c_str(),
+               Format(TR("Сколько передать игроку %s (у вас %s)", "How much to give %s (you have %s)", "Quanto entregar para %s (você tem %s)"), net.PeerName(g_giveTo).c_str(),
                       MoneyText(game::PlayerInfos()[0].money).c_str()),
                kSaMuted, TEXT_SHADOW);
         cy += sh + 8 * s;
         float boxW = 300 * s;
-        bool enter = w::TextBox("amount", cx, cy, boxW, rowH, g_amount, 9, false, true, TR("сумма", "amount"));
-        const char* give = TR("Передать", "Give");
-        const char* cancel = TR("Отмена", "Cancel");
+        bool enter = w::TextBox("amount", cx, cy, boxW, rowH, g_amount, 9, false, true, TR("сумма", "amount", "valor"));
+        const char* give = TR("Передать", "Give", "Entregar");
+        const char* cancel = TR("Отмена", "Cancel", "Cancelar");
         float gx = cx + boxW + 24 * s + room, kx = cx + cw - g.TextWidth(FONT_MENU, cancel);
         if (w::Button("give", gx - room, cy, g.TextWidth(FONT_MENU, give) + 2 * room, rowH, give) || enter) Submit();
         else if (w::Button("cancel", kx - room, cy, g.TextWidth(FONT_MENU, cancel) + 2 * room, rowH, cancel)) g_giveTo = 0xFF;
@@ -272,7 +272,7 @@ void RenderPlayersMenu() {
     cy += 14 * s;
     if (NowMs() < g_noteUntil) g.Text(FONT_SMALL, cx, cy, g_note, g_noteError ? kSaRed : kSaBlue, TEXT_SHADOW);
     cy += sh + 14 * s;
-    const char* close = TR("Закрыть", "Close");
+    const char* close = TR("Закрыть", "Close", "Fechar");
     float closeX = cx + cw - g.TextWidth(FONT_MENU, close);
     bool closing = w::Button("close", closeX - room, cy, g.TextWidth(FONT_MENU, close) + 2 * room, rowH, close);
     w::EndFrame();

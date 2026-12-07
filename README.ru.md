@@ -13,7 +13,7 @@
   <a href="https://github.com/sponsors/Karimov-Akbar"><img src="https://img.shields.io/badge/GitHub-Sponsors-EA4AAA?logo=githubsponsors&logoColor=white" alt="GitHub Sponsors"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Русский</b></p>
+<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
 
 SA:COOP - мод для GTA San Andreas, с которым сюжет можно пройти вдвоём, втроём или вчетвером по сети. Один игрок
 становится хостом: игра идёт по его сохранению, и миссии запускает он. Остальные подключаются к нему и играют в том же
