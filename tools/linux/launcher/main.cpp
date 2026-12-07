@@ -14,6 +14,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QSettings>
 #include <QVBoxLayout>
@@ -39,7 +40,7 @@ public:
 
         layout->addWidget(heading);
         layout->addWidget(
-            new QLabel("Linux Launcher · v0.6.0 alpha")
+            new QLabel("Linux Launcher · v0.7.0 alpha")
         );
 
         auto *tabs = new QTabWidget;
@@ -599,6 +600,19 @@ private:
         controls->setEnabled(false);
         status->setText("Process running...");
 
+        auto environment = QProcessEnvironment::systemEnvironment();
+
+        if (environment.contains("APPIMAGE")) {
+            environment.remove("LD_LIBRARY_PATH");
+            environment.remove("QT_PLUGIN_PATH");
+            environment.remove("QT_QPA_PLATFORM_PLUGIN_PATH");
+            environment.remove("QML2_IMPORT_PATH");
+            environment.remove("QML_IMPORT_PATH");
+            environment.remove("APPIMAGE");
+            environment.remove("APPDIR");
+        }
+
+        process.setProcessEnvironment(environment);
         process.setProgram(program);
         process.setArguments(arguments);
         process.start();

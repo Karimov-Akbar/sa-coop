@@ -49,7 +49,9 @@ public:
         executable = addPath(
             form,
             "Server executable",
-            settings.value("server/executable", defaultBinary).toString(),
+            qEnvironmentVariableIsSet("APPIMAGE")
+                ? QDir(QCoreApplication::applicationDirPath()).filePath("coop-server")
+                : settings.value("server/executable", defaultBinary).toString(),
             false
         );
 
@@ -193,7 +195,8 @@ public:
 
     void saveSettings()
     {
-        settings.setValue("server/executable", executable->text());
+        if (!qEnvironmentVariableIsSet("APPIMAGE"))
+            settings.setValue("server/executable", executable->text());
         settings.setValue("server/data", data->text());
         settings.setValue("server/name", name->text());
         settings.setValue("server/host", host->text());
