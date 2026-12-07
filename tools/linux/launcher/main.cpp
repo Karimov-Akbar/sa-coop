@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QInputDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -36,7 +37,7 @@ public:
 
         layout->addWidget(heading);
         layout->addWidget(
-            new QLabel("Linux Launcher · Development build")
+            new QLabel("Linux Launcher · v0.2.0 alpha")
         );
 
         controls = new QWidget;
@@ -442,50 +443,79 @@ private:
             QDir(game->text()).filePath(".sa-coop-backups")
         );
 
-        if (!backups.exists()) {
+        if (QFileInfo(backups.absolutePath()).isSymLink()) {
+            QMessageBox::warning(
+                this,
+                "Backups",
+                "Unsafe backup directory."
+            );
+            return;
+        }
+
+        QStringList validBackups;
+
+        const auto entries = backups.entryInfoList(
+            QStringList{"backup-*"},
+            QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks,
+            QDir::Time
+        );
+
+        for (const auto &entry : entries) {
+            const QDir backup(entry.absoluteFilePath());
+
+            const QFileInfo plugin(
+                backup.filePath("coop.asi")
+            );
+
+            const QFileInfo directory(
+                backup.filePath("coop")
+            );
+
+            const QFileInfo manifest(
+                backup.filePath("coop/.sa-coop-linux.json")
+            );
+
+            if (
+                plugin.isFile() && !plugin.isSymLink()
+                && directory.isDir() && !directory.isSymLink()
+                && manifest.isFile() && !manifest.isSymLink()
+            ) {
+                validBackups << entry.fileName();
+            }
+        }
+
+        if (validBackups.isEmpty()) {
             QMessageBox::information(
                 this,
                 "Backups",
-                "No backup directory found."
+                "No restorable backups found."
             );
-
             return;
         }
 
-        const QString selected = QFileDialog::getExistingDirectory(
+        bool accepted = false;
+
+        const QString selected = QInputDialog::getItem(
             this,
-            "Select backup directory",
-            backups.absolutePath()
+            "Restore backup",
+            "Select a backup:",
+            validBackups,
+            0,
+            false,
+            &accepted
         );
 
-        if (selected.isEmpty())
+        if (!accepted || selected.isEmpty())
             return;
-
-        const QFileInfo backup(selected);
-
-        if (
-            backup.isSymLink()
-            || !backup.fileName().startsWith("backup-")
-            || QFileInfo(backup.absolutePath()).canonicalFilePath()
-                != backups.canonicalPath()
-        ) {
-            QMessageBox::warning(
-                this,
-                "Invalid backup",
-                "Select a backup inside the game's backup directory."
-            );
-
-            return;
-        }
 
         maintenance(
             "Restore SA:COOP",
             "Restore the selected backup. "
-            "An active SA:COOP installation must be removed first.",
+            "Remove the active installation first.",
             {
                 script("uninstall.py"),
                 "--game", game->text(),
-                "--restore", backup.fileName()
+                "--restore", selected
             }
         );
     }
@@ -555,17 +585,22 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName("SACoopLinux");
     QApplication::setApplicationName("Launcher");
 
-    if (app.arguments().size() != 2) {
+    if (app.arguments().size() > 2) {
         QMessageBox::critical(
             nullptr,
-            "Missing tools directory",
-            "Usage: sa-coop-launcher /path/to/tools/linux"
+            "Invalid arguments",
+            "Usage: sa-coop-launcher [tools-directory]"
         );
 
         return 1;
     }
 
-    const QString tools = app.arguments().at(1);
+    const QString tools =
+        app.arguments().size() == 2
+            ? app.arguments().at(1)
+            : QDir(QApplication::applicationDirPath()).filePath(
+                QString::fromUtf8(SA_COOP_TOOLS_RELATIVE)
+            );
 
     for (const QString &name : {
         QString("run.sh"),
