@@ -1,12 +1,68 @@
 #!/usr/bin/env python3
 
 import argparse
+import hashlib
+import json
+from datetime import datetime, timezone
 import shutil
 import stat
 import sys
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
+
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+
+    return digest.hexdigest()
+
+
+def create_manifest(game, archive, staging):
+    files = []
+
+    for path in sorted(staging.rglob("*")):
+        if path.is_file():
+            files.append({
+                "path": path.relative_to(staging).as_posix(),
+                "size": path.stat().st_size,
+                "sha256": sha256(path),
+            })
+
+    manifest = {
+        "schema_version": 1,
+        "installed_at": datetime.now(timezone.utc).isoformat(),
+        "archive": {
+            "name": archive.name,
+            "sha256": sha256(archive),
+        },
+        "game": {
+            "executable_sha256": sha256(game / "gta_sa.exe"),
+        },
+        "loader": {
+            "mode": "existing",
+            "path": "vorbisFile.dll",
+            "sha256": sha256(game / "vorbisFile.dll"),
+        },
+        "files": files,
+    }
+
+    target = staging / "coop" / ".sa-coop-linux.json"
+
+    if target.exists():
+        raise RuntimeError("Package contains a reserved manifest")
+
+    target.write_text(
+        json.dumps(manifest, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    print(f"Manifest created: {len(files)} files")
 
 
 def install(args):
@@ -104,6 +160,8 @@ def install(args):
 
             for entry in selected:
                 package.extract(entry, staging)
+
+            create_manifest(game, archive, staging)
 
             created = []
 
