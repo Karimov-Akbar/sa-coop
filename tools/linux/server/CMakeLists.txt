@@ -98,3 +98,22 @@ target_link_libraries(coop-server PRIVATE
     CURL::libcurl
     OpenSSL::Crypto
 )
+
+add_executable(common-smoke
+    common_smoke.cpp
+    "${ROOT}/src/common/lib/util/Util.cpp"
+    "${ROOT}/src/common/lib/log/Log.cpp"
+)
+
+target_include_directories(common-smoke PRIVATE
+    "${ROOT}/src"
+)
+
+target_link_libraries(common-smoke PRIVATE
+    Threads::Threads
+)
+
+add_test(
+    NAME common-native-smoke
+    COMMAND common-smoke
+)

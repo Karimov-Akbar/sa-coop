@@ -1,11 +1,26 @@
 #include "common/lib/util/Util.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <cstdlib>
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#include <locale.h>
+#include <wctype.h>
+#endif
 
 #include <cstdarg>
 #include <cstdio>
 
 namespace coop {
+
+#ifdef _WIN32
 
 std::wstring Utf8ToWide(std::string_view s) {
     if (s.empty()) return {};
@@ -98,6 +113,258 @@ void EnsureDirectory(const std::wstring& path) {
     if (!cur.empty()) CreateDirectoryW(cur.c_str(), nullptr);
 }
 
+
+#else
+
+std::wstring Utf8ToWide(std::string_view s) {
+    std::wstring out;
+
+    for (size_t i = 0; i < s.size();) {
+        uint32_t c = static_cast<unsigned char>(s[i]);
+        size_t n = 1;
+        uint32_t minimum = 0;
+
+        if (c < 0x80) {
+            n = 1;
+        } else if (c >= 0xC2 && c <= 0xDF) {
+            c &= 0x1F;
+            n = 2;
+            minimum = 0x80;
+        } else if (c >= 0xE0 && c <= 0xEF) {
+            c &= 0x0F;
+            n = 3;
+            minimum = 0x800;
+        } else if (c >= 0xF0 && c <= 0xF4) {
+            c &= 0x07;
+            n = 4;
+            minimum = 0x10000;
+        } else {
+            out += L'\uFFFD';
+            ++i;
+            continue;
+        }
+
+        bool valid = n <= s.size() - i;
+
+        for (size_t j = 1; valid && j < n; ++j) {
+            unsigned char b = s[i + j];
+
+            if ((b & 0xC0) != 0x80) {
+                valid = false;
+                break;
+            }
+
+            c = (c << 6) | (b & 0x3F);
+        }
+
+        if (!valid || c < minimum || c > 0x10FFFF ||
+            (c >= 0xD800 && c <= 0xDFFF)) {
+            out += L'\uFFFD';
+            ++i;
+            continue;
+        }
+
+        out += static_cast<wchar_t>(c);
+        i += n;
+    }
+
+    return out;
+}
+
+std::string WideToUtf8(std::wstring_view s) {
+    std::string out;
+
+    for (wchar_t w : s) {
+        uint32_t c = static_cast<uint32_t>(w);
+
+        if (c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+            c = 0xFFFD;
+
+        if (c < 0x80) {
+            out += static_cast<char>(c);
+        } else if (c < 0x800) {
+            out += static_cast<char>(0xC0 | (c >> 6));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        } else if (c < 0x10000) {
+            out += static_cast<char>(0xE0 | (c >> 12));
+            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        } else {
+            out += static_cast<char>(0xF0 | (c >> 18));
+            out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (c & 0x3F));
+        }
+    }
+
+    return out;
+}
+
+std::string NativePath(std::wstring_view path) {
+    std::string result = WideToUtf8(path);
+    std::replace(result.begin(), result.end(), '\\', '/');
+    return result;
+}
+
+uint64_t NowMs() {
+    using namespace std::chrono;
+
+    return static_cast<uint64_t>(
+        duration_cast<milliseconds>(
+            steady_clock::now().time_since_epoch()
+        ).count()
+    );
+}
+
+double NowSeconds() {
+    using namespace std::chrono;
+
+    return duration<double>(
+        steady_clock::now().time_since_epoch()
+    ).count();
+}
+
+std::wstring ModuleDir(void* module) {
+    // Only the main executable is supported on Linux.
+    if (module != nullptr)
+        return {};
+
+    std::error_code ec;
+
+    auto executable = std::filesystem::read_symlink(
+        "/proc/self/exe", ec
+    );
+
+    if (ec)
+        return L"./";
+
+    auto directory = executable.parent_path().string();
+
+    if (directory.empty() || directory.back() != '/')
+        directory += '/';
+
+    return Utf8ToWide(directory);
+}
+
+bool ReadFileBytes(const std::wstring& path,
+                   std::vector<uint8_t>& out) {
+    std::ifstream input(
+        NativePath(path),
+        std::ios::binary | std::ios::ate
+    );
+
+    if (!input)
+        return false;
+
+    const auto size = input.tellg();
+
+    if (size < 0 || size > 512ll * 1024 * 1024)
+        return false;
+
+    input.seekg(0);
+
+    if (!input)
+        return false;
+
+    out.resize(static_cast<size_t>(size));
+
+    if (out.empty())
+        return true;
+
+    return static_cast<bool>(
+        input.read(
+            reinterpret_cast<char*>(out.data()),
+            static_cast<std::streamsize>(out.size())
+        )
+    );
+}
+
+bool WriteFileBytes(const std::wstring& path,
+                    const void* data,
+                    size_t size,
+                    bool durable) {
+    const std::string target = NativePath(path);
+    std::string temporary = target + ".tmp.XXXXXX";
+
+    int fd = mkstemp(temporary.data());
+
+    if (fd < 0)
+        return false;
+
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    size_t offset = 0;
+    bool ok = true;
+
+    while (offset < size) {
+        const size_t chunk = std::min<size_t>(
+            size - offset, 1024 * 1024
+        );
+
+        ssize_t written = write(fd, bytes + offset, chunk);
+
+        if (written < 0 && errno == EINTR)
+            continue;
+
+        if (written <= 0) {
+            ok = false;
+            break;
+        }
+
+        offset += static_cast<size_t>(written);
+    }
+
+    if (ok && durable)
+        ok = fsync(fd) == 0;
+
+    if (close(fd) != 0)
+        ok = false;
+
+    if (!ok || rename(temporary.c_str(), target.c_str()) != 0) {
+        unlink(temporary.c_str());
+        return false;
+    }
+
+    if (durable) {
+        auto parent = std::filesystem::path(target).parent_path();
+
+        if (parent.empty())
+            parent = ".";
+
+        int directory = open(
+            parent.c_str(),
+            O_RDONLY | O_DIRECTORY | O_CLOEXEC
+        );
+
+        if (directory < 0)
+            return false;
+
+        ok = fsync(directory) == 0;
+
+        if (close(directory) != 0)
+            ok = false;
+    }
+
+    return ok;
+}
+
+bool FileExists(const std::wstring& path) {
+    std::error_code ec;
+
+    return std::filesystem::is_regular_file(
+        NativePath(path), ec
+    );
+}
+
+void EnsureDirectory(const std::wstring& path) {
+    std::error_code ec;
+
+    std::filesystem::create_directories(
+        NativePath(path), ec
+    );
+}
+
+#endif
+
 uint32_t Crc32(const void* data, size_t size, uint32_t crc) {
     static uint32_t table[256];
     static bool init = false;
@@ -124,7 +391,25 @@ std::string Trim(std::string_view s) {
 
 std::string ToLower(std::string_view s) {
     std::wstring w = Utf8ToWide(s);
+#ifdef _WIN32
     CharLowerBuffW(w.data(), (DWORD)w.size());
+#else
+    static locale_t locale = newlocale(
+        LC_CTYPE_MASK, "C.UTF-8", nullptr
+    );
+
+    for (auto& c : w) {
+        if (locale) {
+            c = static_cast<wchar_t>(towlower_l(c, locale));
+        } else if (c >= L'A' && c <= L'Z') {
+            c += L'a' - L'A';
+        } else if (c >= 0x0410 && c <= 0x042F) {
+            c += 0x20;
+        } else if (c == 0x0401) {
+            c = 0x0451;
+        }
+    }
+#endif
     return WideToUtf8(w);
 }
 
