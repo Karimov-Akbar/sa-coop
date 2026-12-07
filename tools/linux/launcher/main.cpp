@@ -1,3 +1,5 @@
+#include "NativeServerPanel.h"
+#include <QTabWidget>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
@@ -37,8 +39,19 @@ public:
 
         layout->addWidget(heading);
         layout->addWidget(
-            new QLabel("Linux Launcher · v0.2.0 alpha")
+            new QLabel("Linux Launcher · v0.6.0 alpha")
         );
+
+        auto *tabs = new QTabWidget;
+        auto *gamePage = new QWidget;
+        auto *gameLayout = new QVBoxLayout(gamePage);
+
+        serverPanel = new NativeServerPanel(settings);
+
+        tabs->addTab(gamePage, "Game");
+        tabs->addTab(serverPanel, "Native Server");
+
+        layout->addWidget(tabs, 1);
 
         controls = new QWidget;
         auto *controlLayout = new QVBoxLayout(controls);
@@ -134,10 +147,10 @@ public:
         );
 
         controlLayout->addWidget(play);
-        layout->addWidget(controls);
+        gameLayout->addWidget(controls);
 
         status = new QLabel("Ready");
-        layout->addWidget(status);
+        gameLayout->addWidget(status);
 
         output = new QPlainTextEdit;
         output->setReadOnly(true);
@@ -146,7 +159,7 @@ public:
             "Diagnostics and game output will appear here."
         );
 
-        layout->addWidget(output, 1);
+        gameLayout->addWidget(output, 1);
 
         process.setProcessChannelMode(
             QProcess::MergedChannels
@@ -259,6 +272,19 @@ public:
 protected:
     void closeEvent(QCloseEvent *event) override
     {
+        if (serverPanel->running()) {
+            QMessageBox::information(
+                this,
+                "Native server running",
+                "Stop the native server before closing the launcher."
+            );
+
+            event->ignore();
+            return;
+        }
+
+        serverPanel->saveSettings();
+
         if (process.state() != QProcess::NotRunning) {
             QMessageBox::information(
                 this,
@@ -278,6 +304,7 @@ private:
     QString tools;
 
     QSettings settings;
+    NativeServerPanel *serverPanel = nullptr;
     QProcess process;
 
     QWidget *controls = nullptr;
