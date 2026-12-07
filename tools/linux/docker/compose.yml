@@ -1,0 +1,23 @@
+services:
+  sa-coop:
+    build:
+      context: ../../..
+      dockerfile: tools/linux/docker/Dockerfile
+    image: sa-coop-linux:0.5.0-alpha
+    container_name: sa-coop-native
+    restart: unless-stopped
+    ports:
+      - "192.168.15.172:7788:7788/udp"
+    volumes:
+      - server-data:/data
+      - ./server.ini:/etc/sa-coop/server.ini:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    cpus: 0.5
+    stop_grace_period: 30s
+
+volumes:
+  server-data:
