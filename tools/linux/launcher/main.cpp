@@ -23,7 +23,7 @@ public:
         : tools(QDir(toolsDirectory).absolutePath())
     {
         setWindowTitle("SA:COOP — Linux Launcher");
-        resize(760, 570);
+        resize(800, 640);
 
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(24, 24, 24, 24);
@@ -69,6 +69,62 @@ public:
         actions->addWidget(verify);
 
         controlLayout->addLayout(actions);
+
+        auto *management = new QGroupBox("Mod management");
+        auto *managementLayout = new QHBoxLayout(management);
+
+        auto *installButton = new QPushButton("Install");
+        auto *updateButton = new QPushButton("Update");
+        auto *uninstallButton = new QPushButton("Uninstall");
+        auto *restoreButton = new QPushButton("Restore");
+
+        managementLayout->addWidget(installButton);
+        managementLayout->addWidget(updateButton);
+        managementLayout->addWidget(uninstallButton);
+        managementLayout->addWidget(restoreButton);
+
+        controlLayout->addWidget(management);
+
+        connect(
+            installButton,
+            &QPushButton::clicked,
+            this,
+            [this] { manageArchive(false); }
+        );
+
+        connect(
+            updateButton,
+            &QPushButton::clicked,
+            this,
+            [this] { manageArchive(true); }
+        );
+
+        connect(
+            uninstallButton,
+            &QPushButton::clicked,
+            this,
+            [this] {
+                if (!validatePaths(false))
+                    return;
+
+                maintenance(
+                    "Uninstall SA:COOP",
+                    "The mod and its player data will be moved "
+                    "into a local backup. GTA files are preserved.",
+                    {
+                        script("uninstall.py"),
+                        "--game", game->text()
+                    }
+                );
+            }
+        );
+
+        connect(
+            restoreButton,
+            &QPushButton::clicked,
+            this,
+            [this] { restoreBackup(); }
+        );
 
         auto *play = new QPushButton("Launch game");
         play->setMinimumHeight(48);
@@ -271,6 +327,169 @@ private:
         return field;
     }
 
+    void maintenance(
+        const QString &title,
+        const QString &description,
+        QStringList arguments
+    )
+    {
+        QMessageBox dialog(this);
+
+        dialog.setWindowTitle(title);
+        dialog.setIcon(QMessageBox::Question);
+        dialog.setText(description);
+        dialog.setInformativeText(
+            "Close GTA and its multiplayer server before continuing."
+        );
+
+        auto *preview = dialog.addButton(
+            "Preview",
+            QMessageBox::ActionRole
+        );
+
+        auto *apply = dialog.addButton(
+            "Apply",
+            QMessageBox::AcceptRole
+        );
+
+        auto *cancel = dialog.addButton(QMessageBox::Cancel);
+
+        dialog.setDefaultButton(cancel);
+        dialog.exec();
+
+        if (dialog.clickedButton() == apply) {
+            auto answer = QMessageBox::warning(
+                this,
+                "Confirm operation",
+                "Apply this operation to the selected game directory?",
+                QMessageBox::Yes | QMessageBox::No,
+                QMessageBox::No
+            );
+
+            if (answer != QMessageBox::Yes)
+                return;
+
+            arguments << "--apply";
+        } else if (dialog.clickedButton() != preview) {
+            return;
+        }
+
+        arguments.prepend("-u");
+
+        execute("python3", arguments);
+    }
+
+    void manageArchive(bool updating)
+    {
+        if (!validatePaths(false))
+            return;
+
+        const QString archive = QFileDialog::getOpenFileName(
+            this,
+            "Select SA:COOP release archive",
+            settings.value(
+                "archiveDirectory",
+                QDir::homePath()
+            ).toString(),
+            "ZIP archives (*.zip)"
+        );
+
+        if (archive.isEmpty())
+            return;
+
+        settings.setValue(
+            "archiveDirectory",
+            QFileInfo(archive).absolutePath()
+        );
+
+        QStringList arguments{
+            script(updating ? "update.py" : "install.py"),
+            "--game", game->text(),
+            "--archive", archive
+        };
+
+        if (!updating) {
+            const auto answer = QMessageBox::question(
+                this,
+                "Existing ASI loader",
+                "Does this GTA installation already have "
+                "a working ASI loader?",
+                QMessageBox::Yes | QMessageBox::No,
+                QMessageBox::No
+            );
+
+            if (answer != QMessageBox::Yes)
+                return;
+
+            arguments << "--existing-loader";
+        }
+
+        maintenance(
+            updating ? "Update SA:COOP" : "Install SA:COOP",
+            updating
+                ? "Update the managed installation and create a backup."
+                : "Install SA:COOP while preserving the existing ASI loader.",
+            arguments
+        );
+    }
+
+    void restoreBackup()
+    {
+        if (!validatePaths(false))
+            return;
+
+        const QDir backups(
+            QDir(game->text()).filePath(".sa-coop-backups")
+        );
+
+        if (!backups.exists()) {
+            QMessageBox::information(
+                this,
+                "Backups",
+                "No backup directory found."
+            );
+
+            return;
+        }
+
+        const QString selected = QFileDialog::getExistingDirectory(
+            this,
+            "Select backup directory",
+            backups.absolutePath()
+        );
+
+        if (selected.isEmpty())
+            return;
+
+        const QFileInfo backup(selected);
+
+        if (
+            backup.isSymLink()
+            || !backup.fileName().startsWith("backup-")
+            || QFileInfo(backup.absolutePath()).canonicalFilePath()
+                != backups.canonicalPath()
+        ) {
+            QMessageBox::warning(
+                this,
+                "Invalid backup",
+                "Select a backup inside the game's backup directory."
+            );
+
+            return;
+        }
+
+        maintenance(
+            "Restore SA:COOP",
+            "Restore the selected backup. "
+            "An active SA:COOP installation must be removed first.",
+            {
+                script("uninstall.py"),
+                "--game", game->text(),
+                "--restore", backup.fileName()
+            }
+        );
+    }
+
     void saveSettings()
     {
         settings.setValue("game", game->text());
@@ -351,7 +570,10 @@ int main(int argc, char *argv[])
     for (const QString &name : {
         QString("run.sh"),
         QString("doctor.py"),
-        QString("verify.py")
+        QString("verify.py"),
+        QString("install.py"),
+        QString("update.py"),
+        QString("uninstall.py")
     }) {
         if (!QFileInfo(QDir(tools).filePath(name)).isFile()) {
             QMessageBox::critical(
