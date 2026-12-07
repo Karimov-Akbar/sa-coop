@@ -71,7 +71,7 @@ bool g_customTried = false, g_customBroken = false;
 int g_tailUsed = 0;
 
 std::vector<Emote> g_list;
-bool g_listEnglish = false;
+Language g_listLanguage = Language::Russian;
 size_t g_listCustom = (size_t)-1;
 
 // a pack's rows: the animations of its file that are in it, under its title (the names in the list point into the
@@ -116,75 +116,75 @@ const char* const kPackFiles[] = {"salute",   "gtavsalute", "rapping",  "idlepos
 // gestures, poses, idle actions, dances, tricks; the flags as each animation goes (its length, how far its root
 // moves: MOVES past half a metre)
 void AddPacks() {
-    AddPack("salute", TR("Отдать честь", "Salute"), "KOT33", {{601, "Salute", TR("Отдать честь", "Salute"), HOLD}});
-    AddPack("gtavsalute", TR("Приветствие из GTA V", "Greeting from GTA V"), "Alexander (Skone Modding)",
-            {{602, "Salute", TR("Отдать честь как в GTA V", "Salute as in GTA V"), HOLD}});
-    AddPack("rapping", TR("Рэп", "Rap"), "Aleksey_Move", {{603, "Rap", TR("Читать рэп", "Rap"), LOOP | MOVES}});
-    AddPack("idlepose", TR("Позы", "Poses"), "Androsz, mrandres5555",
-            {{611, "Pose01", TR("Руки в боки", "Hands on hips"), LOOP},
-             {612, "Pose02", TR("Руки на груди", "Hands on the chest"), LOOP},
-             {613, "Pose03", TR("Поднятая рука", "A hand raised"), LOOP},
-             {614, "Pose04", TR("Стоять ровно", "Stand straight"), LOOP},
-             {615, "Pose05", TR("Смотреть вдаль", "Look into the distance"), LOOP},
-             {616, "Pose06", TR("Руки в стороны", "Arms spread"), LOOP},
-             {617, "Pose07", TR("Модельная поза", "Model pose"), LOOP},
-             {618, "Pose08", TR("На одном колене", "On one knee"), LOOP},
-             {619, "Pose09", TR("Оглянуться", "Look aside"), LOOP}});
+    AddPack("salute", TR("Отдать честь", "Salute", "Continência"), "KOT33", {{601, "Salute", TR("Отдать честь", "Salute", "Continência"), HOLD}});
+    AddPack("gtavsalute", TR("Приветствие из GTA V", "Greeting from GTA V", "Cumprimento do GTA V"), "Alexander (Skone Modding)",
+            {{602, "Salute", TR("Отдать честь как в GTA V", "Salute as in GTA V", "Continência do GTA V"), HOLD}});
+    AddPack("rapping", TR("Рэп", "Rap", "Rap"), "Aleksey_Move", {{603, "Rap", TR("Читать рэп", "Rap", "Rap"), LOOP | MOVES}});
+    AddPack("idlepose", TR("Позы", "Poses", "Poses"), "Androsz, mrandres5555",
+            {{611, "Pose01", TR("Руки в боки", "Hands on hips", "Mãos na cintura"), LOOP},
+             {612, "Pose02", TR("Руки на груди", "Hands on the chest", "Mãos no peito"), LOOP},
+             {613, "Pose03", TR("Поднятая рука", "A hand raised", "Uma mão levantada"), LOOP},
+             {614, "Pose04", TR("Стоять ровно", "Stand straight", "Ficar ereto"), LOOP},
+             {615, "Pose05", TR("Смотреть вдаль", "Look into the distance", "Olhar para longe"), LOOP},
+             {616, "Pose06", TR("Руки в стороны", "Arms spread", "Braços abertos"), LOOP},
+             {617, "Pose07", TR("Модельная поза", "Model pose", "Pose de modelo"), LOOP},
+             {618, "Pose08", TR("На одном колене", "On one knee", "Ajoelhar-se"), LOOP},
+             {619, "Pose09", TR("Оглянуться", "Look aside", "Olhar para o lado"), LOOP}});
     // Off the ground with the game's own (their roots start as low as these poses' 0.85-1.0 m): on the back as from the
     // beach (Lay_Bac_out), on the side or curled up as after a fall (getup), sitting as from the park's grass. A pose ended
     // with none straightened CJ up from the ground in a quarter of a second.
-    AddPack("restpose", TR("Позы на земле", "Poses on the ground"), "Ruslan Konorov",
-            {{621, "Rest01", TR("Задуматься", "Think it over"), LOOP},
-             {622, "Rest02", TR("Лечь на бок", "Lie on the side"), LOOP, "PED", "getup"},
-             {623, "Rest03", TR("Лечь на спину", "Lie on the back"), LOOP, "SUNBATHE", "Lay_Bac_out"},
-             {624, "Rest04", TR("Сидеть с вытянутыми ногами", "Sit with the legs stretched"), LOOP, "SUNBATHE", "ParkSit_M_out"},
-             {625, "Rest05", TR("Свернуться", "Curl up"), LOOP, "PED", "getup"},
-             {626, "Rest06", TR("Сидеть по-турецки", "Sit cross-legged"), LOOP, "SUNBATHE", "ParkSit_M_out"},
-             {627, "Rest07", TR("Отдыхать лёжа", "Lie back"), LOOP, "SUNBATHE", "Lay_Bac_out"}});
-    AddPack("lcsidle", TR("Действия из GTA LCS", "Idle actions from GTA LCS"), "Mystertv, Junior_Djjr",
-            {{631, "LcsShift", TR("Переминаться", "Shift the weight"), 0},
-             {632, "LcsStretch", TR("Потянуться", "Stretch"), 0},
-             {633, "LcsTime", TR("Посмотреть на часы", "Check the time"), 0},
-             {634, "LcsLegs", TR("Размять ноги", "Stretch the legs"), 0},
-             {635, "LcsShoulders", TR("Размять плечи", "Roll the shoulders"), 0}});
-    AddPack("grafdance", TR("Диско-танцы", "Disco dances"), "GRAF MC",
-            Numbered(641, "Graf", 16, TR("Танец", "Dance"), {11, 12, 13, 14, 15, 16}, LOOP));
-    AddPack("housedance", TR("Танцы с вечеринки", "Party dances"), "ATField02_GR",
-            {{683, "House03", TR("Танец 1", "Dance 1"), LOOP},
-             {684, "House04", TR("Танец 2", "Dance 2"), LOOP | MOVES},
-             {685, "House05", TR("Танец 3", "Dance 3"), LOOP},
-             {686, "House06", TR("Танец 4", "Dance 4"), LOOP}});
-    AddPack("newmoves", TR("Брейк и трюки", "Breakdance and tricks"), "Arch",
-            {{691, "Move01", TR("Три арабских сальто", "Three arabians"), MOVES},
-             {692, "Move02", TR("Арабское сальто", "Arabian"), MOVES},
-             {693, "Move03", TR("Балет", "Ballet"), MOVES},
-             {694, "Move04", TR("Брейк 1", "Break 1"), MOVES},
-             {695, "Move05", TR("Брейк 2", "Break 2"), MOVES},
-             {696, "Move06", TR("Удар ногой 1", "Kick 1"), MOVES},
-             {697, "Move07", TR("Удар ногой 2", "Kick 2"), MOVES},
-             {698, "Move08", TR("Удар ногой 3", "Kick 3"), MOVES},
-             {699, "Move09", TR("Колесо", "Cartwheel"), MOVES},
-             {700, "Move10", TR("Вращение на голове", "Headspin"), MOVES},
-             {701, "Move11", TR("Прыжки на руках", "Hand hops"), MOVES}});
-    AddPack("acrostreet", TR("Акробатика", "Acrobatics"), "Spirit",
-            {{711, "Acro01", TR("Два фляка и подъём разгибом", "Two backflips to kip-up"), MOVES},
-             {712, "Acro02", TR("Штопор 720", "Corkscrew 720"), MOVES},
-             {713, "Acro03", TR("Штопор 720 и 360", "Cork 720 to cork 360"), MOVES},
-             {714, "Acro04", TR("Чит-гейнер", "Cheat gainer"), MOVES},
-             {715, "Acro05", TR("Подъём разгибом", "Kip-up"), MOVES},
-             {716, "Acro06", TR("Подъём разгибом и сальто вперёд", "Kip-up to front flip"), MOVES},
-             {717, "Acro07", TR("Фляк на одной руке и флэш", "One-hand backspring to flash"), MOVES},
-             {718, "Acro08", TR("Рондат и сальто назад", "Round-off backflip"), MOVES},
-             {719, "Acro09", TR("Рондат и двойное сальто назад", "Round-off double backflip"), MOVES},
-             {720, "Acro10", TR("Рондат и сальто прогнувшись", "Round-off layout"), MOVES},
-             {721, "Acro11", TR("Флэш", "Flash"), MOVES},
-             {722, "Acro12", TR("Флэш и два штопора 720", "Flash to 720 to 720"), MOVES}});
-    AddPack("parkour", TR("Паркур из MTA", "Parkour from MTA"), "Paul_Cortez",
-            {{731, "BckHndSpingBTuck", TR("Сальто назад", "Back tuck"), MOVES},
-             {732, "BckHndSping", TR("Фляк назад", "Back handspring"), MOVES},
-             {733, "CartWheel", TR("Колесо", "Cartwheel"), MOVES},
-             {734, "FrntHndSpring", TR("Переворот вперёд", "Front handspring"), MOVES},
-             {735, "HandPlant", TR("Опора на руку", "Hand plant"), MOVES}});
+    AddPack("restpose", TR("Позы на земле", "Poses on the ground", "Poses no chão"), "Ruslan Konorov",
+            {{621, "Rest01", TR("Задуматься", "Think it over", "Refletir"), LOOP},
+             {622, "Rest02", TR("Лечь на бок", "Lie on the side", "Deitar de lado"), LOOP, "PED", "getup"},
+             {623, "Rest03", TR("Лечь на спину", "Lie on the back", "Deitar de costas"), LOOP, "SUNBATHE", "Lay_Bac_out"},
+             {624, "Rest04", TR("Сидеть с вытянутыми ногами", "Sit with the legs stretched", "Sentar com as pernas esticadas"), LOOP, "SUNBATHE", "ParkSit_M_out"},
+             {625, "Rest05", TR("Свернуться", "Curl up", "Encolher-se"), LOOP, "PED", "getup"},
+             {626, "Rest06", TR("Сидеть по-турецки", "Sit cross-legged", "Sentar de pernas cruzadas"), LOOP, "SUNBATHE", "ParkSit_M_out"},
+             {627, "Rest07", TR("Отдыхать лёжа", "Lie back", "Deitar para trás"), LOOP, "SUNBATHE", "Lay_Bac_out"}});
+    AddPack("lcsidle", TR("Действия из GTA LCS", "Idle actions from GTA LCS", "Animações de repouso do GTA LCS"), "Mystertv, Junior_Djjr",
+            {{631, "LcsShift", TR("Переминаться", "Shift the weight", "Transferir o peso"), 0},
+             {632, "LcsStretch", TR("Потянуться", "Stretch", "Alongar-se"), 0},
+             {633, "LcsTime", TR("Посмотреть на часы", "Check the time", "Ver as horas"), 0},
+             {634, "LcsLegs", TR("Размять ноги", "Stretch the legs", "Alongar as pernas"), 0},
+             {635, "LcsShoulders", TR("Размять плечи", "Roll the shoulders", "Girar os ombros"), 0}});
+    AddPack("grafdance", TR("Диско-танцы", "Disco dances", "Danças de discoteca"), "GRAF MC",
+            Numbered(641, "Graf", 16, TR("Танец", "Dance", "Dançar"), {11, 12, 13, 14, 15, 16}, LOOP));
+    AddPack("housedance", TR("Танцы с вечеринки", "Party dances", "Danças de festa"), "ATField02_GR",
+            {{683, "House03", TR("Танец 1", "Dance 1", "Dança 1"), LOOP},
+             {684, "House04", TR("Танец 2", "Dance 2", "Dança 2"), LOOP | MOVES},
+             {685, "House05", TR("Танец 3", "Dance 3", "Dança 3"), LOOP},
+             {686, "House06", TR("Танец 4", "Dance 4", "Dança 4"), LOOP}});
+    AddPack("newmoves", TR("Брейк и трюки", "Breakdance and tricks", "Breakdance e manobras"), "Arch",
+            {{691, "Move01", TR("Три арабских сальто", "Three arabians", "Três saltos Arabian"), MOVES},
+             {692, "Move02", TR("Арабское сальто", "Arabian", "Salto Arabian"), MOVES},
+             {693, "Move03", TR("Балет", "Ballet", "Balé"), MOVES},
+             {694, "Move04", TR("Брейк 1", "Break 1", "Breakdance 1"), MOVES},
+             {695, "Move05", TR("Брейк 2", "Break 2", "Breakdance 2"), MOVES},
+             {696, "Move06", TR("Удар ногой 1", "Kick 1", "Chute 1"), MOVES},
+             {697, "Move07", TR("Удар ногой 2", "Kick 2", "Chute 2"), MOVES},
+             {698, "Move08", TR("Удар ногой 3", "Kick 3", "Chute 3"), MOVES},
+             {699, "Move09", TR("Колесо", "Cartwheel", "Estrela"), MOVES},
+             {700, "Move10", TR("Вращение на голове", "Headspin", "Giro de cabeça"), MOVES},
+             {701, "Move11", TR("Прыжки на руках", "Hand hops", "Saltos sobre as mãos"), MOVES}});
+    AddPack("acrostreet", TR("Акробатика", "Acrobatics", "Acrobacias"), "Spirit",
+            {{711, "Acro01", TR("Два фляка и подъём разгибом", "Two backflips to kip-up", "Dois mortais para trás e kip-up"), MOVES},
+             {712, "Acro02", TR("Штопор 720", "Corkscrew 720", "Corkscrew 720"), MOVES},
+             {713, "Acro03", TR("Штопор 720 и 360", "Cork 720 to cork 360", "Cork 720 seguido de cork 360"), MOVES},
+             {714, "Acro04", TR("Чит-гейнер", "Cheat gainer", "Cheat gainer"), MOVES},
+             {715, "Acro05", TR("Подъём разгибом", "Kip-up", "Kip-up"), MOVES},
+             {716, "Acro06", TR("Подъём разгибом и сальто вперёд", "Kip-up to front flip", "Kip-up seguido de mortal para frente"), MOVES},
+             {717, "Acro07", TR("Фляк на одной руке и флэш", "One-hand backspring to flash", "Flic com uma mão seguido de flash"), MOVES},
+             {718, "Acro08", TR("Рондат и сальто назад", "Round-off backflip", "Rondada com mortal para trás"), MOVES},
+             {719, "Acro09", TR("Рондат и двойное сальто назад", "Round-off double backflip", "Rondada com duplo mortal para trás"), MOVES},
+             {720, "Acro10", TR("Рондат и сальто прогнувшись", "Round-off layout", "Rondada com mortal estendido"), MOVES},
+             {721, "Acro11", TR("Флэш", "Flash", "Flash"), MOVES},
+             {722, "Acro12", TR("Флэш и два штопора 720", "Flash to 720 to 720", "Flash seguido de dois giros de 720"), MOVES}});
+    AddPack("parkour", TR("Паркур из MTA", "Parkour from MTA", "Parkour do MTA"), "Paul_Cortez",
+            {{731, "BckHndSpingBTuck", TR("Сальто назад", "Back tuck", "Mortal para trás"), MOVES},
+             {732, "BckHndSping", TR("Фляк назад", "Back handspring", "Flic-flac para trás"), MOVES},
+             {733, "CartWheel", TR("Колесо", "Cartwheel", "Estrela"), MOVES},
+             {734, "FrntHndSpring", TR("Переворот вперёд", "Front handspring", "Flic-flac para frente"), MOVES},
+             {735, "HandPlant", TR("Опора на руку", "Hand plant", "Apoio sobre as mãos"), MOVES}});
 }
 
 void BuildList() {
@@ -203,183 +203,183 @@ void BuildList() {
         add(id, POSE, name, block, nullptr, main, "getup", flags, nullptr, 0.0f, "ped");
     };
     // emotions: gestures, faces of the body
-    add(1, EMOTION, TR("Помахать рукой", "Wave"), "ON_LOOKERS", "wave_in", "wave_loop", "wave_out", LOOP);
-    add(2, EMOTION, TR("Показать пальцем", "Point"), "ON_LOOKERS", "point_in", "point_loop", "point_out", LOOP);
-    add(3, EMOTION, TR("Показать наверх", "Point up"), "ON_LOOKERS", "Pointup_in", "Pointup_loop", "Pointup_out", LOOP);
-    add(4, EMOTION, TR("Звать", "Call out"), "ON_LOOKERS", "shout_in", "shout_loop", "shout_out", LOOP);
-    add(5, EMOTION, TR("Крикнуть", "Shout"), "ON_LOOKERS", nullptr, "shout_01", nullptr, 0);
-    add(6, EMOTION, TR("Смеяться", "Laugh"), "RAPPING", nullptr, "Laugh_01", nullptr, 0);
-    add(7, EMOTION, TR("Злиться", "Angry"), "RIOT", nullptr, "RIOT_ANGRY", nullptr, 0);
-    add(8, EMOTION, TR("Объяснять жестами", "Explain with the hands"), "RIOT", nullptr, "RIOT_challenge", nullptr, 0);
-    add(9, EMOTION, TR("Скандировать", "Chant"), "RIOT", nullptr, "RIOT_CHANT", nullptr, LOOP);
-    add(10, EMOTION, TR("Средний палец", "Middle finger"), "ped", nullptr, "fucku", nullptr, PART);
-    add(11, EMOTION, TR("Фейспалм", "Facepalm"), "MISC", nullptr, "plyr_shkhead", nullptr, PART);
-    add(12, EMOTION, TR("Подозвать", "Beckon"), "RYDER", nullptr, "RYD_Beckon_01", nullptr, PART);
-    add(13, EMOTION, TR("Болеть", "Cheer"), "OTB", nullptr, "wtchrace_cmon", nullptr, 0);
-    add(14, EMOTION, TR("Радоваться", "Celebrate"), "OTB", nullptr, "wtchrace_win", nullptr, 0);
-    add(15, EMOTION, TR("Расстроиться", "Upset"), "OTB", nullptr, "wtchrace_lose", nullptr, 0);
-    add(16, EMOTION, TR("Испугаться", "Scared"), "ped", nullptr, "handscower", nullptr, 0);
-    add(17, EMOTION, TR("Паника", "Panic"), "ON_LOOKERS", "panic_in", "panic_loop", "panic_out", LOOP);
-    add(18, EMOTION, TR("Руки вверх", "Hands up"), "SHOP", nullptr, "SHP_HandsUp_Scr", nullptr, HOLD);
-    add(21, EMOTION, TR("Оглядеться", "Look around"), "ON_LOOKERS", "lkaround_in", "lkaround_loop", "lkaround_out", LOOP);
-    add(22, EMOTION, TR("Смотреть вверх", "Look up"), "ON_LOOKERS", "lkup_in", "lkup_loop", "lkup_out", LOOP);
-    add(24, EMOTION, TR("Согласиться", "Agree"), "GANGS", nullptr, "Invite_Yes", nullptr, 0);
-    add(25, EMOTION, TR("Отказаться", "Refuse"), "GANGS", nullptr, "Invite_No", nullptr, 0);
-    add(27, EMOTION, TR("Разговаривать", "Talk"), "GANGS", nullptr, "prtial_gngtlkA", nullptr, PART);
-    add(28, EMOTION, TR("Думать", "Think"), "COP_AMBIENT", "Coplook_in", "Coplook_think", "Coplook_out", LOOP);
-    add(29, EMOTION, TR("Кивать", "Nod"), "COP_AMBIENT", "Coplook_in", "Coplook_nod", "Coplook_out", LOOP);
-    add(31, EMOTION, TR("Знак банды 1", "Gang sign 1"), "GHANDS", nullptr, "gsign1", nullptr, PART);
-    add(32, EMOTION, TR("Знак банды 2", "Gang sign 2"), "GHANDS", nullptr, "gsign2", nullptr, PART);
-    add(33, EMOTION, TR("Знак банды 3", "Gang sign 3"), "GHANDS", nullptr, "gsign3", nullptr, PART);
-    add(34, EMOTION, TR("Знак банды 4", "Gang sign 4"), "GHANDS", nullptr, "gsign4", nullptr, PART);
-    add(35, EMOTION, TR("Знак банды 5", "Gang sign 5"), "GHANDS", nullptr, "gsign5", nullptr, PART);
-    add(36, EMOTION, TR("Разговаривать 2", "Talk 2"), "GANGS", nullptr, "prtial_gngtlkB", nullptr, PART);
-    add(37, EMOTION, TR("Разговаривать 3", "Talk 3"), "GANGS", nullptr, "prtial_gngtlkC", nullptr, PART);
-    add(38, EMOTION, TR("Разговаривать 4", "Talk 4"), "GANGS", nullptr, "prtial_gngtlkD", nullptr, PART);
-    add(39, EMOTION, TR("Болтать", "Chat"), "ped", nullptr, "IDLE_chat", nullptr, LOOP);
-    add(40, EMOTION, TR("Кричать", "Yell"), "RIOT", nullptr, "RIOT_shout", nullptr, 0);
-    add(41, EMOTION, TR("Средний палец двумя руками", "Both middle fingers"), "RIOT", nullptr, "RIOT_FUKU", nullptr, 0);
-    add(43, EMOTION, TR("Шлёпнуть", "Slap on the bottom"), "SWEET", nullptr, "sweet_ass_slap", nullptr, 0);
-    add(45, EMOTION, TR("Почесаться", "Scratch"), "MISC", nullptr, "Scratchballs_01", nullptr, 0);
-    add(46, EMOTION, TR("Сжаться от страха", "Cower"), "ped", nullptr, "cower", nullptr, LOOP);
-    add(47, EMOTION, TR("Скорбеть", "Mourn"), "GRAVEYARD", nullptr, "mrnM_loop", nullptr, LOOP);
-    add(48, EMOTION, TR("Скорбеть 2", "Mourn 2"), "GRAVEYARD", nullptr, "mrnF_loop", nullptr, LOOP);
-    add(49, EMOTION, TR("Не соглашаться", "Disagree"), "COP_AMBIENT", "Coplook_in", "Coplook_shake", "Coplook_out", LOOP);
-    add(50, EMOTION, TR("Рассматривать", "Examine"), "COP_AMBIENT", "Copbrowse_in", "Copbrowse_loop", "Copbrowse_out", LOOP);
-    add(51, EMOTION, TR("Крикнуть 2", "Shout 2"), "ON_LOOKERS", nullptr, "shout_02", nullptr, 0);
-    add(52, EMOTION, TR("Помахать 2", "Wave 2"), "KISSING", nullptr, "gfwave2", nullptr, 0);
-    add(53, EMOTION, TR("Помахать 3", "Wave 3"), "BD_FIRE", nullptr, "BD_GF_Wave", nullptr, 0);
-    add(54, EMOTION, TR("Команда: вперёд", "Signal: go"), "SWAT", nullptr, "swt_go", nullptr, 0);
-    add(55, EMOTION, TR("Команда: смотри", "Signal: look"), "SWAT", nullptr, "swt_lkt", nullptr, 0);
-    add(56, EMOTION, TR("Команда: стоять", "Signal: stay"), "SWAT", nullptr, "swt_sty", nullptr, 0);
-    add(57, EMOTION, TR("Посмотреть на часы", "Check the watch"), "CLOTHES", nullptr, "CLO_Pose_Watch", nullptr, 0);
-    add(58, EMOTION, TR("Осмотреть обувь", "Look at the shoes"), "CLOTHES", nullptr, "CLO_Pose_Shoes", nullptr, 0);
-    add(59, EMOTION, TR("Осмотреть одежду", "Look at the clothes"), "CLOTHES", nullptr, "CLO_Pose_Torso", nullptr, 0);
-    add(60, EMOTION, TR("Вытянуть руку перед собой", "Arm out in front"), "SHOP", nullptr, "ROB_Loop_Threat", nullptr, LOOP);
-    add(61, EMOTION, TR("Закрыть лицо от ужаса", "Cover the face in horror"), "ON_LOOKERS", nullptr, "panic_hide", nullptr, LOOP);
-    add(63, EMOTION, TR("Попрощаться", "Say goodbye"), "ped", nullptr, "endchat_01", nullptr, PART);
-    add(64, EMOTION, TR("Наклониться, чтобы расслышать", "Lean in to hear"), "BAR", nullptr, "Barserve_order", nullptr, 0);
-    add(65, EMOTION, TR("Подглядывать", "Peek"), "SWAT", nullptr, "swt_wllpk_L", nullptr, LOOP);
-    add(66, EMOTION, TR("Размахивать руками", "Wave the arms about"), "BD_FIRE", nullptr, "BD_Panic_03", nullptr, LOOP);
+    add(1, EMOTION, TR("Помахать рукой", "Wave", "Acenar"), "ON_LOOKERS", "wave_in", "wave_loop", "wave_out", LOOP);
+    add(2, EMOTION, TR("Показать пальцем", "Point", "Apontar"), "ON_LOOKERS", "point_in", "point_loop", "point_out", LOOP);
+    add(3, EMOTION, TR("Показать наверх", "Point up", "Apontar para cima"), "ON_LOOKERS", "Pointup_in", "Pointup_loop", "Pointup_out", LOOP);
+    add(4, EMOTION, TR("Звать", "Call out", "Chamar"), "ON_LOOKERS", "shout_in", "shout_loop", "shout_out", LOOP);
+    add(5, EMOTION, TR("Крикнуть", "Shout", "Gritar"), "ON_LOOKERS", nullptr, "shout_01", nullptr, 0);
+    add(6, EMOTION, TR("Смеяться", "Laugh", "Rir"), "RAPPING", nullptr, "Laugh_01", nullptr, 0);
+    add(7, EMOTION, TR("Злиться", "Angry", "Irritado"), "RIOT", nullptr, "RIOT_ANGRY", nullptr, 0);
+    add(8, EMOTION, TR("Объяснять жестами", "Explain with the hands", "Explicar com gestos"), "RIOT", nullptr, "RIOT_challenge", nullptr, 0);
+    add(9, EMOTION, TR("Скандировать", "Chant", "Entoar"), "RIOT", nullptr, "RIOT_CHANT", nullptr, LOOP);
+    add(10, EMOTION, TR("Средний палец", "Middle finger", "Mostrar o dedo do meio"), "ped", nullptr, "fucku", nullptr, PART);
+    add(11, EMOTION, TR("Фейспалм", "Facepalm", "Mão no rosto"), "MISC", nullptr, "plyr_shkhead", nullptr, PART);
+    add(12, EMOTION, TR("Подозвать", "Beckon", "Chamar com a mão"), "RYDER", nullptr, "RYD_Beckon_01", nullptr, PART);
+    add(13, EMOTION, TR("Болеть", "Cheer", "Torcer"), "OTB", nullptr, "wtchrace_cmon", nullptr, 0);
+    add(14, EMOTION, TR("Радоваться", "Celebrate", "Comemorar"), "OTB", nullptr, "wtchrace_win", nullptr, 0);
+    add(15, EMOTION, TR("Расстроиться", "Upset", "Chateado"), "OTB", nullptr, "wtchrace_lose", nullptr, 0);
+    add(16, EMOTION, TR("Испугаться", "Scared", "Assustado"), "ped", nullptr, "handscower", nullptr, 0);
+    add(17, EMOTION, TR("Паника", "Panic", "Entrar em pânico"), "ON_LOOKERS", "panic_in", "panic_loop", "panic_out", LOOP);
+    add(18, EMOTION, TR("Руки вверх", "Hands up", "Mãos para cima"), "SHOP", nullptr, "SHP_HandsUp_Scr", nullptr, HOLD);
+    add(21, EMOTION, TR("Оглядеться", "Look around", "Olhar ao redor"), "ON_LOOKERS", "lkaround_in", "lkaround_loop", "lkaround_out", LOOP);
+    add(22, EMOTION, TR("Смотреть вверх", "Look up", "Olhar para cima"), "ON_LOOKERS", "lkup_in", "lkup_loop", "lkup_out", LOOP);
+    add(24, EMOTION, TR("Согласиться", "Agree", "Concordar"), "GANGS", nullptr, "Invite_Yes", nullptr, 0);
+    add(25, EMOTION, TR("Отказаться", "Refuse", "Recusar"), "GANGS", nullptr, "Invite_No", nullptr, 0);
+    add(27, EMOTION, TR("Разговаривать", "Talk", "Conversar"), "GANGS", nullptr, "prtial_gngtlkA", nullptr, PART);
+    add(28, EMOTION, TR("Думать", "Think", "Pensar"), "COP_AMBIENT", "Coplook_in", "Coplook_think", "Coplook_out", LOOP);
+    add(29, EMOTION, TR("Кивать", "Nod", "Acenar com a cabeça"), "COP_AMBIENT", "Coplook_in", "Coplook_nod", "Coplook_out", LOOP);
+    add(31, EMOTION, TR("Знак банды 1", "Gang sign 1", "Sinal de gangue 1"), "GHANDS", nullptr, "gsign1", nullptr, PART);
+    add(32, EMOTION, TR("Знак банды 2", "Gang sign 2", "Sinal de gangue 2"), "GHANDS", nullptr, "gsign2", nullptr, PART);
+    add(33, EMOTION, TR("Знак банды 3", "Gang sign 3", "Sinal de gangue 3"), "GHANDS", nullptr, "gsign3", nullptr, PART);
+    add(34, EMOTION, TR("Знак банды 4", "Gang sign 4", "Sinal de gangue 4"), "GHANDS", nullptr, "gsign4", nullptr, PART);
+    add(35, EMOTION, TR("Знак банды 5", "Gang sign 5", "Sinal de gangue 5"), "GHANDS", nullptr, "gsign5", nullptr, PART);
+    add(36, EMOTION, TR("Разговаривать 2", "Talk 2", "Conversar 2"), "GANGS", nullptr, "prtial_gngtlkB", nullptr, PART);
+    add(37, EMOTION, TR("Разговаривать 3", "Talk 3", "Conversar 3"), "GANGS", nullptr, "prtial_gngtlkC", nullptr, PART);
+    add(38, EMOTION, TR("Разговаривать 4", "Talk 4", "Conversar 4"), "GANGS", nullptr, "prtial_gngtlkD", nullptr, PART);
+    add(39, EMOTION, TR("Болтать", "Chat", "Bater papo"), "ped", nullptr, "IDLE_chat", nullptr, LOOP);
+    add(40, EMOTION, TR("Кричать", "Yell", "Berrar"), "RIOT", nullptr, "RIOT_shout", nullptr, 0);
+    add(41, EMOTION, TR("Средний палец двумя руками", "Both middle fingers", "Mostrar os dois dedos do meio"), "RIOT", nullptr, "RIOT_FUKU", nullptr, 0);
+    add(43, EMOTION, TR("Шлёпнуть", "Slap on the bottom", "Tapa na bunda"), "SWEET", nullptr, "sweet_ass_slap", nullptr, 0);
+    add(45, EMOTION, TR("Почесаться", "Scratch", "Coçar-se"), "MISC", nullptr, "Scratchballs_01", nullptr, 0);
+    add(46, EMOTION, TR("Сжаться от страха", "Cower", "Encolher-se de medo"), "ped", nullptr, "cower", nullptr, LOOP);
+    add(47, EMOTION, TR("Скорбеть", "Mourn", "Lamentar"), "GRAVEYARD", nullptr, "mrnM_loop", nullptr, LOOP);
+    add(48, EMOTION, TR("Скорбеть 2", "Mourn 2", "Lamentar 2"), "GRAVEYARD", nullptr, "mrnF_loop", nullptr, LOOP);
+    add(49, EMOTION, TR("Не соглашаться", "Disagree", "Discordar"), "COP_AMBIENT", "Coplook_in", "Coplook_shake", "Coplook_out", LOOP);
+    add(50, EMOTION, TR("Рассматривать", "Examine", "Examinar"), "COP_AMBIENT", "Copbrowse_in", "Copbrowse_loop", "Copbrowse_out", LOOP);
+    add(51, EMOTION, TR("Крикнуть 2", "Shout 2", "Gritar 2"), "ON_LOOKERS", nullptr, "shout_02", nullptr, 0);
+    add(52, EMOTION, TR("Помахать 2", "Wave 2", "Acenar 2"), "KISSING", nullptr, "gfwave2", nullptr, 0);
+    add(53, EMOTION, TR("Помахать 3", "Wave 3", "Acenar 3"), "BD_FIRE", nullptr, "BD_GF_Wave", nullptr, 0);
+    add(54, EMOTION, TR("Команда: вперёд", "Signal: go", "Sinal: avance"), "SWAT", nullptr, "swt_go", nullptr, 0);
+    add(55, EMOTION, TR("Команда: смотри", "Signal: look", "Sinal: olhe"), "SWAT", nullptr, "swt_lkt", nullptr, 0);
+    add(56, EMOTION, TR("Команда: стоять", "Signal: stay", "Sinal: fique"), "SWAT", nullptr, "swt_sty", nullptr, 0);
+    add(57, EMOTION, TR("Посмотреть на часы", "Check the watch", "Olhar o relógio"), "CLOTHES", nullptr, "CLO_Pose_Watch", nullptr, 0);
+    add(58, EMOTION, TR("Осмотреть обувь", "Look at the shoes", "Olhar os sapatos"), "CLOTHES", nullptr, "CLO_Pose_Shoes", nullptr, 0);
+    add(59, EMOTION, TR("Осмотреть одежду", "Look at the clothes", "Olhar as roupas"), "CLOTHES", nullptr, "CLO_Pose_Torso", nullptr, 0);
+    add(60, EMOTION, TR("Вытянуть руку перед собой", "Arm out in front", "Estender o braço à frente"), "SHOP", nullptr, "ROB_Loop_Threat", nullptr, LOOP);
+    add(61, EMOTION, TR("Закрыть лицо от ужаса", "Cover the face in horror", "Cobrir o rosto de medo"), "ON_LOOKERS", nullptr, "panic_hide", nullptr, LOOP);
+    add(63, EMOTION, TR("Попрощаться", "Say goodbye", "Despedir-se"), "ped", nullptr, "endchat_01", nullptr, PART);
+    add(64, EMOTION, TR("Наклониться, чтобы расслышать", "Lean in to hear", "Inclinar-se para ouvir"), "BAR", nullptr, "Barserve_order", nullptr, 0);
+    add(65, EMOTION, TR("Подглядывать", "Peek", "Espiar"), "SWAT", nullptr, "swt_wllpk_L", nullptr, LOOP);
+    add(66, EMOTION, TR("Размахивать руками", "Wave the arms about", "Agitar os braços"), "BD_FIRE", nullptr, "BD_Panic_03", nullptr, LOOP);
     // poses: the body holds them until CJ moves
-    add(101, POSE, TR("Прислониться", "Lean"), "GANGS", "leanIN", "leanIDLE", "leanOUT", LOOP);
-    add(102, POSE, TR("Сесть на землю", "Sit on the ground"), "SUNBATHE", "ParkSit_M_in", "ParkSit_M_IdleA", "ParkSit_M_out", LOOP);
-    add(103, POSE, TR("Лечь на спину", "Lie on the back"), "SUNBATHE", nullptr, "Lay_Bac_in", "Lay_Bac_out", HOLD);
-    add(104, POSE, TR("Скрестить руки", "Arms crossed"), "COP_AMBIENT", "Coplook_in", "Coplook_loop", "Coplook_out", LOOP);
-    add(105, POSE, TR("Автостоп", "Hitchhike"), "MISC", nullptr, "Hiker_Pose", nullptr, HOLD);
-    add(106, POSE, TR("Охранник", "Guard"), "DEALER", nullptr, "DEALER_IDLE", nullptr, LOOP);
-    add(110, POSE, TR("Стоять с сигаретой", "Smoke standing"), "SMOKING", nullptr, "M_smkstnd_loop", nullptr, LOOP);
-    add(111, POSE, TR("Курить у стены", "Smoke by a wall"), "SMOKING", nullptr, "M_smklean_loop", nullptr, LOOP);
-    add(112, POSE, TR("Скрестить руки 2", "Arms crossed 2"), "GRAVEYARD", nullptr, "prst_loopa", nullptr, LOOP);
-    add(113, POSE, TR("Прислониться к стене", "Lean on a wall"), "MISC", nullptr, "Plyrlean_loop", nullptr, LOOP);
-    add(114, POSE, TR("Сесть на стул", "Sit on a chair"), "ped", "SEAT_down", "SEAT_idle", "SEAT_up", LOOP);
-    add(115, POSE, TR("Сесть на ступеньку", "Sit on a step"), "Attractors", "Stepsit_in", "Stepsit_loop", "Stepsit_out", LOOP);
-    add(116, POSE, TR("Сесть, закинув ногу на ногу", "Sit with the legs crossed"), "INT_HOUSE", "LOU_In", "LOU_Loop", "LOU_Out", LOOP);
-    add(117, POSE, TR("Сидеть за столом", "Sit at a desk"), "INT_OFFICE", "OFF_Sit_In", "OFF_Sit_Idle_Loop", "OFF_Sit_2Idle_180", LOOP);
-    add(118, POSE, TR("Скучать за столом", "Bored at a desk"), "INT_OFFICE", "OFF_Sit_In", "OFF_Sit_Bored_Loop", "OFF_Sit_2Idle_180", LOOP);
-    add(119, POSE, TR("Печатать за столом", "Type at a desk"), "INT_OFFICE", "OFF_Sit_In", "OFF_Sit_Type_Loop", "OFF_Sit_2Idle_180", LOOP);
-    add(120, POSE, TR("Сидеть в кафе", "Sit in a cafe"), "FOOD", "FF_Sit_In", "FF_Sit_Loop", "FF_Sit_Out_180", LOOP);
-    add(121, POSE, TR("Сидеть на траве", "Sit on the grass"), "SUNBATHE", "ParkSit_W_in", "ParkSit_W_idleA", "ParkSit_W_out", LOOP);
-    add(122, POSE, TR("Сидеть и ждать", "Sit and wait"), "BEACH", nullptr, "SitnWait_loop_W", "SitnWait_out_W", LOOP, nullptr, 0.0f, "SUNBATHE");
-    add(123, POSE, TR("Загорать", "Sunbathe"), "BEACH", nullptr, "bather", "batherup", LOOP, nullptr, 0.0f, "SUNBATHE");
-    add(124, POSE, TR("Лечь, опираясь на руку", "Lie propped on a hand"), "INT_HOUSE", "BED_In_L", "BED_Loop_L", "BED_Out_L", LOOP);
-    onGround(125, TR("Ранен", "Wounded"), "SWEET", "Sweet_injuredloop", LOOP);
-    onGround(126, TR("Полулежать", "Recline"), "CRACK", "crckidle1", LOOP);
-    onGround(127, TR("Спать на боку", "Sleep on the side"), "CRACK", "crckidle2", LOOP);
-    onGround(128, TR("Сидеть, вытянув ноги", "Sit with the legs out"), "CRACK", "crckidle3", LOOP);
-    onGround(129, TR("Спать на спине", "Sleep on the back"), "CRACK", "crckidle4", LOOP);
-    onGround(130, TR("Эффект электрошокера", "Taser shock"), "CRACK", "crckdeth2", LOOP);
-    onGround(131, TR("Упасть замертво", "Drop dead"), "CRACK", "crckdeth4", HOLD);
-    add(132, POSE, TR("Упасть лицом вниз", "Fall face down"), "ped", nullptr, "KO_skid_front", "getup_front", HOLD);
-    add(133, POSE, TR("Упасть на спину", "Fall on the back"), "ped", nullptr, "KO_shot_stom", "getup", HOLD);
-    add(141, POSE, TR("Ловить такси", "Hail a taxi"), "ped", nullptr, "IDLE_taxi", nullptr, HOLD);
-    add(142, POSE, TR("Стойка охранника", "Bouncer stance"), "ped", nullptr, "IDLE_HBHB", nullptr, LOOP);
-    add(143, POSE, TR("Поднять руки", "Raise the hands"), "SHOP", nullptr, "SHP_Rob_HandsUp", nullptr, HOLD);
-    add(144, POSE, TR("Пить стоя", "Drink standing"), "BAR", nullptr, "dnk_stndM_loop", nullptr, LOOP);
-    onGround(145, TR("Кашлять и упасть", "Cough and drop"), "ped", "gas_cwr", HOLD);
-    add(146, POSE, TR("Присесть и закрыть голову", "Crouch and cover the head"), "ped", nullptr, "DUCK_cower", nullptr, LOOP);
-    add(147, POSE, TR("Стоять у стойки", "Stand at the bar"), "BAR", nullptr, "Barcustom_loop", nullptr, LOOP);
-    add(148, POSE, TR("Поза вратаря", "Goalkeeper stance"), "BSKTBALL", nullptr, "BBALL_def_loop", nullptr, LOOP);
-    add(149, POSE, TR("Говорить сидя", "Talk seated"), "MISC", nullptr, "Seat_talk_01", "SEAT_up", LOOP, nullptr, 0.0f, "ped");
-    add(150, POSE, TR("Говорить сидя 2", "Talk seated 2"), "MISC", nullptr, "Seat_talk_02", "SEAT_up", LOOP, nullptr, 0.0f, "ped");
-    add(151, POSE, TR("Женское курение", "Smoke, woman's way"), "SMOKING", nullptr, "F_smklean_loop", nullptr, LOOP);
+    add(101, POSE, TR("Прислониться", "Lean", "Apoiar-se"), "GANGS", "leanIN", "leanIDLE", "leanOUT", LOOP);
+    add(102, POSE, TR("Сесть на землю", "Sit on the ground", "Sentar no chão"), "SUNBATHE", "ParkSit_M_in", "ParkSit_M_IdleA", "ParkSit_M_out", LOOP);
+    add(103, POSE, TR("Лечь на спину", "Lie on the back", "Deitar de costas"), "SUNBATHE", nullptr, "Lay_Bac_in", "Lay_Bac_out", HOLD);
+    add(104, POSE, TR("Скрестить руки", "Arms crossed", "Braços cruzados"), "COP_AMBIENT", "Coplook_in", "Coplook_loop", "Coplook_out", LOOP);
+    add(105, POSE, TR("Автостоп", "Hitchhike", "Pedir carona"), "MISC", nullptr, "Hiker_Pose", nullptr, HOLD);
+    add(106, POSE, TR("Охранник", "Guard", "Ficar de guarda"), "DEALER", nullptr, "DEALER_IDLE", nullptr, LOOP);
+    add(110, POSE, TR("Стоять с сигаретой", "Smoke standing", "Fumar em pé"), "SMOKING", nullptr, "M_smkstnd_loop", nullptr, LOOP);
+    add(111, POSE, TR("Курить у стены", "Smoke by a wall", "Fumar junto à parede"), "SMOKING", nullptr, "M_smklean_loop", nullptr, LOOP);
+    add(112, POSE, TR("Скрестить руки 2", "Arms crossed 2", "Braços cruzados 2"), "GRAVEYARD", nullptr, "prst_loopa", nullptr, LOOP);
+    add(113, POSE, TR("Прислониться к стене", "Lean on a wall", "Encostar na parede"), "MISC", nullptr, "Plyrlean_loop", nullptr, LOOP);
+    add(114, POSE, TR("Сесть на стул", "Sit on a chair", "Sentar em uma cadeira"), "ped", "SEAT_down", "SEAT_idle", "SEAT_up", LOOP);
+    add(115, POSE, TR("Сесть на ступеньку", "Sit on a step", "Sentar em um degrau"), "Attractors", "Stepsit_in", "Stepsit_loop", "Stepsit_out", LOOP);
+    add(116, POSE, TR("Сесть, закинув ногу на ногу", "Sit with the legs crossed", "Sentar com as pernas cruzadas"), "INT_HOUSE", "LOU_In", "LOU_Loop", "LOU_Out", LOOP);
+    add(117, POSE, TR("Сидеть за столом", "Sit at a desk", "Sentar à mesa"), "INT_OFFICE", "OFF_Sit_In", "OFF_Sit_Idle_Loop", "OFF_Sit_2Idle_180", LOOP);
+    add(118, POSE, TR("Скучать за столом", "Bored at a desk", "Entediado à mesa"), "INT_OFFICE", "OFF_Sit_In", "OFF_Sit_Bored_Loop", "OFF_Sit_2Idle_180", LOOP);
+    add(119, POSE, TR("Печатать за столом", "Type at a desk", "Digitar à mesa"), "INT_OFFICE", "OFF_Sit_In", "OFF_Sit_Type_Loop", "OFF_Sit_2Idle_180", LOOP);
+    add(120, POSE, TR("Сидеть в кафе", "Sit in a cafe", "Sentar em um café"), "FOOD", "FF_Sit_In", "FF_Sit_Loop", "FF_Sit_Out_180", LOOP);
+    add(121, POSE, TR("Сидеть на траве", "Sit on the grass", "Sentar na grama"), "SUNBATHE", "ParkSit_W_in", "ParkSit_W_idleA", "ParkSit_W_out", LOOP);
+    add(122, POSE, TR("Сидеть и ждать", "Sit and wait", "Sentar e esperar"), "BEACH", nullptr, "SitnWait_loop_W", "SitnWait_out_W", LOOP, nullptr, 0.0f, "SUNBATHE");
+    add(123, POSE, TR("Загорать", "Sunbathe", "Tomar sol"), "BEACH", nullptr, "bather", "batherup", LOOP, nullptr, 0.0f, "SUNBATHE");
+    add(124, POSE, TR("Лечь, опираясь на руку", "Lie propped on a hand", "Deitar apoiado em uma mão"), "INT_HOUSE", "BED_In_L", "BED_Loop_L", "BED_Out_L", LOOP);
+    onGround(125, TR("Ранен", "Wounded", "Ferido"), "SWEET", "Sweet_injuredloop", LOOP);
+    onGround(126, TR("Полулежать", "Recline", "Reclinar-se"), "CRACK", "crckidle1", LOOP);
+    onGround(127, TR("Спать на боку", "Sleep on the side", "Dormir de lado"), "CRACK", "crckidle2", LOOP);
+    onGround(128, TR("Сидеть, вытянув ноги", "Sit with the legs out", "Sentar com as pernas estendidas"), "CRACK", "crckidle3", LOOP);
+    onGround(129, TR("Спать на спине", "Sleep on the back", "Dormir de costas"), "CRACK", "crckidle4", LOOP);
+    onGround(130, TR("Эффект электрошокера", "Taser shock", "Choque de taser"), "CRACK", "crckdeth2", LOOP);
+    onGround(131, TR("Упасть замертво", "Drop dead", "Cair morto"), "CRACK", "crckdeth4", HOLD);
+    add(132, POSE, TR("Упасть лицом вниз", "Fall face down", "Cair de bruços"), "ped", nullptr, "KO_skid_front", "getup_front", HOLD);
+    add(133, POSE, TR("Упасть на спину", "Fall on the back", "Cair de costas"), "ped", nullptr, "KO_shot_stom", "getup", HOLD);
+    add(141, POSE, TR("Ловить такси", "Hail a taxi", "Chamar um táxi"), "ped", nullptr, "IDLE_taxi", nullptr, HOLD);
+    add(142, POSE, TR("Стойка охранника", "Bouncer stance", "Postura de segurança"), "ped", nullptr, "IDLE_HBHB", nullptr, LOOP);
+    add(143, POSE, TR("Поднять руки", "Raise the hands", "Levantar as mãos"), "SHOP", nullptr, "SHP_Rob_HandsUp", nullptr, HOLD);
+    add(144, POSE, TR("Пить стоя", "Drink standing", "Beber em pé"), "BAR", nullptr, "dnk_stndM_loop", nullptr, LOOP);
+    onGround(145, TR("Кашлять и упасть", "Cough and drop", "Tossir e cair"), "ped", "gas_cwr", HOLD);
+    add(146, POSE, TR("Присесть и закрыть голову", "Crouch and cover the head", "Agachar e proteger a cabeça"), "ped", nullptr, "DUCK_cower", nullptr, LOOP);
+    add(147, POSE, TR("Стоять у стойки", "Stand at the bar", "Ficar no balcão"), "BAR", nullptr, "Barcustom_loop", nullptr, LOOP);
+    add(148, POSE, TR("Поза вратаря", "Goalkeeper stance", "Postura de goleiro"), "BSKTBALL", nullptr, "BBALL_def_loop", nullptr, LOOP);
+    add(149, POSE, TR("Говорить сидя", "Talk seated", "Conversar sentado"), "MISC", nullptr, "Seat_talk_01", "SEAT_up", LOOP, nullptr, 0.0f, "ped");
+    add(150, POSE, TR("Говорить сидя 2", "Talk seated 2", "Conversar sentado 2"), "MISC", nullptr, "Seat_talk_02", "SEAT_up", LOOP, nullptr, 0.0f, "ped");
+    add(151, POSE, TR("Женское курение", "Smoke, woman's way", "Fumar em estilo feminino"), "SMOKING", nullptr, "F_smklean_loop", nullptr, LOOP);
     // actions
-    add(201, ACTION, TR("Курить", "Smoke"), "SMOKING", "M_smk_in", "M_smk_loop", "M_smk_out", LOOP);
-    add(202, ACTION, TR("Читать рэп", "Rap"), "RAPPING", "RAP_A_IN", "RAP_A_Loop", "RAP_A_OUT", LOOP);
-    add(203, ACTION, TR("Читать рэп 2", "Rap 2"), "RAPPING", "RAP_B_IN", "RAP_B_Loop", "RAP_B_OUT", LOOP);
-    add(204, ACTION, TR("Читать рэп 3", "Rap 3"), "RAPPING", nullptr, "RAP_C_Loop", nullptr, LOOP);
-    add(206, ACTION, TR("Тай-чи", "Tai chi"), "PARK", "Tai_Chi_in", "Tai_Chi_Loop", "Tai_Chi_Out", LOOP);
-    add(207, ACTION, TR("Регулировать движение", "Direct traffic"), "POLICE", nullptr, "CopTraf_Come", nullptr, LOOP);
-    add(209, ACTION, TR("Делать массаж сердца", "CPR"), "MEDIC", nullptr, "CPR", nullptr, 0);
-    add(210, ACTION, TR("Осмотреть землю", "Check the ground"), "WUZI", nullptr, "Wuzi_grnd_chk", nullptr, 0);
-    add(211, ACTION, TR("Сфотографировать", "Take a photo"), "CAMERA", "picstnd_in", "picstnd_take", "picstnd_out", LOOP);
-    add(215, ACTION, TR("Мыть руки", "Wash hands"), "INT_HOUSE", nullptr, "wash_up", nullptr, 0);
-    add(217, ACTION, TR("Стучать в окно", "Bang on a window"), "MISC", nullptr, "bng_wndw", nullptr, 0);
-    add(218, ACTION, TR("Говорить по телефону", "Talk on the phone"), "ped", "phone_in", "phone_talk", "phone_out", LOOP);
-    add(219, ACTION, TR("Есть", "Eat"), "FOOD", nullptr, "EAT_Burger", nullptr, 0);
-    add(222, ACTION, TR("Стошнить", "Vomit"), "FOOD", nullptr, "EAT_Vomit_P", nullptr, 0);
-    add(223, ACTION, TR("Пить из банки", "Drink from a can"), "VENDING", nullptr, "VEND_Drink_P", nullptr, 0);
-    add(224, ACTION, TR("Есть из кармана", "Eat from the pocket"), "VENDING", nullptr, "VEND_Eat_P", nullptr, 0);
-    add(225, ACTION, TR("Пить пиво", "Drink a beer"), "GANGS", nullptr, "drnkbr_prtl", nullptr, PART);
-    add(226, ACTION, TR("Курить на ходу", "Smoke on the move"), "GANGS", nullptr, "smkcig_prtl", nullptr, PART);
-    add(232, ACTION, TR("Отдать деньги", "Hand over the cash"), "SHOP", nullptr, "SHP_Rob_GiveCash", nullptr, 0);
-    add(233, ACTION, TR("Заплатить", "Pay"), "DEALER", nullptr, "shop_pay", nullptr, 0);
-    add(235, ACTION, TR("Обыск", "Get searched"), "POLICE", nullptr, "crm_drgbst_01", nullptr, 0);
-    add(237, ACTION, TR("Регулировщик: стоп", "Traffic: stop"), "POLICE", nullptr, "CopTraf_Stop", nullptr, LOOP);
-    add(238, ACTION, TR("Регулировщик: налево", "Traffic: left"), "POLICE", nullptr, "CopTraf_Left", nullptr, LOOP);
-    add(239, ACTION, TR("Регулировщик: проезжайте", "Traffic: go on"), "POLICE", nullptr, "CopTraf_Away", nullptr, LOOP);
-    add(240, ACTION, TR("Толкать машину", "Push a car"), "GANGS", nullptr, "shake_cara", nullptr, LOOP);
-    add(252, ACTION, TR("Справить нужду", "Take a leak"), "PAULNMAC", "Piss_in", "Piss_loop", "Piss_out", LOOP);
-    add(253, ACTION, TR("Работать за стойкой", "Tend the bar"), "BAR", nullptr, "Barserve_loop", nullptr, LOOP);
-    add(255, ACTION, TR("Пьяная походка", "Walk drunk"), "ped", nullptr, "WALK_drunk", nullptr, LOOP | MOVES);
-    add(257, ACTION, TR("Сделать заказ", "Place an order"), "BAR", nullptr, "Barcustom_order", nullptr, 0);
-    add(258, ACTION, TR("Выбирать товар", "Look over the goods"), "INT_SHOP", "shop_in", "shop_loop", "shop_out", LOOP);
-    add(259, ACTION, TR("Взять с полки", "Take from a shelf"), "INT_SHOP", nullptr, "shop_shelf", nullptr, 0);
-    add(260, ACTION, TR("Чинить машину лёжа", "Fix a car lying down"), "CAR", nullptr, "Fixn_Car_Loop", "Fixn_Car_Out", LOOP);
-    add(261, ACTION, TR("Говорить в окно машины", "Talk at a car window"), "ped", nullptr, "car_hookertalk", nullptr, LOOP);
-    add(262, ACTION, TR("Банкомат", "Use a cash machine"), "ped", nullptr, "ATM", nullptr, MOVES);
-    add(263, ACTION, TR("Снимать с колена", "Take a photo kneeling"), "CAMERA", "piccrch_in", "piccrch_take", "piccrch_out", LOOP);
-    add(264, ACTION, TR("Подложить бомбу", "Plant a bomb"), "BOMBER", "BOM_Plant_In", "BOM_Plant_Loop", "BOM_Plant_2Idle", LOOP);
-    add(265, ACTION, TR("Надеть маску", "Put on a mask"), "goggles", nullptr, "goggles_put_on", nullptr, PART);
-    add(266, ACTION, TR("Взять что-то и рассмотреть", "Pick something up and look at it"), "INT_SHOP", nullptr, "shop_lookA", nullptr, 0);
-    add(267, ACTION, TR("Толкнуть боком", "Shove with the shoulder"), "GANGS", nullptr, "shake_carSH", nullptr, 0);
-    add(268, ACTION, TR("Предложить наркотики", "Offer drugs"), "DEALER", nullptr, "DEALER_DEAL", nullptr, 0);
+    add(201, ACTION, TR("Курить", "Smoke", "Fumar"), "SMOKING", "M_smk_in", "M_smk_loop", "M_smk_out", LOOP);
+    add(202, ACTION, TR("Читать рэп", "Rap", "Rap"), "RAPPING", "RAP_A_IN", "RAP_A_Loop", "RAP_A_OUT", LOOP);
+    add(203, ACTION, TR("Читать рэп 2", "Rap 2", "Rap 2"), "RAPPING", "RAP_B_IN", "RAP_B_Loop", "RAP_B_OUT", LOOP);
+    add(204, ACTION, TR("Читать рэп 3", "Rap 3", "Rap 3"), "RAPPING", nullptr, "RAP_C_Loop", nullptr, LOOP);
+    add(206, ACTION, TR("Тай-чи", "Tai chi", "Tai chi"), "PARK", "Tai_Chi_in", "Tai_Chi_Loop", "Tai_Chi_Out", LOOP);
+    add(207, ACTION, TR("Регулировать движение", "Direct traffic", "Orientar o trânsito"), "POLICE", nullptr, "CopTraf_Come", nullptr, LOOP);
+    add(209, ACTION, TR("Делать массаж сердца", "CPR", "Reanimação cardiopulmonar"), "MEDIC", nullptr, "CPR", nullptr, 0);
+    add(210, ACTION, TR("Осмотреть землю", "Check the ground", "Examinar o chão"), "WUZI", nullptr, "Wuzi_grnd_chk", nullptr, 0);
+    add(211, ACTION, TR("Сфотографировать", "Take a photo", "Tirar uma foto"), "CAMERA", "picstnd_in", "picstnd_take", "picstnd_out", LOOP);
+    add(215, ACTION, TR("Мыть руки", "Wash hands", "Lavar as mãos"), "INT_HOUSE", nullptr, "wash_up", nullptr, 0);
+    add(217, ACTION, TR("Стучать в окно", "Bang on a window", "Bater na janela"), "MISC", nullptr, "bng_wndw", nullptr, 0);
+    add(218, ACTION, TR("Говорить по телефону", "Talk on the phone", "Falar ao telefone"), "ped", "phone_in", "phone_talk", "phone_out", LOOP);
+    add(219, ACTION, TR("Есть", "Eat", "Comer"), "FOOD", nullptr, "EAT_Burger", nullptr, 0);
+    add(222, ACTION, TR("Стошнить", "Vomit", "Vomitar"), "FOOD", nullptr, "EAT_Vomit_P", nullptr, 0);
+    add(223, ACTION, TR("Пить из банки", "Drink from a can", "Beber de uma lata"), "VENDING", nullptr, "VEND_Drink_P", nullptr, 0);
+    add(224, ACTION, TR("Есть из кармана", "Eat from the pocket", "Comer algo do bolso"), "VENDING", nullptr, "VEND_Eat_P", nullptr, 0);
+    add(225, ACTION, TR("Пить пиво", "Drink a beer", "Beber cerveja"), "GANGS", nullptr, "drnkbr_prtl", nullptr, PART);
+    add(226, ACTION, TR("Курить на ходу", "Smoke on the move", "Fumar enquanto anda"), "GANGS", nullptr, "smkcig_prtl", nullptr, PART);
+    add(232, ACTION, TR("Отдать деньги", "Hand over the cash", "Entregar dinheiro"), "SHOP", nullptr, "SHP_Rob_GiveCash", nullptr, 0);
+    add(233, ACTION, TR("Заплатить", "Pay", "Pagar"), "DEALER", nullptr, "shop_pay", nullptr, 0);
+    add(235, ACTION, TR("Обыск", "Get searched", "Ser revistado"), "POLICE", nullptr, "crm_drgbst_01", nullptr, 0);
+    add(237, ACTION, TR("Регулировщик: стоп", "Traffic: stop", "Trânsito: pare"), "POLICE", nullptr, "CopTraf_Stop", nullptr, LOOP);
+    add(238, ACTION, TR("Регулировщик: налево", "Traffic: left", "Trânsito: esquerda"), "POLICE", nullptr, "CopTraf_Left", nullptr, LOOP);
+    add(239, ACTION, TR("Регулировщик: проезжайте", "Traffic: go on", "Trânsito: prossiga"), "POLICE", nullptr, "CopTraf_Away", nullptr, LOOP);
+    add(240, ACTION, TR("Толкать машину", "Push a car", "Empurrar um carro"), "GANGS", nullptr, "shake_cara", nullptr, LOOP);
+    add(252, ACTION, TR("Справить нужду", "Take a leak", "Urinar"), "PAULNMAC", "Piss_in", "Piss_loop", "Piss_out", LOOP);
+    add(253, ACTION, TR("Работать за стойкой", "Tend the bar", "Atender no bar"), "BAR", nullptr, "Barserve_loop", nullptr, LOOP);
+    add(255, ACTION, TR("Пьяная походка", "Walk drunk", "Andar bêbado"), "ped", nullptr, "WALK_drunk", nullptr, LOOP | MOVES);
+    add(257, ACTION, TR("Сделать заказ", "Place an order", "Fazer um pedido"), "BAR", nullptr, "Barcustom_order", nullptr, 0);
+    add(258, ACTION, TR("Выбирать товар", "Look over the goods", "Examinar mercadorias"), "INT_SHOP", "shop_in", "shop_loop", "shop_out", LOOP);
+    add(259, ACTION, TR("Взять с полки", "Take from a shelf", "Pegar da prateleira"), "INT_SHOP", nullptr, "shop_shelf", nullptr, 0);
+    add(260, ACTION, TR("Чинить машину лёжа", "Fix a car lying down", "Consertar um carro deitado"), "CAR", nullptr, "Fixn_Car_Loop", "Fixn_Car_Out", LOOP);
+    add(261, ACTION, TR("Говорить в окно машины", "Talk at a car window", "Conversar pela janela do carro"), "ped", nullptr, "car_hookertalk", nullptr, LOOP);
+    add(262, ACTION, TR("Банкомат", "Use a cash machine", "Usar caixa eletrônico"), "ped", nullptr, "ATM", nullptr, MOVES);
+    add(263, ACTION, TR("Снимать с колена", "Take a photo kneeling", "Tirar foto ajoelhado"), "CAMERA", "piccrch_in", "piccrch_take", "piccrch_out", LOOP);
+    add(264, ACTION, TR("Подложить бомбу", "Plant a bomb", "Instalar uma bomba"), "BOMBER", "BOM_Plant_In", "BOM_Plant_Loop", "BOM_Plant_2Idle", LOOP);
+    add(265, ACTION, TR("Надеть маску", "Put on a mask", "Colocar uma máscara"), "goggles", nullptr, "goggles_put_on", nullptr, PART);
+    add(266, ACTION, TR("Взять что-то и рассмотреть", "Pick something up and look at it", "Pegar e examinar um objeto"), "INT_SHOP", nullptr, "shop_lookA", nullptr, 0);
+    add(267, ACTION, TR("Толкнуть боком", "Shove with the shoulder", "Empurrar com o ombro"), "GANGS", nullptr, "shake_carSH", nullptr, 0);
+    add(268, ACTION, TR("Предложить наркотики", "Offer drugs", "Oferecer drogas"), "DEALER", nullptr, "DEALER_DEAL", nullptr, 0);
     // dances
-    add(301, DANCE, TR("Танец 1", "Dance 1"), "DANCING", nullptr, "dnce_M_a", nullptr, LOOP);
-    add(302, DANCE, TR("Танец 2", "Dance 2"), "DANCING", nullptr, "dnce_M_b", nullptr, LOOP);
-    add(303, DANCE, TR("Танец 3", "Dance 3"), "DANCING", nullptr, "dnce_M_c", nullptr, LOOP);
-    add(304, DANCE, TR("Танец 4", "Dance 4"), "DANCING", nullptr, "dnce_M_d", nullptr, LOOP);
-    add(305, DANCE, TR("Танец 5", "Dance 5"), "DANCING", nullptr, "dnce_M_e", nullptr, LOOP);
-    add(306, DANCE, TR("Танец 6", "Dance 6"), "DANCING", nullptr, "dance_loop", nullptr, LOOP);
-    add(307, DANCE, TR("Танец 7", "Dance 7"), "DANCING", nullptr, "DAN_Loop_A", nullptr, LOOP);
+    add(301, DANCE, TR("Танец 1", "Dance 1", "Dança 1"), "DANCING", nullptr, "dnce_M_a", nullptr, LOOP);
+    add(302, DANCE, TR("Танец 2", "Dance 2", "Dança 2"), "DANCING", nullptr, "dnce_M_b", nullptr, LOOP);
+    add(303, DANCE, TR("Танец 3", "Dance 3", "Dança 3"), "DANCING", nullptr, "dnce_M_c", nullptr, LOOP);
+    add(304, DANCE, TR("Танец 4", "Dance 4", "Dança 4"), "DANCING", nullptr, "dnce_M_d", nullptr, LOOP);
+    add(305, DANCE, TR("Танец 5", "Dance 5", "Dança 5"), "DANCING", nullptr, "dnce_M_e", nullptr, LOOP);
+    add(306, DANCE, TR("Танец 6", "Dance 6", "Dança 6"), "DANCING", nullptr, "dance_loop", nullptr, LOOP);
+    add(307, DANCE, TR("Танец 7", "Dance 7", "Dança 7"), "DANCING", nullptr, "DAN_Loop_A", nullptr, LOOP);
     add(308, DANCE, "G-Funk", "GFUNK", nullptr, "dance_loop", nullptr, LOOP);
     add(309, DANCE, "Running Man", "RUNNINGMAN", nullptr, "dance_loop", nullptr, LOOP);
     add(310, DANCE, "WOP", "WOP", nullptr, "dance_loop", nullptr, LOOP);
-    add(311, DANCE, TR("Танец 8", "Dance 8"), "DANCING", nullptr, "DAN_Down_A", nullptr, LOOP);
-    add(312, DANCE, TR("Танец 9", "Dance 9"), "DANCING", nullptr, "DAN_Left_A", nullptr, LOOP);
-    add(313, DANCE, TR("Танец 10", "Dance 10"), "DANCING", nullptr, "DAN_Right_A", nullptr, LOOP);
-    add(314, DANCE, TR("Танец 11", "Dance 11"), "DANCING", nullptr, "DAN_Up_A", nullptr, LOOP);
-    add(315, DANCE, TR("Элемент восточного танца", "Eastern dance move"), "BSKTBALL", nullptr, "BBALL_react_score", nullptr, LOOP);
+    add(311, DANCE, TR("Танец 8", "Dance 8", "Dança 8"), "DANCING", nullptr, "DAN_Down_A", nullptr, LOOP);
+    add(312, DANCE, TR("Танец 9", "Dance 9", "Dança 9"), "DANCING", nullptr, "DAN_Left_A", nullptr, LOOP);
+    add(313, DANCE, TR("Танец 10", "Dance 10", "Dança 10"), "DANCING", nullptr, "DAN_Right_A", nullptr, LOOP);
+    add(314, DANCE, TR("Танец 11", "Dance 11", "Dança 11"), "DANCING", nullptr, "DAN_Up_A", nullptr, LOOP);
+    add(315, DANCE, TR("Элемент восточного танца", "Eastern dance move", "Passo de dança oriental"), "BSKTBALL", nullptr, "BBALL_react_score", nullptr, LOOP);
     // pairs: the asker plays main, the other one `other`; as far apart as the game's scripts put the two
-    add(401, PAIR, TR("Рукопожатие", "Handshake"), "GANGS", nullptr, "hndshkfa", nullptr, 0, nullptr, 1.0f);
-    add(402, PAIR, TR("Приветствие банды 1", "Gang greeting 1"), "GANGS", nullptr, "hndshkaa", nullptr, 0, nullptr, 1.0f);
-    add(403, PAIR, TR("Приветствие банды 2", "Gang greeting 2"), "GANGS", nullptr, "hndshkba", nullptr, 0, nullptr, 1.0f);
-    add(404, PAIR, TR("Приветствие банды 3", "Gang greeting 3"), "GANGS", nullptr, "hndshkca", nullptr, 0, "hndshkcb", 1.0f);
-    add(405, PAIR, TR("Приветствие банды 4", "Gang greeting 4"), "GANGS", nullptr, "hndshkda", nullptr, 0, nullptr, 1.0f);
-    add(406, PAIR, TR("Приветствие банды 5", "Gang greeting 5"), "GANGS", nullptr, "hndshkea", nullptr, 0, nullptr, 1.0f);
-    add(407, PAIR, TR("Пожать руку", "Shake hands"), "GANGS", nullptr, "prtial_hndshk_01", nullptr, 0, nullptr, 1.0f);
-    add(408, PAIR, TR("Деловое рукопожатие", "Business handshake"), "GANGS", nullptr, "prtial_hndshk_biz_01", nullptr, 0, nullptr,
+    add(401, PAIR, TR("Рукопожатие", "Handshake", "Aperto de mão"), "GANGS", nullptr, "hndshkfa", nullptr, 0, nullptr, 1.0f);
+    add(402, PAIR, TR("Приветствие банды 1", "Gang greeting 1", "Cumprimento de gangue 1"), "GANGS", nullptr, "hndshkaa", nullptr, 0, nullptr, 1.0f);
+    add(403, PAIR, TR("Приветствие банды 2", "Gang greeting 2", "Cumprimento de gangue 2"), "GANGS", nullptr, "hndshkba", nullptr, 0, nullptr, 1.0f);
+    add(404, PAIR, TR("Приветствие банды 3", "Gang greeting 3", "Cumprimento de gangue 3"), "GANGS", nullptr, "hndshkca", nullptr, 0, "hndshkcb", 1.0f);
+    add(405, PAIR, TR("Приветствие банды 4", "Gang greeting 4", "Cumprimento de gangue 4"), "GANGS", nullptr, "hndshkda", nullptr, 0, nullptr, 1.0f);
+    add(406, PAIR, TR("Приветствие банды 5", "Gang greeting 5", "Cumprimento de gangue 5"), "GANGS", nullptr, "hndshkea", nullptr, 0, nullptr, 1.0f);
+    add(407, PAIR, TR("Пожать руку", "Shake hands", "Cumprimentar"), "GANGS", nullptr, "prtial_hndshk_01", nullptr, 0, nullptr, 1.0f);
+    add(408, PAIR, TR("Деловое рукопожатие", "Business handshake", "Cumprimento formal"), "GANGS", nullptr, "prtial_hndshk_biz_01", nullptr, 0, nullptr,
         0.92f);
-    add(409, PAIR, TR("Рука на плечо", "Hand on the shoulder"), "SWEET", nullptr, "plyr_hndshldr_01", nullptr, 0,
+    add(409, PAIR, TR("Рука на плечо", "Hand on the shoulder", "Mão no ombro"), "SWEET", nullptr, "plyr_hndshldr_01", nullptr, 0,
         "sweet_hndshldr_01", 0.9f);
-    add(410, PAIR, TR("Сделка", "Deal"), "GANGS", nullptr, "DEALER_DEAL", nullptr, 0, "DRUGS_BUY", 1.0f);
-    add(411, PAIR, TR("Подарок", "Gift"), "KISSING", nullptr, "gift_give", nullptr, 0, "gift_get", 1.0f);
-    add(412, PAIR, TR("Спор", "Argue"), "PAULNMAC", nullptr, "PnM_Argue1_A", nullptr, 0, "PnM_Argue1_B", 1.2f);
-    add(413, PAIR, TR("Спор 2", "Argue 2"), "PAULNMAC", nullptr, "PnM_Argue2_A", nullptr, 0, "PnM_Argue2_B", 1.2f);
+    add(410, PAIR, TR("Сделка", "Deal", "Fechar um acordo"), "GANGS", nullptr, "DEALER_DEAL", nullptr, 0, "DRUGS_BUY", 1.0f);
+    add(411, PAIR, TR("Подарок", "Gift", "Presentear"), "KISSING", nullptr, "gift_give", nullptr, 0, "gift_get", 1.0f);
+    add(412, PAIR, TR("Спор", "Argue", "Discutir"), "PAULNMAC", nullptr, "PnM_Argue1_A", nullptr, 0, "PnM_Argue1_B", 1.2f);
+    add(413, PAIR, TR("Спор 2", "Argue 2", "Discutir 2"), "PAULNMAC", nullptr, "PnM_Argue2_A", nullptr, 0, "PnM_Argue2_B", 1.2f);
     // a metre apart, as the kiss of "Burning Desire" puts the two
-    add(414, PAIR, TR("Поцелуй", "Kiss"), "KISSING", nullptr, "Playa_Kiss_03", nullptr, 0, "Grlfrd_Kiss_03", 1.0f);
-    add(415, PAIR, TR("Поцелуй 2", "Kiss 2"), "KISSING", nullptr, "Playa_Kiss_01", nullptr, 0, "Grlfrd_Kiss_01", 1.0f);
-    add(416, PAIR, TR("Поцелуй 3", "Kiss 3"), "KISSING", nullptr, "Playa_Kiss_02", nullptr, 0, "Grlfrd_Kiss_02", 1.0f);
+    add(414, PAIR, TR("Поцелуй", "Kiss", "Beijar"), "KISSING", nullptr, "Playa_Kiss_03", nullptr, 0, "Grlfrd_Kiss_03", 1.0f);
+    add(415, PAIR, TR("Поцелуй 2", "Kiss 2", "Beijar 2"), "KISSING", nullptr, "Playa_Kiss_01", nullptr, 0, "Grlfrd_Kiss_01", 1.0f);
+    add(416, PAIR, TR("Поцелуй 3", "Kiss 3", "Beijar 3"), "KISSING", nullptr, "Playa_Kiss_02", nullptr, 0, "Grlfrd_Kiss_02", 1.0f);
     if (g_customBroken) return;
     AddPacks();  // 601 on
     // the players' own files, numbered from 501 in the order they were read
@@ -579,7 +579,7 @@ void StartStages(CPlayerPed* me) {
         Cmd(0x01B9).I(GetPedRef(me)).I(0).Run();  // SET_CURRENT_CHAR_WEAPON: put away, a gun in a dancing hand floats
     }
     if (Lasting() && !std::exchange(g_toldEnds, true))
-        ui::TheChat().AddSystem(TR("Пробел или F останавливают анимацию.", "Space or F stops the animation."));
+        ui::TheChat().AddSystem(TR("Пробел или F останавливают анимацию.", "Space or F stops the animation.", "Espaço ou F encerra a animação."));
     g_run.calm = false;
     if (model >= 0 && (g_run.flags & PART) && g_run.in.empty() &&
         Hold(me, *prop, model, g_run.main.c_str(), g_run.block.c_str())) {  // the hold task plays it
@@ -657,7 +657,7 @@ void Update() {
             bool outReady = g_run.outBlock.empty() || BlockReady(g_run.outBlock.c_str());  // asked for with the rest
             if (!BlockReady(g_run.block.c_str()) || !outReady) {
                 if (NowMs() - g_run.sinceMs > 6000) {
-                    ui::TheChat().AddError(TR("Анимация не загрузилась.", "The animation did not load."));
+                    ui::TheChat().AddError(TR("Анимация не загрузилась.", "The animation did not load.", "Não foi possível carregar a animação."));
                     End(true, true);
                 }
                 return;
@@ -666,7 +666,7 @@ void Update() {
             int bi = Call<0x4D3990, int>(g_run.block.c_str());
             auto lacks = [bi](const std::string& name) { return !name.empty() && !anim::Find(bi, AnimKey(name)); };
             if (lacks(g_run.main) || lacks(g_run.in)) {
-                ui::TheChat().AddError(TR("Этой анимации нет в вашей игре.", "This animation is not in your game."));
+                ui::TheChat().AddError(TR("Этой анимации нет в вашей игре.", "This animation is not in your game.", "Esta animação não está disponível no seu jogo."));
                 return End(true, true);
             }
             // its thing in memory, as long as the blocks are given at most: without it after that
@@ -901,7 +901,7 @@ public:
         Update();
         ReleaseBlocks();
         if (g_asked.who != 0xFF && NowMs() >= g_asked.until) {
-            ui::TheChat().AddSystem(Format(TR("Нет ответа от игрока %s.", "No answer from %s."), Net().PeerName(g_asked.who).c_str()));
+            ui::TheChat().AddSystem(Format(TR("Нет ответа от игрока %s.", "No answer from %s.", "Nenhuma resposta de %s."), Net().PeerName(g_asked.who).c_str()));
             g_asked = {};
         }
     }
@@ -928,19 +928,19 @@ public:
             if (g_asked.who == from) g_asked = {};  // both asked at once: ours gives way
             g_asking = {from, id, NowMs() + kAnswerMs};
             BlockReady(e->block);  // in memory by the answer
-            ui::TheChat().AddSystem(Format(TR("%s предлагает анимацию вдвоём: %s.", "%s offers a pair animation: %s."), name.c_str(),
+            ui::TheChat().AddSystem(Format(TR("%s предлагает анимацию вдвоём: %s.", "%s offers a pair animation: %s.", "%s propõe uma animação em dupla: %s."), name.c_str(),
                                            e->name.c_str()));
             LOGI("Pair emote %u offered by %s", id, name.c_str());
         } else if (op == OP_NO && g_asked.who == from) {
             g_asked = {};
-            ui::TheChat().AddSystem(Format(TR("%s отказывается.", "%s says no."), name.c_str()));
+            ui::TheChat().AddSystem(Format(TR("%s отказывается.", "%s says no.", "%s recusou."), name.c_str()));
         } else if (op == OP_BUSY && g_asked.who == from) {
             g_asked = {};
-            ui::TheChat().AddSystem(Format(TR("%s сейчас отвечает на другое приглашение.", "%s is answering another invitation now."),
+            ui::TheChat().AddSystem(Format(TR("%s сейчас отвечает на другое приглашение.", "%s is answering another invitation now.", "%s está respondendo a outro convite."),
                                            name.c_str()));
         } else if (op == OP_WITHDRAW && g_asking.who == from) {
             g_asking = {};
-            ui::TheChat().AddSystem(Format(TR("%s отменяет приглашение.", "%s takes the invitation back."), name.c_str()));
+            ui::TheChat().AddSystem(Format(TR("%s отменяет приглашение.", "%s takes the invitation back.", "%s cancelou o convite."), name.c_str()));
         } else if (op == OP_GO && g_asked.who == from && g_asked.id == id && e) {
             g_asked = {};
             if (std::string why = WhyNot(); !why.empty()) {
@@ -967,21 +967,21 @@ struct Reg {
 
 const char* KindName(Kind k) {
     switch (k) {
-        case EMOTION: return TR("Эмоции", "Emotions");
-        case POSE: return TR("Позы", "Poses");
-        case ACTION: return TR("Действия", "Actions");
-        case DANCE: return TR("Танцы", "Dances");
-        case PAIR: return TR("Вдвоём", "Together");
-        case PACKS: return TR("Паки", "Packs");
-        default: return TR("Свои", "Own");
+        case EMOTION: return TR("Эмоции", "Emotions", "Emoções");
+        case POSE: return TR("Позы", "Poses", "Poses");
+        case ACTION: return TR("Действия", "Actions", "Ações");
+        case DANCE: return TR("Танцы", "Dances", "Danças");
+        case PAIR: return TR("Вдвоём", "Together", "Em dupla");
+        case PACKS: return TR("Паки", "Packs", "Pacotes");
+        default: return TR("Свои", "Own", "Personalizadas");
     }
 }
 
 const std::vector<Emote>& List() {
     size_t custom = g_customBroken ? 0 : g_custom.size() + (g_packs.size() << 16);
-    if (g_list.empty() || g_listEnglish != Cfg().english || g_listCustom != custom) {
+    if (g_list.empty() || g_listLanguage != Cfg().language || g_listCustom != custom) {
         BuildList();
-        g_listEnglish = Cfg().english;
+        g_listLanguage = Cfg().language;
         g_listCustom = custom;
     }
     return g_list;
@@ -995,13 +995,13 @@ const Emote* Find(uint16_t id) {
 
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
-    if (!me) return TR("Игра ещё не началась.", "The game has not started yet.");
-    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is on.");
-    if (Scripted()) return TR("Сейчас CJ управляет игра.", "The game controls CJ right now.");
-    if (me->InVehicle()) return TR("В машине анимации не включаются.", "Animations do not work in a vehicle.");
-    if (me->IsDucking()) return TR("Сначала встаньте.", "Stand up first.");
+    if (!me) return TR("Игра ещё не началась.", "The game has not started yet.", "O jogo ainda não começou.");
+    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is on.", "Uma cena está em andamento.");
+    if (Scripted()) return TR("Сейчас CJ управляет игра.", "The game controls CJ right now.", "O jogo está controlando CJ no momento.");
+    if (me->InVehicle()) return TR("В машине анимации не включаются.", "Animations do not work in a vehicle.", "Não é possível usar animações em um veículo.");
+    if (me->IsDucking()) return TR("Сначала встаньте.", "Stand up first.", "Levante-se primeiro.");
     if (!(me->PedFlags() & 1) || me->IsInTheAir() || FindTask(me, TASK_SIMPLE_SWIM))  // CPed::bIsStanding
-        return TR("CJ должен стоять на земле.", "CJ must stand on the ground.");
+        return TR("CJ должен стоять на земле.", "CJ must stand on the ground.", "CJ precisa estar no chão.");
     int task = ActivePrimaryTaskType(me);
     // a thing of the game in the hands (a crate, a tray); our emote's own thing goes with the next emote, and a hold task
     // left holding nothing ends by itself next frame
@@ -1009,7 +1009,7 @@ std::string WhyNot() {
     CEntity* held = hold ? Field<CEntity*>(hold, 0x08) : nullptr;
     if ((task != 0 && task != TASK_SIMPLE_NAMED_ANIM) || me->Health() <= 0.0f || FindTask(me, TASK_COMPLEX_USE_MOBILE_PHONE) ||
         (held && held != (CEntity*)g_held.obj) || me->AttachedTo() || PlayerInfos()[0].remoteVehicle)
-        return TR("CJ сейчас занят.", "CJ is busy right now.");
+        return TR("CJ сейчас занят.", "CJ is busy right now.", "CJ está ocupado no momento.");
     return "";
 }
 
@@ -1026,19 +1026,19 @@ bool Play(const Emote& e, std::string& why) {
     why = WhyNot();
     if (!why.empty()) return false;
     if ((e.kind == CUSTOM || e.kind == PACKS) && g_customBroken)
-        return why = TR("Анимации из файлов отключены, подробности в логе.", "Animations from files are off, see the log."), false;
+        return why = TR("Анимации из файлов отключены, подробности в логе.", "Animations from files are off, see the log.", "As animações personalizadas estão desativadas. Consulte o log."), false;
     if (e.kind != PAIR) {
         Start(e, e.main, 0xFF, 0);
         return true;
     }
     CPlayerPed* me = FindPlayerPed(0);
     const RemotePlayer* rp = Net().Online() ? Partner(me) : nullptr;
-    if (!rp) return why = TR("Подойдите к напарнику ближе.", "Come closer to your partner."), false;
-    if (g_asked.who != 0xFF) return why = TR("Приглашение уже отправлено. Ждём ответа.", "The invitation is sent. Waiting for the answer."), false;
+    if (!rp) return why = TR("Подойдите к напарнику ближе.", "Come closer to your partner.", "Aproxime-se do seu parceiro."), false;
+    if (g_asked.who != 0xFF) return why = TR("Приглашение уже отправлено. Ждём ответа.", "The invitation is sent. Waiting for the answer.", "Convite enviado. Aguardando resposta."), false;
     Send(OP_ASK, rp->id, e.id);
     g_asked = {rp->id, e.id, NowMs() + kAnswerMs};
     BlockReady(e.block);
-    ui::TheChat().AddSystem(Format(TR("Приглашение отправлено игроку %s.", "Invitation sent to %s."), Net().PeerName(rp->id).c_str()));
+    ui::TheChat().AddSystem(Format(TR("Приглашение отправлено игроку %s.", "Invitation sent to %s.", "Convite enviado para %s."), Net().PeerName(rp->id).c_str()));
     LOGI("Pair emote %u offered to %s", e.id, Net().PeerName(rp->id).c_str());
     return true;
 }
@@ -1065,9 +1065,9 @@ bool Key(bool yes) {
     const RemotePlayer* rp = Players::Instance().Get(a.who);
     CVector spot;
     float heading = 0;
-    if (why.empty() && (!e || !rp || Partner(me) != rp)) why = TR("Подойдите к напарнику ближе.", "Come closer to your partner.");
+    if (why.empty() && (!e || !rp || Partner(me) != rp)) why = TR("Подойдите к напарнику ближе.", "Come closer to your partner.", "Aproxime-se do seu parceiro.");
     if (why.empty() && !Spot(*rp, e->apart, spot, heading))
-        why = TR("Здесь тесно. Отойдите на свободное место.", "There is no room here. Move to an open spot.");
+        why = TR("Здесь тесно. Отойдите на свободное место.", "There is no room here. Move to an open spot.", "Não há espaço suficiente. Vá para um local aberto.");
     if (!why.empty()) {
         Send(OP_NO, a.who, a.id);
         ui::TheChat().AddError(why);
@@ -1087,8 +1087,8 @@ bool Key(bool yes) {
 std::string Text(std::string& hint) {
     if (g_asking.who == 0xFF || NowMs() >= g_asking.until || !Net().Peers().count(g_asking.who)) return "";
     const Emote* e = Find(g_asking.id);
-    hint = ui::AnswerHint(TR("да", "yes"), TR("нет", "no"));
-    return Format(TR("%s предлагает: %s", "%s offers: %s"), Net().PeerName(g_asking.who).c_str(), e ? e->name.c_str() : "?");
+    hint = ui::AnswerHint(TR("да", "yes", "sim"), TR("нет", "no", "não"));
+    return Format(TR("%s предлагает: %s", "%s offers: %s", "%s propõe: %s"), Net().PeerName(g_asking.who).c_str(), e ? e->name.c_str() : "?");
 }
 
 bool IsCustomBlock(int block) {

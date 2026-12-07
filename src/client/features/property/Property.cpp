@@ -158,7 +158,7 @@ public:
             LOGI("Property %d bought by player %d: %s", k, from, applied ? "applied" : "not applied here");
             if (applied)
                 ui::TheChat().AddSystem(Format(TR("Недвижимость, купленная %s, теперь есть и у вас.",
-                                                  "The property %s bought is yours too now."),
+                                                  "The property %s bought is yours too now.", "A propriedade comprada por %s agora também é sua."),
                                                Net().PeerName(from).c_str()));
             it = g_pending.erase(it);
         }

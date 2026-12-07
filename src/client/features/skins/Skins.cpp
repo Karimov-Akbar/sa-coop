@@ -107,7 +107,7 @@ const char* const kPacks[] = {"families", "ballas", "vagos", "aztecas", "rifa", 
                               "italians", "russians", "angels", "beta", "unused"};
 
 std::string PackTitle(int place, const std::string& folder) {
-    std::string cpv = TR(" · wizvich и другие", " · wizvich and others");
+    std::string cpv = TR(" · wizvich и другие", " · wizvich and others", " · wizvich e outros");
     switch (place) {
         case 0: return "Families · CemeteryBlunts";
         case 1: return "Ballas · CemeteryBlunts";
@@ -115,12 +115,12 @@ std::string PackTitle(int place, const std::string& folder) {
         case 3: return "Aztecas · CemeteryBlunts";
         case 4: return "San Fierro Rifa" + cpv;
         case 5: return "Da Nang Boys" + cpv;
-        case 6: return TR("Триады", "Triads") + cpv;
-        case 7: return TR("Итальянская мафия", "Italian Mafia") + cpv;
-        case 8: return TR("Русская мафия", "Russian Mafia") + cpv;
+        case 6: return TR("Триады", "Triads", "Tríades") + cpv;
+        case 7: return TR("Итальянская мафия", "Italian Mafia", "Máfia italiana") + cpv;
+        case 8: return TR("Русская мафия", "Russian Mafia", "Máfia russa") + cpv;
         case 9: return "Angels of Death MC" + cpv;
-        case 10: return TR("Бета-версии прохожих · Camel, Shiro_Mori и другие", "Beta pedestrians · Camel, Shiro_Mori and others");
-        case 11: return std::string(TR("Вырезанные из игры", "Cut from the game")) + " · Jéssica Natália, Junior_Djjr, falsenail";
+        case 10: return TR("Бета-версии прохожих · Camel, Shiro_Mori и другие", "Beta pedestrians · Camel, Shiro_Mori and others", "Pedestres da versão beta · Camel, Shiro_Mori e outros");
+        case 11: return std::string(TR("Вырезанные из игры", "Cut from the game", "Removidos do jogo")) + " · Jéssica Natália, Junior_Djjr, falsenail";
         default: return folder;
     }
 }
@@ -374,12 +374,12 @@ struct Reg {
 
 const char* GroupName(Group g) {
     switch (g) {
-        case MEN: return TR("Мужчины", "Men");
-        case WOMEN: return TR("Женщины", "Women");
-        case GANGS: return TR("Банды", "Gangs");
-        case SERVICE: return TR("Служба", "Service");
-        case PACKS: return TR("Паки", "Packs");
-        case OWN: return TR("Свои", "Own");
+        case MEN: return TR("Мужчины", "Men", "Homens");
+        case WOMEN: return TR("Женщины", "Women", "Mulheres");
+        case GANGS: return TR("Банды", "Gangs", "Gangues");
+        case SERVICE: return TR("Служба", "Service", "Serviços");
+        case PACKS: return TR("Паки", "Packs", "Pacotes");
+        case OWN: return TR("Свои", "Own", "Personalizadas");
         default: return "";
     }
 }
@@ -413,11 +413,11 @@ void LetUnusedGo(const Skin* shown) { skin::LetUnusedGo(OwnChosen(), shown ? sho
 
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
-    if (!me) return TR("Игра ещё не началась.", "The game has not started yet.");
-    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is on.");
-    if (GetPad(0)->DisablePlayerControls) return TR("Сейчас CJ управляет игра.", "The game controls CJ right now.");
-    if (me->InVehicle() || me->AttachedTo()) return TR("Сначала выйдите из транспорта.", "Get out of the vehicle first.");
-    if (me->Health() <= 0.0f || !(me->PedFlags() & 1)) return TR("CJ должен стоять на земле.", "CJ must stand on the ground.");  // bIsStanding
+    if (!me) return TR("Игра ещё не началась.", "The game has not started yet.", "O jogo ainda não começou.");
+    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is on.", "Uma cena está em andamento.");
+    if (GetPad(0)->DisablePlayerControls) return TR("Сейчас CJ управляет игра.", "The game controls CJ right now.", "O jogo está controlando CJ no momento.");
+    if (me->InVehicle() || me->AttachedTo()) return TR("Сначала выйдите из транспорта.", "Get out of the vehicle first.", "Saia do veículo primeiro.");
+    if (me->Health() <= 0.0f || !(me->PedFlags() & 1)) return TR("CJ должен стоять на земле.", "CJ must stand on the ground.", "CJ precisa estar no chão.");  // bIsStanding
     return "";
 }
 
@@ -436,7 +436,7 @@ bool Wear(const Skin* s, std::string& why) {
     }
     int model = ModelOf(*s, &why);
     if (model <= 0) return false;
-    if (!Players::SetModel(me, model)) return why = TR("Модель не загрузилась.", "The model did not load."), false;
+    if (!Players::SetModel(me, model)) return why = TR("Модель не загрузилась.", "The model did not load.", "Não foi possível carregar o modelo."), false;
     Keep(s->file.empty() ? std::to_string(model) : s->file + ".dff");
     LOGI("Skin %d (%s) worn", model, s->name.c_str());
     return true;

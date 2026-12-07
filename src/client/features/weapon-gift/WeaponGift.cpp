@@ -71,14 +71,14 @@ void GiveUs(int type, int ammo) {
 }
 
 std::string WithAmmo(int type, int ammo, bool whole) {
-    return whole ? std::string(Name(type)) : Format(TR("%s (патроны: %d)", "%s (ammo: %d)"), Name(type), ammo);
+    return whole ? std::string(Name(type)) : Format(TR("%s (патроны: %d)", "%s (ammo: %d)", "%s (munição: %d)"), Name(type), ammo);
 }
 
 void Take(const Gift& g) {
     std::string from = Net().PeerName(g.peer);
     if (g.back) {
         GiveUs(g.type, g.ammo);
-        ui::TheChat().AddSystem(Format(TR("%s вернулось к вам.", "%s came back to you."), Name(g.type)));
+        ui::TheChat().AddSystem(Format(TR("%s вернулось к вам.", "%s came back to you.", "%s retornou para você."), Name(g.type)));
         LOGI("Weapon %d x%d given to player %d came back", g.type, g.ammo, g.peer);
         return;
     }
@@ -88,7 +88,7 @@ void Take(const Gift& g) {
         Send(OP_BACK, g.peer, g.type, g.ammo);
         if (had)
             ui::TheChat().AddSystem(Format(TR("%s хочет передать вам %s, но на этом месте у вас %s. Оружие вернулось к игроку.",
-                                              "%s wants to give you %s, but you carry %s in its place. The weapon went back."),
+                                              "%s wants to give you %s, but you carry %s in its place. The weapon went back.", "%s quer entregar %s para você, mas você já carrega %s nesse espaço. A arma foi devolvida."),
                                            from.c_str(), Name(g.type), Name(had->type)));
         LOGI("Weapon %d x%d from player %d: slot %d holds weapon %d, sent back", g.type, g.ammo, g.peer, slot,
              had ? had->type : -1);
@@ -96,7 +96,7 @@ void Take(const Gift& g) {
     }
     GiveUs(g.type, g.ammo);
     Send(OP_GOT, g.peer, g.type, g.ammo);
-    ui::TheChat().AddSystem(Format(TR("%s передаёт вам %s.", "%s gives you %s."), from.c_str(),
+    ui::TheChat().AddSystem(Format(TR("%s передаёт вам %s.", "%s gives you %s.", "%s entregou %s para você."), from.c_str(),
                                    WithAmmo(g.type, g.ammo, Whole(g.type, g.ammo)).c_str()));
     LOGI("Weapon %d x%d from player %d", g.type, g.ammo, g.peer);
 }
@@ -166,49 +166,49 @@ std::vector<Owned> Ours() {
 
 const char* Name(int type) {
     switch (type) {
-        case 1: return TR("Кастет", "Brass knuckles");
-        case 2: return TR("Клюшка для гольфа", "Golf club");
-        case 3: return TR("Дубинка", "Nightstick");
-        case 4: return TR("Нож", "Knife");
-        case 5: return TR("Бита", "Baseball bat");
-        case 6: return TR("Лопата", "Shovel");
-        case 7: return TR("Кий", "Pool cue");
-        case 8: return TR("Катана", "Katana");
-        case 9: return TR("Бензопила", "Chainsaw");
-        case 10: return TR("Фиолетовый дилдо", "Purple dildo");
-        case 11: return TR("Дилдо", "Dildo");
-        case 12: return TR("Вибратор", "Vibrator");
-        case 13: return TR("Серебряный вибратор", "Silver vibrator");
-        case 14: return TR("Цветы", "Flowers");
-        case 15: return TR("Трость", "Cane");
-        case 16: return TR("Гранаты", "Grenades");
-        case 17: return TR("Слезоточивый газ", "Tear gas");
-        case 18: return TR("Коктейли Молотова", "Molotov cocktails");
-        case 22: return TR("Пистолет", "Pistol");
-        case 23: return TR("Пистолет с глушителем", "Silenced pistol");
-        case 24: return TR("Desert Eagle", "Desert Eagle");
-        case 25: return TR("Дробовик", "Shotgun");
-        case 26: return TR("Обрез", "Sawn-off shotgun");
-        case 27: return TR("Боевой дробовик", "Combat shotgun");
-        case 28: return TR("Узи", "Micro SMG");
-        case 29: return TR("MP5", "MP5");
-        case 30: return TR("АК-47", "AK-47");
-        case 31: return TR("M4", "M4");
-        case 32: return TR("Tec-9", "Tec-9");
-        case 33: return TR("Охотничья винтовка", "Country rifle");
-        case 34: return TR("Снайперская винтовка", "Sniper rifle");
-        case 35: return TR("Гранатомёт", "Rocket launcher");
-        case 36: return TR("Самонаводящийся гранатомёт", "Heat-seeking rocket launcher");
-        case 37: return TR("Огнемёт", "Flamethrower");
-        case 38: return TR("Миниган", "Minigun");
-        case 39: return TR("Взрывчатка", "Satchel charges");
-        case 41: return TR("Баллончик с краской", "Spray can");
-        case 42: return TR("Огнетушитель", "Fire extinguisher");
-        case 43: return TR("Фотоаппарат", "Camera");
-        case 44: return TR("Очки ночного видения", "Night-vision goggles");
-        case 45: return TR("Тепловизор", "Thermal goggles");
-        case 46: return TR("Парашют", "Parachute");
-        default: return TR("Оружие", "Weapon");
+        case 1: return TR("Кастет", "Brass knuckles", "Soco-inglês");
+        case 2: return TR("Клюшка для гольфа", "Golf club", "Taco de golfe");
+        case 3: return TR("Дубинка", "Nightstick", "Cassetete");
+        case 4: return TR("Нож", "Knife", "Faca");
+        case 5: return TR("Бита", "Baseball bat", "Taco de beisebol");
+        case 6: return TR("Лопата", "Shovel", "Pá");
+        case 7: return TR("Кий", "Pool cue", "Taco de sinuca");
+        case 8: return TR("Катана", "Katana", "Katana");
+        case 9: return TR("Бензопила", "Chainsaw", "Motosserra");
+        case 10: return TR("Фиолетовый дилдо", "Purple dildo", "Consolo roxo");
+        case 11: return TR("Дилдо", "Dildo", "Consolo");
+        case 12: return TR("Вибратор", "Vibrator", "Vibrador");
+        case 13: return TR("Серебряный вибратор", "Silver vibrator", "Vibrador prateado");
+        case 14: return TR("Цветы", "Flowers", "Flores");
+        case 15: return TR("Трость", "Cane", "Bengala");
+        case 16: return TR("Гранаты", "Grenades", "Granadas");
+        case 17: return TR("Слезоточивый газ", "Tear gas", "Gás lacrimogêneo");
+        case 18: return TR("Коктейли Молотова", "Molotov cocktails", "Coquetéis molotov");
+        case 22: return TR("Пистолет", "Pistol", "Pistola");
+        case 23: return TR("Пистолет с глушителем", "Silenced pistol", "Pistola silenciada");
+        case 24: return TR("Desert Eagle", "Desert Eagle", "Desert Eagle");
+        case 25: return TR("Дробовик", "Shotgun", "Espingarda");
+        case 26: return TR("Обрез", "Sawn-off shotgun", "Espingarda de cano serrado");
+        case 27: return TR("Боевой дробовик", "Combat shotgun", "Espingarda de combate");
+        case 28: return TR("Узи", "Micro SMG", "Micro SMG");
+        case 29: return TR("MP5", "MP5", "MP5");
+        case 30: return TR("АК-47", "AK-47", "AK-47");
+        case 31: return TR("M4", "M4", "M4");
+        case 32: return TR("Tec-9", "Tec-9", "Tec-9");
+        case 33: return TR("Охотничья винтовка", "Country rifle", "Rifle de caça");
+        case 34: return TR("Снайперская винтовка", "Sniper rifle", "Rifle de precisão");
+        case 35: return TR("Гранатомёт", "Rocket launcher", "Lança-foguetes");
+        case 36: return TR("Самонаводящийся гранатомёт", "Heat-seeking rocket launcher", "Lança-mísseis teleguiados");
+        case 37: return TR("Огнемёт", "Flamethrower", "Lança-chamas");
+        case 38: return TR("Миниган", "Minigun", "Minigun");
+        case 39: return TR("Взрывчатка", "Satchel charges", "Explosivos remotos");
+        case 41: return TR("Баллончик с краской", "Spray can", "Lata de spray");
+        case 42: return TR("Огнетушитель", "Fire extinguisher", "Extintor de incêndio");
+        case 43: return TR("Фотоаппарат", "Camera", "Câmera");
+        case 44: return TR("Очки ночного видения", "Night-vision goggles", "Óculos de visão noturna");
+        case 45: return TR("Тепловизор", "Thermal goggles", "Óculos de visão térmica");
+        case 46: return TR("Парашют", "Parachute", "Paraquedas");
+        default: return TR("Оружие", "Weapon", "Arma");
     }
 }
 
@@ -217,18 +217,18 @@ bool Give(uint8_t to, int type, int ammo, std::string& error) {
     int slot = Giftable(type) ? SlotOf(type) : -1;
     CWeapon* w = me && slot >= 0 ? &me->Weapons()[slot] : nullptr;
     if (!Net().Online() || !Net().Peers().count(to)) {
-        error = TR("Этого игрока уже нет в игре.", "That player has left.");
+        error = TR("Этого игрока уже нет в игре.", "That player has left.", "Esse jogador saiu da partida.");
     } else if (!me || !flow::InSharedWorld()) {
-        error = TR("Передать оружие можно, когда вы в игре.", "You can give a weapon once you are in the game.");
+        error = TR("Передать оружие можно, когда вы в игре.", "You can give a weapon once you are in the game.", "Você poderá entregar armas quando estiver no jogo.");
     } else if (!w || w->type != type) {
-        error = TR("Этого оружия у вас уже нет.", "You no longer have that weapon.");
+        error = TR("Этого оружия у вас уже нет.", "You no longer have that weapon.", "Você não possui mais essa arma.");
     } else {
         bool whole = Whole(type, w->ammoTotal);
         if (whole) ammo = std::max(w->ammoTotal, 1);
         if (ammo <= 0) {
-            error = TR("Введите число патронов.", "Enter the number of rounds.");
+            error = TR("Введите число патронов.", "Enter the number of rounds.", "Informe a quantidade de munição.");
         } else if (!whole && ammo > w->ammoTotal) {
-            error = Format(TR("Столько патронов у вас нет: есть %d.", "You do not have that many rounds: %d."), w->ammoTotal);
+            error = Format(TR("Столько патронов у вас нет: есть %d.", "You do not have that many rounds: %d.", "Você não tem tanta munição. Disponível: %d."), w->ammoTotal);
         } else {
             if (whole || ammo >= w->ammoTotal) {
                 Cmd(0x0555).I(GetPedRef(me)).I(type).Run();  // REMOVE_WEAPON_FROM_CHAR
@@ -238,7 +238,7 @@ bool Give(uint8_t to, int type, int ammo, std::string& error) {
             }
             g_unsure.push_back({to, type, ammo, false});
             Send(OP_GIVE, to, type, ammo);
-            ui::TheChat().AddSystem(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s."), WithAmmo(type, ammo, whole).c_str(),
+            ui::TheChat().AddSystem(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s.", "Você entregou %s para %s."), WithAmmo(type, ammo, whole).c_str(),
                                            Net().PeerName(to).c_str()));
             LOGI("Weapon %d x%d to player %d", type, ammo, to);
             if (!Net().IsHost()) SaveProfileNow();

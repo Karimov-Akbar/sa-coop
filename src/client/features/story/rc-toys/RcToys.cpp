@@ -250,7 +250,7 @@ void GiveTurret(CPlayerPed* me) {
     Cmd(0x02AB).I(h).I(1).I(1).I(1).I(1).I(1).Run();  // SET_CHAR_PROOFS: Berkley's planes bomb the roof
     g_own.out = g_own.turret = true;
     ui::TheChat().AddSystem(TR("У вас свой пулемёт рядом с хостом. Сбивайте самолёты вместе с ним. Клавиша посадки в машину вернёт вас на место.",
-                               "You have a minigun of your own next to the host. Shoot the planes down together. The enter key takes you back."));
+                               "You have a minigun of your own next to the host. Shoot the planes down together. The enter key takes you back.", "Você tem sua própria minigun ao lado do anfitrião. Derrubem os aviões juntos. Pressione Enter para voltar."));
     LOGI("Zero's mission: our turret at %.1f,%.1f,%.1f (slot's own weapon %d x%d)", at.x, at.y, at.z, g_own.heavy, g_own.heavyAmmo);
 }
 
@@ -291,9 +291,9 @@ void Launch(const CVector& at) {
                                 ? TR("У вас свой вертолёт на радиоуправлении с магнитом. Кнопка огня поднимает и сбрасывает бочки и доски. "
                                      "Клавиша посадки в машину вернёт вас к CJ.",
                                      "You have an RC helicopter of your own with a magnet. The fire button picks barrels and planks up "
-                                     "and drops them. The enter key takes you back to CJ.")
+                                     "and drops them. The enter key takes you back to CJ.", "Você tem seu próprio helicóptero RC com um ímã. O botão de disparo pega e solta barris e tábuas. Pressione Enter para voltar ao CJ.")
                                 : TR("У вас свой самолёт на радиоуправлении. Помогайте хосту сбивать цели. Клавиша посадки в машину вернёт вас к CJ.",
-                                     "You have an RC plane of your own. Help the host shoot the targets. The enter key takes you back to CJ."));
+                                     "You have an RC plane of your own. Help the host shoot the targets. The enter key takes you back to CJ.", "Você tem seu próprio avião RC. Ajude o anfitrião a acertar os alvos. Pressione Enter para voltar ao CJ."));
     LOGI("Zero's mission: our toy (model %d, area %d) at %.1f,%.1f,%.1f", g_phase.model, g_phase.area, at.x, at.y, at.z);
 }
 

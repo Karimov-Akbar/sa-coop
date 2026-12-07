@@ -65,8 +65,8 @@ void Handle(uint8_t from, Reader& r) {
         }
         std::erase_if(g_asking, [from](const Request& q) { return q.who == from; });  // its newer word
         g_asking.push_back({from, op == OP_BRING, NowMs() + kAnswerMs});
-        ui::TheChat().AddSystem(Format(op == OP_GO ? TR("%s просит разрешения переместиться к вам.", "%s asks to come over to you.")
-                                                   : TR("%s зовёт вас к себе.", "%s asks you to come over."),
+        ui::TheChat().AddSystem(Format(op == OP_GO ? TR("%s просит разрешения переместиться к вам.", "%s asks to come over to you.", "%s quer se teletransportar até você.")
+                                                   : TR("%s зовёт вас к себе.", "%s asks you to come over.", "%s quer que você se teletransporte até ele."),
                                        name.c_str()));
         LOGI("Teleport request from %s (%s)", name.c_str(), op == OP_GO ? "/tp" : "/tphere");
         return;
@@ -76,7 +76,7 @@ void Handle(uint8_t from, Reader& r) {
     Request q = *asked;
     g_asked.erase(asked);
     if (op == OP_NO) {
-        ui::TheChat().AddSystem(Format(TR("%s отказывает в перемещении.", "%s says no."), name.c_str()));
+        ui::TheChat().AddSystem(Format(TR("%s отказывает в перемещении.", "%s says no.", "%s recusou."), name.c_str()));
         return;
     }
     LOGI("Teleport request to %s: yes", name.c_str());
@@ -101,7 +101,7 @@ public:
                 ++it;
                 continue;
             }
-            ui::TheChat().AddSystem(Format(TR("Нет ответа на запрос от игрока %s.", "No answer to the request from %s."),
+            ui::TheChat().AddSystem(Format(TR("Нет ответа на запрос от игрока %s.", "No answer to the request from %s.", "Nenhuma resposta de %s à solicitação."),
                                            Net().PeerName(it->who).c_str()));
             it = g_asked.erase(it);
         }
@@ -123,7 +123,7 @@ bool Command(const std::string& cmd, const std::vector<std::string>& args) {
     if ((cmd != "tp" && cmd != "tphere") || !Net().Online()) return false;
     if (!core::IsPlayerReady()) return true;
     if (!Net().IsHost() && !Net().PartnerTeleport()) {
-        ui::TheChat().AddError(TR("Хост запретил напарникам команды /tp и /tphere.", "The host turned /tp and /tphere off for partners."));
+        ui::TheChat().AddError(TR("Хост запретил напарникам команды /tp и /tphere.", "The host turned /tp and /tphere off for partners.", "O anfitrião desativou /tp e /tphere para os parceiros."));
         return true;
     }
     // whom: its number (or nickname), the only other player with none given
@@ -131,31 +131,31 @@ bool Command(const std::string& cmd, const std::vector<std::string>& args) {
     for (auto& [id, peer] : Net().Peers())
         if (args.empty() ? Net().Peers().size() == 1 : args[0] == std::to_string(id) || !_stricmp(peer.name.c_str(), args[0].c_str())) who = id;
     if (who == 0xFF && !args.empty()) {
-        ui::TheChat().AddError(Format(TR("Игрока %s нет в игре.", "There is no player %s in the game."), args[0].c_str()));
+        ui::TheChat().AddError(Format(TR("Игрока %s нет в игре.", "There is no player %s in the game.", "Não existe um jogador %s na partida."), args[0].c_str()));
         return true;
     }
     if (who == 0xFF && Net().Peers().size() > 1) {
         std::string list;
         for (auto& [id, peer] : Net().Peers()) list += Format("%s/%s %d (%s)", list.empty() ? "" : ", ", cmd.c_str(), id, peer.name.c_str());
-        ui::TheChat().AddSystem(Format(TR("Кого? Напишите номер игрока: %s.", "Whom? Type the player's number: %s."), list.c_str()));
+        ui::TheChat().AddSystem(Format(TR("Кого? Напишите номер игрока: %s.", "Whom? Type the player's number: %s.", "Qual jogador? Digite o número do jogador: %s."), list.c_str()));
         return true;
     }
     const RemotePlayer* target = Players::Instance().Get(who);
     if (!target || !target->hasState) {
-        ui::TheChat().AddError(TR("Напарник ещё не в игре.", "Your partner is not in the game yet."));
+        ui::TheChat().AddError(TR("Напарник ещё не в игре.", "Your partner is not in the game yet.", "Seu parceiro ainda não entrou no jogo."));
         return true;
     }
     bool bring = cmd == "tphere";
     if (!Players::Instance().TeleportAllowed(*target, bring)) return true;
     std::string name = Net().PeerName(target->id);
     if (AskedOf(target->id) != g_asked.end()) {
-        ui::TheChat().AddError(Format(TR("Запрос игроку %s уже отправлен. Ждём ответа.", "The request to %s is sent. Waiting for the answer."),
+        ui::TheChat().AddError(Format(TR("Запрос игроку %s уже отправлен. Ждём ответа.", "The request to %s is sent. Waiting for the answer.", "Solicitação enviada para %s. Aguardando resposta."),
                                       name.c_str()));
         return true;
     }
     Send(bring ? OP_BRING : OP_GO, target->id);
     g_asked.push_back({target->id, bring, NowMs() + kAnswerMs});
-    ui::TheChat().AddSystem(Format(TR("Запрос отправлен игроку %s.", "Request sent to %s."), name.c_str()));
+    ui::TheChat().AddSystem(Format(TR("Запрос отправлен игроку %s.", "Request sent to %s.", "Solicitação enviada para %s."), name.c_str()));
     LOGI("Teleport request to %s (%s)", name.c_str(), cmd.c_str());
     return true;
 }
@@ -173,8 +173,8 @@ bool Key(bool yes) {
 std::string Text(std::string& hint) {
     DropStale();
     if (g_asking.empty()) return "";
-    hint = ui::AnswerHint(TR("да", "yes"), TR("нет", "no"));
-    return Format(g_asking.front().bring ? TR("%s зовёт вас к себе", "%s asks you over") : TR("%s просит переместиться к вам", "%s asks to come over"),
+    hint = ui::AnswerHint(TR("да", "yes", "sim"), TR("нет", "no", "não"));
+    return Format(g_asking.front().bring ? TR("%s зовёт вас к себе", "%s asks you over", "%s convida você") : TR("%s просит переместиться к вам", "%s asks to come over", "%s quer ir até você"),
                   Net().PeerName(g_asking.front().who).c_str());
 }
 

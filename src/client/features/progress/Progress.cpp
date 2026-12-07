@@ -945,7 +945,7 @@ public:
             Instance().SaveNow(true);
             Instance().KeepWeaponsOfSave();
             ui::TheChat().AddSystem(TR("Хост сохранил игру. Ваши деньги, навыки и внешность тоже сохранены.",
-                                       "The host saved the game. Your money, skills and look are saved too."));
+                                       "The host saved the game. Your money, skills and look are saved too.", "O anfitrião salvou o jogo. Seu dinheiro, habilidades e aparência também foram salvos."));
         });
     }
 
@@ -1051,15 +1051,15 @@ public:
                          Global(5347), Global(5348));
                 Global(5347) = Global(5348) = Global(5349) = 0;
                 ui::TheChat().AddSystem(fresh ? TR("Хост начал новую игру. Деньги, оружие, навыки и внешность у вас тоже начинаются заново.",
-                                                   "The host started a new game. Your money, weapons, skills and look start over too.")
+                                                   "The host started a new game. Your money, weapons, skills and look start over too.", "O anfitrião iniciou um novo jogo. Seu dinheiro, armas, habilidades e aparência também foram reiniciados.")
                                               : TR("Вы здесь впервые. Дальше деньги, навыки и внешность у вас будут свои.",
                                                    "You are here for the first time. From now on your money, skills and look "
-                                                   "are your own."));
+                                                   "are your own.", "Esta é sua primeira vez aqui. A partir de agora, você terá seu próprio dinheiro, habilidades e aparência."));
                 m_reset = false;
             } else if (ApplyProfile(m_profile, own, boughtOwn)) {
                 LOGI("Profile applied (%zu bytes)", m_profile.size());
                 m_quietUntil = now + 5000;
-                ui::TheChat().AddSystem(TR("Загружены ваши деньги, навыки и внешность.", "Your money, skills and look are loaded."));
+                ui::TheChat().AddSystem(TR("Загружены ваши деньги, навыки и внешность.", "Your money, skills and look are loaded.", "Seu dinheiro, habilidades e aparência foram carregados."));
             } else {
                 // A profile of a newer mod than this one (its version is past ours: the players went back to an older
                 // build) cannot be read here. It stays on the server as it is: the world's state played from now went
@@ -1072,7 +1072,7 @@ public:
                     ui::TheChat().AddError(TR("Ваш профиль у хоста сохранён более новой версией мода. Он останется как есть, а "
                                               "прогресс этой игры не сохранится. Обновите мод.",
                                               "Your profile on the host's side was saved by a newer version of the mod. It "
-                                              "stays as it is, and this game's progress will not be saved. Update the mod."));
+                                              "stays as it is, and this game's progress will not be saved. Update the mod.", "Seu perfil no anfitrião foi salvo por uma versão mais recente do mod. Ele será preservado, mas o progresso desta partida não será salvo. Atualize o mod."));
             }
             g_lookOwn = own || (!fresh && WearOwnLook(m_profile.empty()));
             if (!g_lookOwn) memcpy(g_givenKeys, me->ClothesDesc(), sizeof g_givenKeys);
@@ -1216,7 +1216,7 @@ public:
         GiveWeapons(GetPedRef(FindPlayerPed(0)), s.slots);
         SaveNow(true);
         ui::TheChat().AddSystem(TR("Хост загрузил игру. Ваше оружие снова как при его сохранении.",
-                                   "The host loaded a game. Your weapons are back as they were at that save."));
+                                   "The host loaded a game. Your weapons are back as they were at that save.", "O anfitrião carregou um jogo salvo. Suas armas foram restauradas ao estado daquele save."));
     }
 
     void SaveNow(bool always = false) {
@@ -1261,7 +1261,7 @@ void PartnerSaved() {
     if (!flow::InHostWorld() || flow::PhoneHost() || Progress::Instance().Kept()) return;
     Progress::Instance().SaveNow(true);
     ui::TheChat().AddSystem(TR("Ваши деньги, навыки и внешность сохранены и у хоста.",
-                               "Your money, skills and look are saved on the host's side too."));
+                               "Your money, skills and look are saved on the host's side too.", "Seu dinheiro, habilidades e aparência também foram salvos no anfitrião."));
 }
 
 struct Reg {

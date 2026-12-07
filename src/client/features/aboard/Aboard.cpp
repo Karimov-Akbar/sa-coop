@@ -426,7 +426,7 @@ bool Board(CVehicle* only) {
     Unseen(me, place.hidden);
     ShareAboard(true, nv->handle, o.x, o.y, o.z, side, range, weapon, place.hidden, sit ? place.pose : 0);
     ui::TheChat().AddSystem(TR("Вы на борту. Клавиша посадки в машину высадит вас. Клавиша смены камеры меняет вид.",
-                               "You are aboard. The enter key takes you off. The camera change key changes the view."));
+                               "You are aboard. The enter key takes you off. The camera change key changes the view.", "Você está a bordo. Pressione Enter para sair. Use a tecla de câmera para mudar a visão."));
     LOGI("Aboard %04X (model %d) at %.2f,%.2f,%.2f%s%s", nv->netId, nv->model, o.x, o.y, o.z, place.hidden ? ", hidden inside" : "",
          sit ? (place.pose == 2 ? ", seated on a bench" : ", seated") : "");
     return true;

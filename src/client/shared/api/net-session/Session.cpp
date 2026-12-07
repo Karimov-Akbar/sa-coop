@@ -4,12 +4,24 @@
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
 #include "shared/config/Config.h"
+#include "shared/api/net-session/ServerLocalization.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
 
 namespace coop {
 
 using namespace proto;
+
+static std::string ServerText(const std::string& ru,
+                              const std::string& en) {
+    if (en.empty() || Cfg().language == Language::Russian)
+        return ru;
+
+    if (Cfg().language == Language::PortugueseBrazil)
+        return i18n::PortugueseServerText(en);
+
+    return en;
+}
 
 Session& Net() {
     static Session s;
@@ -30,7 +42,7 @@ void Session::Connect(const std::string& host, uint16_t port, const std::string&
     m_state = State::Connecting;
     if (!m_net.Start(host, port)) {
         m_state = State::Failed;
-        m_failReason = TR("Не удалось запустить сеть.", "Could not start the network.");
+        m_failReason = TR("Не удалось запустить сеть.", "Could not start the network.", "Não foi possível inicializar a rede.");
     }
 }
 
@@ -60,7 +72,7 @@ const PeerInfo* Session::Peer(uint8_t id) const {
 std::string Session::PeerName(uint8_t id) const {
     if (id == m_myId) return m_nick;
     auto* p = Peer(id);
-    return p ? p->name : Format(TR("игрок %d", "player %d"), id);
+    return p ? p->name : Format(TR("игрок %d", "player %d", "jogador %d"), id);
 }
 
 void Session::SendChat(const std::string& text) {
@@ -118,10 +130,9 @@ void Session::Update() {
                 // open port gets us in
                 m_failReason = TR("Не удалось подключиться: нет связи с ntfy.sh, через который код приглашения открывает "
                                   "путь к хосту. Возможно, этот сайт недоступен в вашей сети. Попробуйте VPN или попросите "
-                                  "хоста открыть порт на роутере (UPnP или проброс порта).",
-                                  "Could not connect: ntfy.sh, through which the invite code opens the way to the host, cannot "
+                                  "хоста открыть порт на роутере (UPnP или проброс порта).", "Could not connect: ntfy.sh, through which the invite code opens the way to the host, cannot "
                                   "be reached. It may be blocked in your network. Try a VPN, or ask the host to open the port "
-                                  "on the router (UPnP or port forwarding).");
+                                  "on the router (UPnP or port forwarding).", "Não foi possível conectar: o ntfy.sh, utilizado pelo código de convite para estabelecer a conexão com o anfitrião, está inacessível. Ele pode estar bloqueado na sua rede. Tente uma VPN ou peça ao anfitrião para abrir a porta no roteador (UPnP ou redirecionamento de porta).");
             if (m_failReason.empty() && m_net.ViaCode()) {
                 // the code was read and the host told: the way it opens through the routers did not (a provider's NAT,
                 // mobile internet), which no firewall setting fixes (#13: Radmin VPN on, the firewall off)
@@ -129,21 +140,19 @@ void Session::Update() {
                 m_failReason = TR("Сервер не отвечает. Код приглашения сработал, но путь к хосту не открылся: обычно мешает роутер "
                                   "или мобильный интернет у одного из игроков. Помогут Radmin VPN или ZeroTier у обоих (тогда "
                                   "входите по их адресу) или проброс порта на роутере хоста (UDP, по умолчанию 7788). Брандмауэр и "
-                                  "антивирус хоста тоже стоит проверить.",
-                                  "The server does not answer. The invite code worked, but the way to the host did not open: "
+                                  "антивирус хоста тоже стоит проверить.", "The server does not answer. The invite code worked, but the way to the host did not open: "
                                   "usually a router or mobile internet on one side is in the way. Radmin VPN or ZeroTier on both "
                                   "sides (then join by their address) or a port forwarded on the host's router (UDP, 7788 by "
-                                  "default) will help. The host's firewall and antivirus are worth a check too.");
+                                  "default) will help. The host's firewall and antivirus are worth a check too.", "O servidor não responde. O código de convite funcionou, mas não foi possível estabelecer a conexão com o anfitrião. Geralmente isso ocorre por causa do roteador ou da internet móvel de um dos jogadores. Utilizem Radmin VPN ou ZeroTier nos dois computadores e conectem pelo endereço correspondente, ou configurem o redirecionamento de porta no roteador do anfitrião (UDP, porta 7788 por padrão). Verifiquem também o firewall e o antivírus do anfitrião.");
             }
             if (m_failReason.empty())
                 // the host's own game is in through 127.0.0.1: what keeps a friend out is mostly its firewall or antivirus
                 m_failReason = TR("Сервер не отвечает. Чаще всего к нему не пускает брандмауэр или антивирус хоста: пусть хост "
-                                  "создаст игру заново и подтвердит запрос Windows. Проверьте также адрес и порт.",
-                                  "The server does not answer. Most often the host's firewall or antivirus keeps you out: let the "
-                                  "host create the game again and confirm the Windows prompt. Also check the address and the port.");
+                                  "создаст игру заново и подтвердит запрос Windows. Проверьте также адрес и порт.", "The server does not answer. Most often the host's firewall or antivirus keeps you out: let the "
+                                  "host create the game again and confirm the Windows prompt. Also check the address and the port.", "O servidor não responde. Geralmente o firewall ou o antivírus do anfitrião impede a conexão. Peça para ele criar novamente a partida e confirmar a solicitação do Windows. Verifique também o endereço e a porta.");
         } else if (m_state == State::Online) {
             m_state = State::Failed;
-            if (m_failReason.empty()) m_failReason = TR("Соединение с сервером потеряно.", "Lost connection to the server.");
+            if (m_failReason.empty()) m_failReason = TR("Соединение с сервером потеряно.", "Lost connection to the server.", "Conexão com o servidor perdida.");
         }
         m_net.Stop();
         m_peers.clear();
@@ -169,20 +178,18 @@ void Session::HandleService(uint8_t id, Reader& r) {
             for (auto& p : w.players) m_peers[p.id] = PeerInfo{p.id, p.name, p.isHost, 0};
             m_state = State::Online;
             LOGI("Вошли на сервер \"%s\" как игрок %d, хост: %d", m_serverName.c_str(), m_myId, m_hostId);
-            chat.AddSystem(IsHost() ? TR("Сервер запущен. Вы хост.", "The server is up. You are the host.")
-                                    : Format(TR("Вы подключились к серверу «%s».", "You joined the server \"%s\"."),
+            chat.AddSystem(IsHost() ? TR("Сервер запущен. Вы хост.", "The server is up. You are the host.", "Servidor iniciado. Você é o anfitrião.")
+                                    : Format(TR("Вы подключились к серверу «%s».", "You joined the server \"%s\".", "Você entrou no servidor \"%s\"."),
                                              m_serverName.c_str()));
-            if (!w.motd.empty()) chat.Add(Cfg().english && !w.motdEn.empty() ? w.motdEn : w.motd, 0xFFA0C8FF);
+            if (!w.motd.empty()) chat.Add(ServerText(w.motd, w.motdEn), 0xFFA0C8FF);
             if (m_friendlyFire)
-                chat.AddSystem(TR("Урон по напарнику включён: вы можете ранить и убить друг друга.",
-                                  "Friendly fire is on: you can hurt and kill each other."));
+                chat.AddSystem(TR("Урон по напарнику включён: вы можете ранить и убить друг друга.", "Friendly fire is on: you can hurt and kill each other.", "O fogo amigo está ativado: vocês podem ferir e matar uns aos outros."));
             if (!m_partnerTeleport && !IsHost())
-                chat.AddSystem(TR("Хост запретил напарникам команды /tp и /tphere.", "The host turned /tp and /tphere off for partners."));
+                chat.AddSystem(TR("Хост запретил напарникам команды /tp и /tphere.", "The host turned /tp and /tphere off for partners.", "O anfitrião desativou os comandos /tp e /tphere para os parceiros."));
             if (m_sharedLife)
-                chat.AddSystem(TR("Общая жизнь включена: если напарник погибнет, миссия хоста провалится.",
-                                  "Shared life is on: if a partner dies, the host's mission fails."));
+                chat.AddSystem(TR("Общая жизнь включена: если напарник погибнет, миссия хоста провалится.", "Shared life is on: if a partner dies, the host's mission fails.", "A vida compartilhada está ativada: se um parceiro morrer, a missão do anfitrião falhará."));
             if (!m_partnerCheats && !IsHost())
-                chat.AddSystem(TR("Хост запретил напарникам чит-коды.", "The host turned cheat codes off for partners."));
+                chat.AddSystem(TR("Хост запретил напарникам чит-коды.", "The host turned cheat codes off for partners.", "O anfitrião desativou os códigos de trapaça para os parceiros."));
             if (m_phoneHost) LOGI("The host plays on a phone");
             if (onOnline) onOnline();
             break;
@@ -190,10 +197,10 @@ void Session::HandleService(uint8_t id, Reader& r) {
         case S_REJECT:
         case S_KICKED: {
             std::string reason = r.Str(), en = r.Str();
-            if (Cfg().english && !en.empty()) reason = en;
-            if (id == S_REJECT) m_failReason = Format(TR("Не удалось войти: %s.", "Could not join: %s."), reason.c_str());
-            else if (reason.empty()) m_failReason = TR("Вас выгнали с сервера.", "You were kicked from the server.");
-            else m_failReason = Format(TR("Вас выгнали с сервера: %s.", "You were kicked from the server: %s."), reason.c_str());
+            reason = ServerText(reason, en);
+            if (id == S_REJECT) m_failReason = Format(TR("Не удалось войти: %s.", "Could not join: %s.", "Não foi possível entrar: %s."), reason.c_str());
+            else if (reason.empty()) m_failReason = TR("Вас выгнали с сервера.", "You were kicked from the server.", "Você foi expulso do servidor.");
+            else m_failReason = Format(TR("Вас выгнали с сервера: %s.", "You were kicked from the server: %s.", "Você foi expulso do servidor: %s."), reason.c_str());
             LOGW("%s", m_failReason.c_str());
             // shown once: a failed connect by the flow, a kick by onOffline when the connection closes
             break;
@@ -228,7 +235,7 @@ void Session::HandleService(uint8_t id, Reader& r) {
             std::string text = r.Str(), en = r.Str();
             if (!r.Ok()) break;
             if (from == kServerId) {
-                chat.Add(Cfg().english && !en.empty() ? en : text, ui::RgbaToArgb(rgba));
+                chat.Add(ServerText(text, en), ui::RgbaToArgb(rgba));
             } else {
                 uint32_t nameColor = nameColour ? nameColour(from) : from == m_hostId ? 0xFF64B4FF : 0xFF78DC78;
                 char hex[16];
@@ -277,12 +284,11 @@ void Session::HandleService(uint8_t id, Reader& r) {
                 LOGE("Сохранение мира повреждено при передаче (crc %08X != %08X)", crc, m_worldCrc);
                 // asked again three times at most: a world too big to take (over 8 MB) came "damaged" for ever
                 if (++m_worldRetries <= 3) {
-                    chat.AddError(TR("Мир пришёл с ошибкой. Запрашиваем ещё раз...", "The world arrived damaged. Asking for it again..."));
+                    chat.AddError(TR("Мир пришёл с ошибкой. Запрашиваем ещё раз...", "The world arrived damaged. Asking for it again...", "O mundo recebido está corrompido. Solicitando novamente..."));
                     Writer w(C_WORLD_REQUEST);
                     Send(CH_BULK, w);
                 } else {
-                    chat.AddError(TR("Мир снова пришёл с ошибкой. Попробуйте подключиться заново.",
-                                     "The world arrived damaged again. Try to connect again."));
+                    chat.AddError(TR("Мир снова пришёл с ошибкой. Попробуйте подключиться заново.", "The world arrived damaged again. Try to connect again.", "O mundo recebido continua corrompido. Tente se conectar novamente."));
                 }
             } else {
                 m_worldRetries = 0;

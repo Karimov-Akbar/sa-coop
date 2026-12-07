@@ -200,7 +200,7 @@ void Chat::Render() {
         float ih = lh + 8 * s;
         g.Rect(x - 8 * s, iy, width + 16 * s, ih, 0xB0101010);
         g.RectOutline(x - 8 * s, iy, width + 16 * s, ih, 0xFF5A82C8);
-        const wchar_t* prefix = TR(L"Сказать: ", L"Say: ");
+        const wchar_t* prefix = TR(L"Сказать: ", L"Say: ", L"Dizer: ");
         std::wstring shown = prefix + m_input;
         float prefixW = g.TextWidthW(FONT_NORMAL, prefix);
         // scroll the input horizontally if it is too long

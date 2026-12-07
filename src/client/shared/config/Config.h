@@ -3,11 +3,25 @@
 
 namespace coop {
 
+enum class Language {
+    Russian,
+    English,
+    PortugueseBrazil
+};
+
+inline const char* LanguageCode(Language language) {
+    switch (language) {
+        case Language::English: return "en";
+        case Language::PortugueseBrazil: return "pt-BR";
+        default: return "ru";
+    }
+}
+
 // Client settings, coop\coop.ini (written by the launcher, editable by hand).
 struct ClientConfig {
     // [player]
     std::string nickname = "Player";
-    bool english = false;             // language = en: the interface in English instead of Russian
+    Language language = Language::Russian;             // language = en: the interface in English instead of Russian
     std::string skin;                 // worn instead of CJ (features/skins): a model's number or an own skin's file, empty: CJ
 
     // [connect]
@@ -80,4 +94,8 @@ ClientConfig& Cfg();
 }  // namespace coop
 
 // A text of the interface in both languages, where it is used: TR("Подключиться", "Connect").
-#define TR(ru, en) (::coop::Cfg().english ? (en) : (ru))
+// Untranslated Portuguese messages fall back to English.
+#define COOP_TR2(ru, en) (::coop::Cfg().language == ::coop::Language::Russian ? (ru) : (en))
+#define COOP_TR3(ru, en, pt) (::coop::Cfg().language == ::coop::Language::PortugueseBrazil ? (pt) : COOP_TR2(ru, en))
+#define COOP_TR_PICK(_1, _2, _3, NAME, ...) NAME
+#define TR(...) COOP_TR_PICK(__VA_ARGS__, COOP_TR3, COOP_TR2)(__VA_ARGS__)
