@@ -77,9 +77,14 @@ def install(args):
         if not (game / name).is_file():
             raise RuntimeError(f"Missing game file: {name}")
 
+    existing_names = {
+        item.name.casefold(): item
+        for item in game.iterdir()
+    }
+
     for name in ("coop", "coop.asi"):
         target = game / name
-        if target.exists() or target.is_symlink():
+        if name.casefold() in existing_names:
             raise RuntimeError(
                 f"Existing installation detected: {target}"
             )
@@ -96,6 +101,7 @@ def install(args):
     with zipfile.ZipFile(archive) as package:
         selected = []
         seen = set()
+        nodes = {}
 
         for entry in package.infolist():
             name = entry.filename
@@ -112,6 +118,46 @@ def install(args):
                 or name.startswith("coop/")
             ):
                 continue
+
+            canonical = path.as_posix()
+
+            if entry.is_dir():
+                canonical += "/"
+
+            if name != canonical:
+                raise RuntimeError(
+                    f"Noncanonical archive path: {name}"
+                )
+
+            folded = path.as_posix().casefold()
+            reserved = "coop/.sa-coop-linux.json"
+
+            if (
+                folded == reserved
+                or folded.startswith(reserved + "/")
+            ):
+                raise RuntimeError(
+                    f"Reserved manifest path: {name}"
+                )
+
+            for index in range(1, len(path.parts) + 1):
+                node = PurePosixPath(*path.parts[:index])
+                spelling = node.as_posix()
+                key = spelling.casefold()
+
+                is_directory = (
+                    index < len(path.parts)
+                    or entry.is_dir()
+                )
+
+                value = (spelling, is_directory)
+
+                if key in nodes and nodes[key] != value:
+                    raise RuntimeError(
+                        f"Archive path conflict: {spelling}"
+                    )
+
+                nodes[key] = value
 
             mode = entry.external_attr >> 16
 

@@ -334,5 +334,93 @@ class LifecycleTests(unittest.TestCase):
         )
 
 
+
+    def test_15_reject_case_insensitive_existing_mod(self):
+        existing = self.game / "COOP.ASI"
+        existing.write_bytes(b"existing-mod")
+
+        self.run_tool(
+            "install.py",
+            "--archive", self.archive,
+            "--existing-loader",
+            "--apply",
+            expected=1,
+        )
+
+        self.assertEqual(
+            existing.read_bytes(),
+            b"existing-mod",
+        )
+
+        self.assertFalse((self.game / "coop.asi").exists())
+
+    def test_16_reject_case_conflict_in_archive(self):
+        with zipfile.ZipFile(self.archive, "a") as package:
+            package.writestr(
+                "coop/PACKS/another.dat",
+                b"conflict",
+            )
+
+        self.run_tool(
+            "install.py",
+            "--archive", self.archive,
+            "--existing-loader",
+            "--apply",
+            expected=1,
+        )
+
+        self.assertFalse((self.game / "coop").exists())
+
+    def test_17_reject_file_directory_conflict(self):
+        with zipfile.ZipFile(self.archive, "a") as package:
+            package.writestr(
+                "coop/packs",
+                b"not-a-directory",
+            )
+
+        self.run_tool(
+            "install.py",
+            "--archive", self.archive,
+            "--existing-loader",
+            "--apply",
+            expected=1,
+        )
+
+        self.assertFalse((self.game / "coop").exists())
+
+    def test_18_reject_noncanonical_path(self):
+        with zipfile.ZipFile(self.archive, "a") as package:
+            package.writestr(
+                "coop//invalid.dat",
+                b"invalid",
+            )
+
+        self.run_tool(
+            "install.py",
+            "--archive", self.archive,
+            "--existing-loader",
+            "--apply",
+            expected=1,
+        )
+
+        self.assertFalse((self.game / "coop").exists())
+
+    def test_19_reject_reserved_manifest(self):
+        with zipfile.ZipFile(self.archive, "a") as package:
+            package.writestr(
+                "coop/.sa-coop-linux.json",
+                b"fake-manifest",
+            )
+
+        self.run_tool(
+            "install.py",
+            "--archive", self.archive,
+            "--existing-loader",
+            expected=1,
+        )
+
+        self.assertFalse((self.game / "coop").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
