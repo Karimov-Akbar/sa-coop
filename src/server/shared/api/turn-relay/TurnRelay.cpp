@@ -1,7 +1,18 @@
 #include "shared/api/turn-relay/TurnRelay.h"
 
+#ifdef _WIN32
 #include <bcrypt.h>
 #include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#include <netdb.h>
+#include <arpa/inet.h>
+#include <poll.h>
+#include <unistd.h>
+#include <openssl/evp.h>
+#endif
+
+#include <cstring>
 
 #include <algorithm>
 #include <random>
@@ -28,13 +39,83 @@ enum : uint16_t {
 };
 using Bytes = std::vector<uint8_t>;
 
-void BigBuffers(SOCKET s) {  // a burst of the server's datagrams overflowed the default buffers and was dropped
+void CloseSocket(RelaySocket& socket) {
+    if (socket == kInvalidRelaySocket)
+        return;
+
+#ifdef _WIN32
+    closesocket(socket);
+#else
+    close(socket);
+#endif
+
+    socket = kInvalidRelaySocket;
+}
+
+std::set<RelaySocket> WaitReadable(
+    const std::vector<RelaySocket>& sockets,
+    int timeoutMs
+) {
+    std::set<RelaySocket> ready;
+
+#ifdef _WIN32
+    fd_set fds;
+    FD_ZERO(&fds);
+
+    for (auto socket : sockets) {
+        if (socket != kInvalidRelaySocket)
+            FD_SET(socket, &fds);
+    }
+
+    timeval tv{
+        timeoutMs / 1000,
+        (timeoutMs % 1000) * 1000
+    };
+
+    if (select(0, &fds, nullptr, nullptr, &tv) > 0) {
+        for (auto socket : sockets) {
+            if (socket != kInvalidRelaySocket &&
+                FD_ISSET(socket, &fds))
+                ready.insert(socket);
+        }
+    }
+#else
+    std::vector<pollfd> fds;
+
+    for (auto socket : sockets) {
+        if (socket != kInvalidRelaySocket)
+            fds.push_back({socket, POLLIN, 0});
+    }
+
+    if (poll(fds.data(), fds.size(), timeoutMs) > 0) {
+        for (const auto& fd : fds) {
+            if (fd.revents & POLLIN)
+                ready.insert(fd.fd);
+        }
+    }
+#endif
+
+    return ready;
+}
+
+enum class DigestAlgorithm { MD5, SHA1 };
+
+void BigBuffers(RelaySocket s) {  // a burst of the server's datagrams overflowed the default buffers and was dropped
     int size = 1 << 20;
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char*)&size, sizeof(size));
     setsockopt(s, SOL_SOCKET, SO_SNDBUF, (const char*)&size, sizeof(size));
 }
 
-Bytes Digest(LPCWSTR alg, const Bytes* hmacKey, const void* data, size_t len) {
+Bytes Digest(
+    DigestAlgorithm algorithm,
+    const Bytes* hmacKey,
+    const void* data,
+    size_t len
+) {
+#ifdef _WIN32
+    LPCWSTR alg = algorithm == DigestAlgorithm::MD5
+        ? BCRYPT_MD5_ALGORITHM
+        : BCRYPT_SHA1_ALGORITHM;
     Bytes out;
     BCRYPT_ALG_HANDLE a = nullptr;
     BCRYPT_HASH_HANDLE h = nullptr;
@@ -50,6 +131,55 @@ Bytes Digest(LPCWSTR alg, const Bytes* hmacKey, const void* data, size_t len) {
     if (h) BCryptDestroyHash(h);
     if (a) BCryptCloseAlgorithmProvider(a, 0);
     return out;
+#else
+    unsigned char output[EVP_MAX_MD_SIZE]{};
+
+    if (hmacKey) {
+        size_t length = 0;
+
+        const char* name = algorithm == DigestAlgorithm::MD5
+            ? "MD5"
+            : "SHA1";
+
+        if (!EVP_Q_mac(
+            nullptr,
+            "HMAC",
+            nullptr,
+            name,
+            nullptr,
+            hmacKey->data(),
+            hmacKey->size(),
+            static_cast<const unsigned char*>(data),
+            len,
+            output,
+            sizeof(output),
+            &length
+        )) {
+            return {};
+        }
+
+        return Bytes(output, output + length);
+    }
+
+    const EVP_MD* digest = algorithm == DigestAlgorithm::MD5
+        ? EVP_md5()
+        : EVP_sha1();
+
+    unsigned int length = 0;
+
+    if (EVP_Digest(
+        data,
+        len,
+        output,
+        &length,
+        digest,
+        nullptr
+    ) != 1) {
+        return {};
+    }
+
+    return Bytes(output, output + length);
+#endif
 }
 
 Bytes Attr(uint16_t type, const void* v, size_t n) {
@@ -112,7 +242,10 @@ Bytes Build(uint16_t type, const uint8_t tx[12], const std::vector<Bytes>& attrs
     auto setLen = [&](size_t n) { m[2] = (uint8_t)(n >> 8), m[3] = (uint8_t)n; };
     if (key) {
         setLen(m.size() - 20 + 24);
-        Bytes mac = Digest(BCRYPT_SHA1_ALGORITHM, key, m.data(), m.size());
+        Bytes mac = Digest(DigestAlgorithm::SHA1, key, m.data(), m.size());
+        if (mac.size() != 20)
+            return {};
+
         Bytes a = Attr(A_INTEGRITY, mac.data(), mac.size());
         m.insert(m.end(), a.begin(), a.end());
     }
@@ -216,14 +349,16 @@ bool TurnRelay::Request(uint16_t method, const std::vector<Bytes>& attrs, Bytes*
             all.push_back(AttrStr(A_NONCE, m_nonce));
         }
         Bytes msg = Build(method, tx, all, auth ? &m_key : nullptr);
+
+        if (msg.empty()) {
+            LOGW("TURN: message authentication failed");
+            return false;
+        }
         sendto(m_sock, (const char*)msg.data(), (int)msg.size(), 0, (sockaddr*)&m_server, sizeof(m_server));
         uint64_t deadline = NowMs() + 2000;
         while (NowMs() < deadline && !m_quit) {
-            fd_set fds;
-            FD_ZERO(&fds);
-            FD_SET(m_sock, &fds);
-            timeval tv{0, 100000};
-            if (select(0, &fds, nullptr, nullptr, &tv) <= 0) continue;
+            if (!WaitReadable({m_sock}, 100).count(m_sock))
+                continue;
             uint8_t buf[2048];
             int n = recv(m_sock, (char*)buf, sizeof(buf), 0);
             Parsed p;
@@ -241,7 +376,12 @@ bool TurnRelay::Request(uint16_t method, const std::vector<Bytes>& attrs, Bytes*
                 m_nonce.assign(p.attrs[A_NONCE].begin(), p.attrs[A_NONCE].end());
                 if (p.attrs.count(A_REALM)) m_realm.assign(p.attrs[A_REALM].begin(), p.attrs[A_REALM].end());
                 std::string k = m_user + ":" + m_realm + ":" + m_password;
-                m_key = Digest(BCRYPT_MD5_ALGORITHM, nullptr, k.data(), k.size());
+                m_key = Digest(DigestAlgorithm::MD5, nullptr, k.data(), k.size());
+
+                if (m_key.size() != 16) {
+                    LOGW("TURN: credential digest failed");
+                    return false;
+                }
                 if (code == 401 && auth) {
                     LOGW("TURN: неверные учётные данные");
                     return false;
@@ -268,15 +408,27 @@ void TurnRelay::OnTurnPacket(const uint8_t* data, size_t len) {
     if (!Parse(data, len, p) || p.type != DATA_IND || !p.attrs.count(A_DATA) || !ParseXorAddr(p.attrs[A_PEER], from)) return;
     uint64_t key = (uint64_t)ntohl(from.sin_addr.s_addr) << 16 | ntohs(from.sin_port);
     Peer& peer = m_peers[key];
-    if (peer.local == INVALID_SOCKET) {
+    if (peer.local == kInvalidRelaySocket) {
         // a new friend: its own socket towards the game port, ENet sees it as 127.0.0.1:<port>
         peer.local = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+        if (peer.local == kInvalidRelaySocket) {
+            m_peers.erase(key);
+            LOGW("TURN: peer socket creation failed");
+            return;
+        }
+
         BigBuffers(peer.local);
         sockaddr_in game{};
         game.sin_family = AF_INET;
         game.sin_port = htons(m_gamePort);
         game.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        connect(peer.local, (sockaddr*)&game, sizeof(game));
+        if (connect(peer.local, (sockaddr*)&game, sizeof(game)) != 0) {
+            CloseSocket(peer.local);
+            m_peers.erase(key);
+            LOGW("TURN: peer socket connection failed");
+            return;
+        }
         peer.addr = from;
         peer.reportMs = NowMs();
         char ip[32];
@@ -313,11 +465,17 @@ void TurnRelay::RefreshPermissions() {
 void TurnRelay::Thread() {
     if (!Credentials()) return;
     m_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+    if (m_sock == kInvalidRelaySocket) {
+        LOGW("TURN: socket creation failed");
+        return;
+    }
+
     BigBuffers(m_sock);
     Bytes resp;
     if (!Request(ALLOCATE, {Attr(A_TRANSPORT, "\x11\0\0\0", 4)}, &resp)) {
         LOGW("TURN: не удалось получить адрес ретранслятора у %s", m_host.c_str());
-        closesocket(m_sock);
+        CloseSocket(m_sock);
         return;
     }
     Parsed p;
@@ -328,7 +486,7 @@ void TurnRelay::Thread() {
         m_lifetime = (uint32_t)l[0] << 24 | l[1] << 16 | l[2] << 8 | l[3];
     }
     if (!ParseXorAddr(p.attrs[A_RELAYED], relayed)) {
-        closesocket(m_sock);
+        CloseSocket(m_sock);
         return;
     }
     {
@@ -340,19 +498,21 @@ void TurnRelay::Thread() {
 
     uint64_t refreshAt = NowMs() + std::max<uint32_t>(m_lifetime, 120) * 500, permissionsAt = NowMs() + 240000;
     while (!m_quit) {
-        fd_set fds;
-        FD_ZERO(&fds);
-        FD_SET(m_sock, &fds);
-        for (auto& [k, peer] : m_peers) FD_SET(peer.local, &fds);
-        timeval tv{0, 100000};
-        if (select(0, &fds, nullptr, nullptr, &tv) > 0) {
+        std::vector<RelaySocket> sockets{m_sock};
+
+        for (auto& [k, peer] : m_peers)
+            sockets.push_back(peer.local);
+
+        const auto ready = WaitReadable(sockets, 100);
+
+        if (!ready.empty()) {
             uint8_t buf[4096];
-            if (FD_ISSET(m_sock, &fds)) {
+            if (ready.count(m_sock)) {
                 int n = recv(m_sock, (char*)buf, sizeof(buf), 0);
                 if (n > 0) OnTurnPacket(buf, (size_t)n);
             }
             for (auto& [k, peer] : m_peers) {
-                if (!FD_ISSET(peer.local, &fds)) continue;
+                if (!ready.count(peer.local)) continue;
                 int n = recv(peer.local, (char*)buf, sizeof(buf), 0);
                 if (n <= 0) continue;
                 SendIndication(peer.addr, buf, (size_t)n);  // game -> friend
@@ -367,8 +527,8 @@ void TurnRelay::Thread() {
             char ip[32];
             inet_ntop(AF_INET, &peer.addr.sin_addr, ip, sizeof(ip));
             LOGI("TURN: %s:%u за %u с: другу %u пакетов (%llu КБ, до %u байт), от друга %u (%llu КБ)", nat::IpForLog(ip).c_str(),
-                 ntohs(peer.addr.sin_port), (unsigned)((now - peer.reportMs) / 1000), peer.toCount, peer.toBytes / 1024,
-                 peer.toMax, peer.fromCount, peer.fromBytes / 1024);
+                 ntohs(peer.addr.sin_port), (unsigned)((now - peer.reportMs) / 1000), peer.toCount, static_cast<unsigned long long>(peer.toBytes / 1024),
+                 peer.toMax, peer.fromCount, static_cast<unsigned long long>(peer.fromBytes / 1024));
             peer.toCount = peer.fromCount = peer.toMax = 0;
             peer.toBytes = peer.fromBytes = 0;
             peer.reportMs = now;
@@ -388,7 +548,7 @@ void TurnRelay::Thread() {
         }
         for (auto it = m_peers.begin(); it != m_peers.end();) {  // friends that left
             if (now - it->second.lastMs > 120000) {
-                closesocket(it->second.local);
+                CloseSocket(it->second.local);
                 it = m_peers.erase(it);
             } else {
                 ++it;
@@ -396,9 +556,9 @@ void TurnRelay::Thread() {
         }
     }
     Request(REFRESH, {AttrU32(A_LIFETIME, 0)}, nullptr);  // give the allocation back
-    for (auto& [k, peer] : m_peers) closesocket(peer.local);
+    for (auto& [k, peer] : m_peers) CloseSocket(peer.local);
     m_peers.clear();
-    closesocket(m_sock);
+    CloseSocket(m_sock);
 }
 
 }  // namespace coop::server

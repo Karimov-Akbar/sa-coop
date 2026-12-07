@@ -5,8 +5,22 @@
 //                   [--friendly-fire 0|1] [--partner-teleport 0|1] [--shared-life 0|1] [--partner-cheats 0|1]
 //                   [--config server.ini]
 //                   [--data <dir>]
+#ifdef _WIN32
 #include <windows.h>
 #include <mmsystem.h>
+#else
+#include <csignal>
+#include <atomic>
+#include <chrono>
+#include <poll.h>
+#include <unistd.h>
+#include <cerrno>
+#endif
+
+#include <cstring>
+#include <cstdlib>
+#include <cwchar>
+#include <vector>
 
 #include <cstdio>
 #include <filesystem>
@@ -24,6 +38,7 @@ using namespace coop;
 
 static server::Server g_server;
 
+#ifdef _WIN32
 static BOOL WINAPI CtrlHandler(DWORD type) {
     if (type == CTRL_C_EVENT || type == CTRL_CLOSE_EVENT || type == CTRL_BREAK_EVENT) {
         g_server.Stop();
@@ -32,6 +47,17 @@ static BOOL WINAPI CtrlHandler(DWORD type) {
     }
     return FALSE;
 }
+
+
+#else
+
+static volatile std::sig_atomic_t g_signalStop = 0;
+
+static void StopSignal(int) {
+    g_signalStop = 1;
+}
+
+#endif
 
 static void WriteDefaultConfig(const std::wstring& path) {
     const char* text =
@@ -63,6 +89,7 @@ static void WriteDefaultConfig(const std::wstring& path) {
     WriteFileBytes(path, text, strlen(text));
 }
 
+#ifdef _WIN32
 static bool Writable(const std::wstring& dir) {
     EnsureDirectory(dir);
     std::wstring probe = dir + L"write-test.tmp";
@@ -115,11 +142,70 @@ static int ProbeAudio() {
     return 0;
 }
 
-int wmain(int argc, wchar_t** argv) {
+
+#else
+
+static bool Writable(const std::wstring& dir) {
+    EnsureDirectory(dir);
+
+    std::string probe =
+        NativePath(dir + L"write-test.XXXXXX");
+
+    int fd = mkstemp(probe.data());
+
+    if (fd < 0)
+        return false;
+
+    unlink(probe.c_str());
+    close(fd);
+
+    return true;
+}
+
+static std::wstring UserDataDir(const std::wstring&) {
+    std::string base;
+
+    if (const char* xdg = std::getenv("XDG_DATA_HOME");
+        xdg && xdg[0] == '/') {
+        base = xdg;
+    } else if (const char* home = std::getenv("HOME");
+               home && home[0] == '/') {
+        base = std::string(home) + "/.local/share";
+    } else {
+        return {};
+    }
+
+    auto directory = Utf8ToWide(
+        base + "/sa-coop/server-data/"
+    );
+
+    return Writable(directory) ? directory : L"";
+}
+
+#endif
+
+static int ServerMain(int argc, wchar_t** argv) {
+#ifdef _WIN32
     if (argc == 2 && !wcscmp(argv[1], L"--probe-audio")) return ProbeAudio();
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
     SetConsoleTitleW(L"SA:COOP server");
+#else
+    if (argc == 2 && !wcscmp(argv[1], L"--probe-audio")) {
+        std::fprintf(stderr, "Windows audio probe is not supported on Linux.\\n");
+        return 2;
+    }
+
+    struct sigaction action{};
+    action.sa_handler = StopSignal;
+    sigemptyset(&action.sa_mask);
+
+    if (sigaction(SIGINT, &action, nullptr) != 0 ||
+        sigaction(SIGTERM, &action, nullptr) != 0) {
+        std::perror("sigaction");
+        return 1;
+    }
+#endif
 
     std::wstring dir = ModuleDir();
     std::wstring configPath = dir + L"server.ini";
@@ -132,9 +218,25 @@ int wmain(int argc, wchar_t** argv) {
             if (!dataDir.empty() && dataDir.back() != L'\\') dataDir += L'\\';
         }
     }
+#ifndef _WIN32
+    dataDir = Utf8ToWide(NativePath(dataDir));
+    configPath = Utf8ToWide(NativePath(configPath));
+
+    if (dataDir.empty()) {
+        std::fprintf(stderr, "Invalid data directory\\n");
+        return 1;
+    }
+#endif
+
     std::wstring wantedDir = dataDir;
     if (!Writable(dataDir))
         if (std::wstring own = UserDataDir(dataDir); !own.empty()) dataDir = own;
+#ifndef _WIN32
+    if (!Writable(dataDir)) {
+        std::fprintf(stderr, "Server data directory is not writable\\n");
+        return 1;
+    }
+#endif
     log::Open(dataDir + L"server.log", true);
     if (dataDir != wantedDir) LOGW("Нет записи в %s: данные сервера в %s", WideToUtf8(wantedDir).c_str(), WideToUtf8(dataDir).c_str());
 
@@ -177,9 +279,12 @@ int wmain(int argc, wchar_t** argv) {
     LOGI("%s сервер %s (протокол %u)", COOP_NAME, COOP_VERSION_STR, kProtocolVersion);
     if (!g_server.Start(cfg)) {
         LOGE("Сервер не запущен. Нажмите Enter для выхода.");
+#ifdef _WIN32
         getchar();
+#endif
         return 1;
     }
+#ifdef _WIN32
     SetConsoleCtrlHandler(CtrlHandler, TRUE);
     // The game that started this server asks it to stop by this event (its StopServerProcess): killed outright, the
     // server never took its port forward off the router.
@@ -204,6 +309,119 @@ int wmain(int argc, wchar_t** argv) {
     });
     input.detach();
 
+
+#else
+
+    LOGI("Console commands: players, kick, say, quit");
+
+    std::atomic<bool> finished{false};
+
+    std::thread input([&finished] {
+        bool stdinOpen = true;
+        std::string pending;
+
+        while (!finished) {
+            if (g_signalStop) {
+                g_server.Stop();
+                return;
+            }
+
+            if (!stdinOpen) {
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(100)
+                );
+                continue;
+            }
+
+            pollfd fd{STDIN_FILENO, POLLIN, 0};
+
+            int ready = poll(&fd, 1, 100);
+
+            if (ready < 0) {
+                if (errno == EINTR) continue;
+                stdinOpen = false;
+                continue;
+            }
+
+            if (ready == 0)
+                continue;
+
+            if (!(fd.revents & (POLLIN | POLLHUP))) {
+                stdinOpen = false;
+                continue;
+            }
+
+            char buffer[512];
+
+            ssize_t length = read(
+                STDIN_FILENO, buffer, sizeof(buffer)
+            );
+
+            if (length < 0 && errno == EINTR)
+                continue;
+
+            if (length <= 0) {
+                stdinOpen = false;
+                continue;
+            }
+
+            pending.append(buffer, static_cast<size_t>(length));
+
+            size_t nl;
+
+            while ((nl = pending.find('\n')) != std::string::npos) {
+                std::string line = pending.substr(0, nl);
+                pending.erase(0, nl + 1);
+
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+
+                if (!line.empty())
+                    g_server.QueueConsoleCommand(line);
+            }
+
+            if (pending.size() > 65536)
+                pending.clear();
+        }
+    });
+
+#endif
+
     g_server.Run();
+
+#ifndef _WIN32
+    finished = true;
+    input.join();
+#endif
+
     return 0;
 }
+
+
+#ifdef _WIN32
+
+int wmain(int argc, wchar_t** argv) {
+    return ServerMain(argc, argv);
+}
+
+#else
+
+int main(int argc, char** argv) {
+    std::vector<std::wstring> storage;
+    storage.reserve(argc);
+
+    for (int i = 0; i < argc; ++i)
+        storage.push_back(Utf8ToWide(argv[i]));
+
+    std::vector<wchar_t*> wide;
+    wide.reserve(argc + 1);
+
+    for (auto& value : storage)
+        wide.push_back(value.data());
+
+    wide.push_back(nullptr);
+
+    return ServerMain(argc, wide.data());
+}
+
+#endif

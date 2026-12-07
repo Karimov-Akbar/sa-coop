@@ -1,0 +1,84 @@
+FROM docker.io/library/ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        clang \
+        g++ \
+        cmake \
+        ninja-build \
+        libcurl4-openssl-dev \
+        libssl-dev \
+        qt6-base-dev \
+        qt6-wayland \
+        ca-certificates \
+        curl \
+        file \
+        binutils \
+        desktop-file-utils \
+        patchelf \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+COPY src/common/ src/common/
+COPY src/server/ src/server/
+COPY third_party/enet/ third_party/enet/
+COPY tools/linux/ tools/linux/
+COPY LICENSE LICENSE
+
+RUN cmake -S tools/linux/server -B /build/server \
+        -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_C_COMPILER=clang \
+        -DCMAKE_CXX_COMPILER=clang++ \
+    && cmake --build /build/server --parallel 2 \
+    && ctest --test-dir /build/server --output-on-failure
+
+RUN cmake -S tools/linux/launcher -B /build/launcher \
+        -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+    && cmake --build /build/launcher --parallel 2
+
+RUN mkdir -p /AppDir /out /packager \
+    && DESTDIR=/AppDir cmake --install /build/launcher \
+    && install -m 0755 /build/server/coop-server \
+        /AppDir/usr/bin/coop-server \
+    && install -Dm644 LICENSE \
+        /AppDir/usr/share/licenses/sa-coop/LICENSE \
+    && install -Dm644 third_party/enet/LICENSE \
+        /AppDir/usr/share/licenses/sa-coop/ENet.txt
+
+WORKDIR /packager
+
+RUN curl -fL --retry 3 \
+        -o linuxdeploy-x86_64.AppImage \
+        https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+    && curl -fL --retry 3 \
+        -o linuxdeploy-plugin-qt-x86_64.AppImage \
+        https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage \
+    && chmod +x *.AppImage
+
+COPY tools/linux/package/sa-coop-launcher.desktop /packager/
+COPY tools/linux/package/sa-coop-launcher.svg /packager/
+
+ENV APPIMAGE_EXTRACT_AND_RUN=1
+ENV QMAKE=/usr/bin/qmake6
+ENV ARCH=x86_64
+ENV LDAI_OUTPUT=/out/SA-COOP-Linux-0.7.0-alpha.1-x86_64.AppImage
+
+RUN rm -f /AppDir/usr/share/applications/sa-coop-launcher.desktop \
+    && ./linuxdeploy-x86_64.AppImage \
+        --appdir /AppDir \
+        --executable /AppDir/usr/bin/sa-coop-launcher \
+        --executable /AppDir/usr/bin/coop-server \
+        --desktop-file sa-coop-launcher.desktop \
+        --icon-file sa-coop-launcher.svg \
+        --plugin qt \
+        --output appimage
+
+RUN test -s "$LDAI_OUTPUT"
+
+CMD ["/bin/true"]

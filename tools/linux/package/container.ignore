@@ -1,0 +1,13 @@
+**
+!src/
+!src/common/
+!src/common/**
+!src/server/
+!src/server/**
+!third_party/
+!third_party/enet/
+!third_party/enet/**
+!tools/
+!tools/linux/
+!tools/linux/**
+!LICENSE

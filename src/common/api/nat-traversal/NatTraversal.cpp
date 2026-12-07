@@ -1,9 +1,23 @@
 #include "common/api/nat-traversal/NatTraversal.h"
 
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <unistd.h>
+#include <poll.h>
+#include <curl/curl.h>
+#include <chrono>
+#endif
+
+#include <cstdlib>
+#include <cctype>
 
 #include <algorithm>
 #include <cstring>
@@ -13,6 +27,25 @@
 #include "common/lib/util/Util.h"
 
 namespace coop::nat {
+
+#ifdef _WIN32
+using NatSocket = SOCKET;
+using SocketLength = int;
+constexpr NatSocket kInvalidSocket = INVALID_SOCKET;
+#else
+using NatSocket = int;
+using SocketLength = socklen_t;
+constexpr NatSocket kInvalidSocket = -1;
+#endif
+
+static void CloseSocket(NatSocket socket) {
+    if (socket == kInvalidSocket) return;
+#ifdef _WIN32
+    closesocket(socket);
+#else
+    close(socket);
+#endif
+}
 
 // ============================================================================ helpers
 std::string IpToString(uint32_t ipNet) {
@@ -36,18 +69,19 @@ bool Endpoint::Parse(const std::string& s, Endpoint& out) {
 }
 
 static void EnsureWinsock() {
-    static bool done = false;
-    if (!done) {
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
-        done = true;
-    }
+#ifdef _WIN32
+    static const bool done = [] {
+        WSADATA wsa{};
+        return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
+    }();
+    (void)done;
+#endif
 }
 
 uint32_t LocalIp() {
     EnsureWinsock();
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) return 0;
+    NatSocket s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s == kInvalidSocket) return 0;
     sockaddr_in to{};
     to.sin_family = AF_INET;
     to.sin_port = htons(53);
@@ -56,10 +90,10 @@ uint32_t LocalIp() {
     // connect() on UDP sends nothing, it only selects the outgoing interface
     if (connect(s, (sockaddr*)&to, sizeof(to)) == 0) {
         sockaddr_in me{};
-        int len = sizeof(me);
+        SocketLength len = sizeof(me);
         if (getsockname(s, (sockaddr*)&me, &len) == 0) ip = me.sin_addr.s_addr;
     }
-    closesocket(s);
+    CloseSocket(s);
     return ip;
 }
 
@@ -129,13 +163,14 @@ static bool ParseUrl(const std::string& url, Url& u) {
     return !u.host.empty();
 }
 
+#ifdef _WIN32
 static std::string RawHttp(const Url& u, const std::string& request, int timeoutMs) {
     EnsureWinsock();
     addrinfo hints{}, *res = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     if (getaddrinfo(u.host.c_str(), std::to_string(u.port).c_str(), &hints, &res) != 0 || !res) return "";
-    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    NatSocket s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     DWORD to = (DWORD)timeoutMs;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof(to));
     setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&to, sizeof(to));
@@ -149,7 +184,7 @@ static std::string RawHttp(const Url& u, const std::string& request, int timeout
             if (out.size() > 512 * 1024) break;
         }
     }
-    closesocket(s);
+    CloseSocket(s);
     freeaddrinfo(res);
     return out;
 }
@@ -176,12 +211,14 @@ static std::string HttpBody(const std::string& resp, int* status = nullptr) {
     return body;
 }
 
+#endif
+
 // ============================================================================ UPnP IGD
 static std::vector<std::string> SsdpDiscover(int timeoutMs) {
     EnsureWinsock();
     std::vector<std::string> locations;
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) return locations;
+    NatSocket s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (s == kInvalidSocket) return locations;
     sockaddr_in local{};
     local.sin_family = AF_INET;
     local.sin_addr.s_addr = LocalIp();  // send from the interface that has the default route
@@ -204,11 +241,17 @@ static std::vector<std::string> SsdpDiscover(int timeoutMs) {
     uint64_t end = NowMs() + (uint64_t)timeoutMs;
     char buf[2048];
     while (NowMs() < end) {
+#ifdef _WIN32
         fd_set fds;
         FD_ZERO(&fds);
         FD_SET(s, &fds);
         timeval tv{0, 100 * 1000};
         if (select(0, &fds, nullptr, nullptr, &tv) <= 0) continue;
+#else
+        pollfd fd{s, POLLIN, 0};
+        if (poll(&fd, 1, 100) <= 0 || !(fd.revents & POLLIN))
+            continue;
+#endif
         int n = recv(s, buf, sizeof(buf) - 1, 0);
         if (n <= 0) continue;
         buf[n] = 0;
@@ -219,9 +262,21 @@ static std::vector<std::string> SsdpDiscover(int timeoutMs) {
         std::string loc = Trim(resp.substr(p + 11, e - p - 11));
         if (std::find(locations.begin(), locations.end(), loc) == locations.end()) locations.push_back(loc);
     }
-    closesocket(s);
+    CloseSocket(s);
     return locations;
 }
+
+#ifndef _WIN32
+static HttpResponse CurlRequest(
+    const std::string& method,
+    const std::string& url,
+    const std::string& body,
+    const std::string& headers,
+    int timeoutMs,
+    bool direct,
+    size_t bodyLimit
+);
+#endif
 
 static std::string Soap(const UpnpResult& r, const std::string& action, const std::string& args, int* status) {
     Url u;
@@ -231,10 +286,22 @@ static std::string Soap(const UpnpResult& r, const std::string& action, const st
                        "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>"
                        "<u:" + action + " xmlns:u=\"" + r.serviceType + "\">" + args + "</u:" + action +
                        "></s:Body></s:Envelope>\r\n";
+#ifdef _WIN32
     std::string req = "POST " + u.path + " HTTP/1.1\r\nHost: " + u.host + ":" + std::to_string(u.port) +
                       "\r\nContent-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"" + r.serviceType + "#" + action +
                       "\"\r\nContent-Length: " + std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
     return HttpBody(RawHttp(u, req, 4000), status);
+#else
+    auto response = CurlRequest(
+        "POST", r.controlUrl, body,
+        "Content-Type: text/xml; charset=utf-8\r\nSOAPAction: \"" +
+            r.serviceType + "#" + action + "\"\r\n",
+        4000, true, 512 * 1024
+    );
+
+    if (status) *status = response.status;
+    return response.body;
+#endif
 }
 
 UpnpResult UpnpMapPort(uint16_t port, const std::string& description) {
@@ -252,9 +319,17 @@ UpnpResult UpnpMapPort(uint16_t port, const std::string& description) {
     for (auto& loc : locations) {
         Url u;
         if (!ParseUrl(loc, u)) continue;
+#ifdef _WIN32
         std::string req = "GET " + u.path + " HTTP/1.1\r\nHost: " + u.host + ":" + std::to_string(u.port) +
                           "\r\nConnection: close\r\n\r\n";
         std::string xml = HttpBody(RawHttp(u, req, 3000));
+#else
+        auto response = CurlRequest(
+            "GET", loc, "", "", 3000, true, 512 * 1024
+        );
+        if (response.status != 200) continue;
+        std::string xml = std::move(response.body);
+#endif
         if (xml.empty()) continue;
         std::string base = XmlTag(xml, "URLBase");
         if (base.empty()) base = "http://" + u.host + ":" + std::to_string(u.port);
@@ -319,7 +394,9 @@ const std::vector<std::string>& StunServers() {
 }
 
 void BuildStunRequest(uint8_t out[20], uint8_t txid[12]) {
-    static std::mt19937 rng((unsigned)GetTickCount() ^ (unsigned)GetCurrentProcessId());
+    static thread_local std::mt19937 rng{
+        std::random_device{}()
+    };
     out[0] = 0x00;
     out[1] = 0x01;  // Binding Request
     out[2] = 0x00;
@@ -439,6 +516,7 @@ bool IsOldInviteCode(const std::string& code) {
 std::string SignalTopic(uint64_t secret) { return Format("sacoop2-%012llx", (unsigned long long)secret); }
 
 // ============================================================================ WinHTTP
+#ifdef _WIN32
 struct CrackedUrl {
     std::wstring host, path;
     INTERNET_PORT port = 0;
@@ -503,12 +581,137 @@ HttpResponse HttpRequest(const std::string& method, const std::string& url, cons
     return resp;
 }
 
+
+#else
+
+static bool CurlReady() {
+    static const bool ready =
+        curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+    return ready;
+}
+
+static void ConfigureCurl(CURL* curl, const std::string& url) {
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "SA-COOP/1.0");
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+}
+
+struct ResponseBuffer {
+    std::string body;
+    size_t limit;
+};
+
+static size_t ReceiveBody(
+    char* data, size_t size, size_t count, void* user
+) {
+    auto& buffer = *static_cast<ResponseBuffer*>(user);
+    const size_t bytes = size * count;
+
+    if (bytes > buffer.limit - buffer.body.size())
+        return 0;
+
+    try {
+        buffer.body.append(data, bytes);
+    } catch (...) {
+        return 0;
+    }
+
+    return bytes;
+}
+
+static HttpResponse CurlRequest(
+    const std::string& method,
+    const std::string& url,
+    const std::string& body,
+    const std::string& headers,
+    int timeoutMs,
+    bool direct,
+    size_t bodyLimit
+) {
+    HttpResponse result;
+
+    if (!CurlReady()) return result;
+
+    CURL* curl = curl_easy_init();
+    if (!curl) return result;
+
+    ConfigureCurl(curl, url);
+
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, (long)timeoutMs);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long)timeoutMs);
+    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method.c_str());
+
+    if (direct)
+        curl_easy_setopt(curl, CURLOPT_PROXY, "");
+
+    if (method != "GET" || !body.empty()) {
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE,
+                         static_cast<curl_off_t>(body.size()));
+    }
+
+    curl_slist* list = nullptr;
+
+    for (const auto& raw : Split(headers, '\n')) {
+        const auto line = Trim(raw);
+        if (line.empty()) continue;
+
+        auto* next = curl_slist_append(list, line.c_str());
+
+        if (!next) {
+            curl_slist_free_all(list);
+            curl_easy_cleanup(curl);
+            return result;
+        }
+
+        list = next;
+    }
+
+    ResponseBuffer buffer{{}, bodyLimit};
+
+    curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, ReceiveBody);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
+
+    if (curl_easy_perform(curl) == CURLE_OK) {
+        long status = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        result.status = static_cast<int>(status);
+        result.body = std::move(buffer.body);
+    }
+
+    curl_slist_free_all(list);
+    curl_easy_cleanup(curl);
+
+    return result;
+}
+
+HttpResponse HttpRequest(
+    const std::string& method,
+    const std::string& url,
+    const std::string& body,
+    const std::string& headers,
+    int timeoutMs
+) {
+    return CurlRequest(
+        method, url, body, headers,
+        timeoutMs, false, 256 * 1024
+    );
+}
+
+#endif
+
 bool SignalPublish(const std::string& baseUrl, const std::string& topic, const std::string& message) {
     auto r = HttpRequest("POST", baseUrl + "/" + topic, message, "Content-Type: text/plain\r\n", 6000);
     if (r.status != 200) LOGW("Сигнальный канал: публикация не удалась (HTTP %d)", r.status);
     return r.status == 200;
 }
 
+#ifdef _WIN32
 void SignalSubscriber::Start(const std::string& baseUrl, const std::string& topic,
                              std::function<void(const std::string&)> onMessage) {
     Stop();
@@ -590,5 +793,153 @@ unsigned long __stdcall SignalSubscriber::ThreadProc(void* param) {
     }
     return 0;
 }
+
+
+#else
+
+void SignalSubscriber::Start(
+    const std::string& baseUrl,
+    const std::string& topic,
+    std::function<void(const std::string&)> onMessage
+) {
+    Stop();
+    m_url = baseUrl + "/" + topic + "/json";
+    m_cb = std::move(onMessage);
+    m_quit = false;
+    m_thread = std::thread(&SignalSubscriber::ThreadProc, this);
+}
+
+void SignalSubscriber::Stop() {
+    m_quit = true;
+
+    if (m_thread.joinable())
+        m_thread.join();
+}
+
+void SignalSubscriber::ThreadProc() {
+    if (!CurlReady()) return;
+
+    std::string lastTime;
+
+    while (!m_quit) {
+        CURL* curl = curl_easy_init();
+        if (!curl) return;
+
+        CURLM* multi = curl_multi_init();
+        if (!multi) {
+            curl_easy_cleanup(curl);
+            return;
+        }
+
+        const std::string url =
+            m_url + (lastTime.empty() ? "" : "?since=" + lastTime);
+
+        ConfigureCurl(curl, url);
+
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, 8000L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+        curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 90L);
+
+        struct Context {
+            SignalSubscriber* self;
+            CURL* curl;
+            std::string pending;
+            std::string& lastTime;
+        };
+
+        Context context{this, curl, {}, lastTime};
+
+        auto receive = +[](
+            char* data, size_t size, size_t count, void* user
+        ) -> size_t {
+            auto& ctx = *static_cast<Context*>(user);
+            const size_t bytes = size * count;
+
+            if (ctx.self->m_quit) return 0;
+
+            long status = 0;
+            curl_easy_getinfo(ctx.curl, CURLINFO_RESPONSE_CODE, &status);
+
+            if (status != 200) return bytes;
+
+            try {
+                if (bytes > 256 * 1024 - ctx.pending.size())
+                    return 0;
+
+                ctx.pending.append(data, bytes);
+
+                size_t nl;
+
+                while ((nl = ctx.pending.find('\n')) != std::string::npos) {
+                    std::string line = ctx.pending.substr(0, nl);
+                    ctx.pending.erase(0, nl + 1);
+
+                    size_t t = line.find("\"time\":");
+
+                    if (t != std::string::npos) {
+                        size_t begin = t + 7;
+                        size_t end = line.find_first_not_of(
+                            "0123456789", begin
+                        );
+
+                        auto value = line.substr(begin, end - begin);
+
+                        if (!value.empty())
+                            ctx.lastTime = value;
+                    }
+
+                    if (line.find("\"event\":\"message\"") ==
+                        std::string::npos)
+                        continue;
+
+                    size_t m = line.find("\"message\":\"");
+                    if (m == std::string::npos) continue;
+
+                    size_t e = line.find('"', m + 11);
+                    if (e == std::string::npos) continue;
+
+                    if (ctx.self->m_cb)
+                        ctx.self->m_cb(line.substr(m + 11, e - m - 11));
+                }
+            } catch (...) {
+                return 0;
+            }
+
+            return bytes;
+        };
+
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, receive);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &context);
+
+        if (curl_multi_add_handle(multi, curl) == CURLM_OK) {
+            int running = 0;
+            CURLMcode code;
+
+            do {
+                code = curl_multi_perform(multi, &running);
+
+                if (code != CURLM_OK || !running || m_quit)
+                    break;
+
+                code = curl_multi_poll(
+                    multi, nullptr, 0, 100, nullptr
+                );
+
+            } while (code == CURLM_OK && !m_quit);
+
+            curl_multi_remove_handle(multi, curl);
+        }
+
+        curl_easy_cleanup(curl);
+        curl_multi_cleanup(multi);
+
+        for (int i = 0; i < 30 && !m_quit; ++i)
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(100)
+            );
+    }
+}
+
+#endif
 
 }  // namespace coop::nat

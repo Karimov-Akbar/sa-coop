@@ -10,6 +10,9 @@
 #include <functional>
 #include <string>
 #include <vector>
+#ifndef _WIN32
+#include <thread>
+#endif
 
 namespace coop::nat {
 
@@ -78,12 +81,23 @@ public:
     void Stop();
 
 private:
+#ifdef _WIN32
     void* m_thread = nullptr;
+#else
+    std::thread m_thread;
+#endif
     std::atomic<bool> m_quit{false};
-    std::atomic<void*> m_request{nullptr};  // the open stream, closed by Stop() to end a blocking read
+#ifdef _WIN32
+    std::atomic<void*> m_request{nullptr};
+#endif
+    // Platform-specific request lifetime.  // the open stream, closed by Stop() to end a blocking read
     std::string m_url;
     std::function<void(const std::string&)> m_cb;
+#ifdef _WIN32
     static unsigned long __stdcall ThreadProc(void* self);
+#else
+    void ThreadProc();
+#endif
 };
 
 bool SignalPublish(const std::string& baseUrl, const std::string& topic, const std::string& message);

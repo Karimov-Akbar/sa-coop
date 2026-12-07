@@ -1,3 +1,7 @@
+#include <cstring>
+#include <chrono>
+#include <thread>
+
 #include "features/internet/Internet.h"
 
 #include <cstdio>
@@ -59,7 +63,9 @@ int ENET_CALLBACK Internet::Intercept(ENetHost* host, ENetEvent*) {
     if (len >= sizeof(nat::kPunchMagic) - 1 && !memcmp(data, nat::kPunchMagic, sizeof(nat::kPunchMagic) - 1)) return 1;
     if (len == sizeof(nat::kDiscoverMagic) - 1 && !memcmp(data, nat::kDiscoverMagic, len)) {
         std::string reply = nat::kHereMagic + std::to_string(self->m_port);
-        ENetBuffer buf{reply.size(), (void*)reply.data()};
+        ENetBuffer buf{};
+    buf.dataLength = reply.size();
+    buf.data = (void*)reply.data();
         enet_socket_send(host->socket, &host->receivedAddress, &buf, 1);
         return 1;
     }
@@ -87,7 +93,9 @@ void Internet::Worker() {
             nat::BuildStunRequest(req, m_txid);
             m_stunWaiting = true;
         }
-        ENetBuffer buf{sizeof(req), req};
+        ENetBuffer buf{};
+    buf.dataLength = sizeof(req);
+    buf.data = req;
         enet_socket_send(m_host->socket, &addr, &buf, 1);
     };
     ENetAddress stunAddr{};  // the server that answered
@@ -99,7 +107,7 @@ void Internet::Worker() {
         addr.port = (enet_uint16)atoi(server.c_str() + colon + 1);
         askStun(addr);
         for (int i = 0; i < 20 && !m_quit; ++i) {
-            Sleep(100);
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
             std::lock_guard<std::mutex> lock(m_mutex);
             if (!m_stunWaiting) break;
         }
@@ -129,7 +137,7 @@ void Internet::Worker() {
     ep = forwarded ? upnpEp : seen;  // forwarded: directly reachable
     // the relay address goes to the signalling channel (or into the code when nothing else works)
     nat::Endpoint relay;
-    for (int i = 0; i < 150 && m_turnEnabled && !m_quit && !(relay = m_turn.Relayed()).Valid(); ++i) Sleep(100);
+    for (int i = 0; i < 150 && m_turnEnabled && !m_quit && !(relay = m_turn.Relayed()).Valid(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     if (!ep.Valid()) ep = relay;
     if (!ep.Valid()) {
         LOGW("Внешний адрес не определён (нет интернета?). Подключиться можно только по локальной сети или по IP");
@@ -169,7 +177,7 @@ void Internet::Worker() {
     uint64_t renewAt = NowMs() + (uint64_t)m_upnp.leaseSeconds * 500, keepAt = NowMs() + 15000, checkAt = 0;
     bool told = false;
     while (!m_quit) {
-        Sleep(500);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
         uint64_t now = NowMs();
         if (m_upnp.ok && m_upnp.leaseSeconds > 0 && now >= renewAt) {
             nat::UpnpResult again = nat::UpnpMapPort(m_port, "SA:COOP server");
@@ -212,7 +220,9 @@ void Internet::Service() {
     uint64_t now = NowMs();
     for (auto it = m_punches.begin(); it != m_punches.end();) {
         if (now >= it->nextMs) {
-            ENetBuffer buf{sizeof(nat::kPunchMagic) - 1, (void*)nat::kPunchMagic};
+            ENetBuffer buf{};
+    buf.dataLength = sizeof(nat::kPunchMagic) - 1;
+    buf.data = (void*)nat::kPunchMagic;
             enet_socket_send(m_host->socket, &it->addr, &buf, 1);
             it->nextMs = now + 200;
             if (--it->left <= 0) {

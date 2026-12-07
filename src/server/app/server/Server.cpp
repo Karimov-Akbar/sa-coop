@@ -1,6 +1,12 @@
 #include "app/server/Server.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cstdio>
+#include <chrono>
+#include <thread>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -57,7 +63,11 @@ bool Server::Start(const Config& cfg) {
         if (LoadWorld(m_cfg.worldFile, WideToUtf8(m_cfg.worldFile)))
             WriteFileBytes(WorldPath(), m_world.data(), m_world.size(), false);  // the network thread: no wait for the disk
     } else if (m_cfg.newGame) {
+#ifdef _WIN32
         DeleteFileW(WorldPath().c_str());  // an older game's world: partners follow the new one instead
+#else
+        std::remove(coop::NativePath(WorldPath()).c_str());
+#endif
     } else {
         LoadWorld(WorldPath(), "world.b");
     }
@@ -602,7 +612,11 @@ void Server::HostStartedNewGame() {
     if (!m_world.empty()) {
         m_world.clear();
         m_worldLabel.clear();
+#ifdef _WIN32
         DeleteFileW(WorldPath().c_str());
+#else
+        std::remove(coop::NativePath(WorldPath()).c_str());
+#endif
         LOGI("Хост начал новую игру: сохранённый мир устарел и удалён");
     }
     m_prologue = true;
@@ -788,7 +802,13 @@ void Server::WaitProfileWrites() {
             std::lock_guard<std::mutex> lock(m_writeMutex);
             if (!m_writing) return;
         }
+#ifdef _WIN32
         Sleep(10);
+#else
+        std::this_thread::sleep_for(
+            std::chrono::milliseconds(10)
+        );
+#endif
     }
 }
 

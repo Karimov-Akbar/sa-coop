@@ -1,0 +1,42 @@
+name: Linux Support
+
+on:
+  push:
+    paths:
+      - 'tools/linux/**'
+      - 'docs/linux/**'
+      - '.github/workflows/linux-support.yml'
+
+  pull_request:
+    paths:
+      - 'tools/linux/**'
+      - 'docs/linux/**'
+      - '.github/workflows/linux-support.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Environment
+        run: |
+          uname -a
+          python3 --version
+
+      - name: Validate shell launcher
+        run: bash -n tools/linux/run.sh
+
+      - name: Validate Python syntax
+        run: python3 -m compileall -q tools/linux
+
+      - name: Run lifecycle tests
+        run: python3 -m unittest discover -s tools/linux/tests -v

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SA:COOP
+GenericName=San Andreas Cooperative Launcher
+Comment=Manage and launch SA:COOP on Linux
+Exec=sa-coop-launcher
+Icon=applications-games
+Terminal=false
+Categories=Game;
+StartupNotify=true

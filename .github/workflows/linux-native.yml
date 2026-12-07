@@ -1,0 +1,100 @@
+name: Linux Native Build
+
+on:
+  push:
+    branches:
+      - feat/linux-support
+    tags:
+      - "linux-v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native server and Qt launcher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang g++ cmake ninja-build \
+            libcurl4-openssl-dev libssl-dev \
+            qt6-base-dev qt6-wayland
+
+      - name: Configure native server
+        run: |
+          cmake -S tools/linux/server -B build/server \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++
+
+      - name: Compile native server
+        run: cmake --build build/server --parallel 2
+
+      - name: Native tests
+        run: ctest --test-dir build/server --output-on-failure
+
+      - name: Configure Qt launcher
+        run: |
+          cmake -S tools/linux/launcher -B build/launcher \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr
+
+      - name: Compile Qt launcher
+        run: cmake --build build/launcher --parallel 2
+
+      - name: Verify installation layout
+        run: |
+          DESTDIR="$PWD/staging" cmake --install build/launcher
+          test -x staging/usr/bin/sa-coop-launcher
+
+          for script in run.sh install.py update.py uninstall.py verify.py doctor.py; do
+            test -f "staging/usr/share/sa-coop-linux/$script"
+          done
+
+  package:
+    name: AppImage build
+    needs: native
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepare build context
+        run: |
+          cp tools/linux/package/container.ignore \
+            tools/linux/package/Containerfile.dockerignore
+
+      - name: Build AppImage
+        run: |
+          docker build \
+            -f tools/linux/package/Containerfile \
+            -t sa-coop-package:ci .
+
+      - name: Verify generated package
+        run: |
+          container=$(docker create sa-coop-package:ci)
+          trap "docker rm $container >/dev/null" EXIT
+          mkdir -p distribution
+          docker cp "$container:/out/." distribution/
+          test -s distribution/SA-COOP-Linux-0.7.0-alpha.1-x86_64.AppImage
+          sha256sum distribution/*.AppImage
+          ls -lh distribution/

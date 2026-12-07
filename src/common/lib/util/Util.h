@@ -9,6 +9,12 @@ namespace coop {
 std::wstring Utf8ToWide(std::string_view s);
 std::string WideToUtf8(std::wstring_view s);
 
+#ifndef _WIN32
+// Convert legacy Windows-style paths to Linux UTF-8 paths.
+std::string NativePath(std::wstring_view path);
+#endif
+
+
 // Monotonic milliseconds since an arbitrary point (QueryPerformanceCounter based).
 uint64_t NowMs();
 double NowSeconds();

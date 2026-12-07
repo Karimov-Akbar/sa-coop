@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SA:COOP Linux
+Comment=San Andreas cooperative multiplayer launcher
+Exec=sa-coop-launcher
+Icon=sa-coop-launcher
+Terminal=false
+Categories=Game;
