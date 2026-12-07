@@ -1,0 +1,371 @@
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QPushButton>
+#include <QSettings>
+#include <QVBoxLayout>
+#include <QWidget>
+
+class Launcher final : public QWidget
+{
+public:
+    explicit Launcher(const QString &toolsDirectory)
+        : tools(QDir(toolsDirectory).absolutePath())
+    {
+        setWindowTitle("SA:COOP — Linux Launcher");
+        resize(760, 570);
+
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(24, 24, 24, 24);
+        layout->setSpacing(16);
+
+        auto *heading = new QLabel("SA:COOP");
+        heading->setStyleSheet(
+            "font-size: 32px; font-weight: 700;"
+        );
+
+        layout->addWidget(heading);
+        layout->addWidget(
+            new QLabel("Linux Launcher · Development build")
+        );
+
+        controls = new QWidget;
+        auto *controlLayout = new QVBoxLayout(controls);
+        controlLayout->setContentsMargins(0, 0, 0, 0);
+
+        auto *configuration = new QGroupBox("Configuration");
+        auto *form = new QFormLayout(configuration);
+
+        game = addDirectoryField(
+            form,
+            "Game directory",
+            settings.value("game").toString()
+        );
+
+        prefix = addDirectoryField(
+            form,
+            "Wine prefix",
+            settings.value("prefix").toString()
+        );
+
+        controlLayout->addWidget(configuration);
+
+        auto *actions = new QHBoxLayout;
+
+        auto *diagnose = new QPushButton("Diagnostics");
+        auto *verify = new QPushButton("Verify installation");
+
+        actions->addWidget(diagnose);
+        actions->addWidget(verify);
+
+        controlLayout->addLayout(actions);
+
+        auto *play = new QPushButton("Launch game");
+        play->setMinimumHeight(48);
+        play->setStyleSheet(
+            "font-size: 15px; font-weight: 600;"
+        );
+
+        controlLayout->addWidget(play);
+        layout->addWidget(controls);
+
+        status = new QLabel("Ready");
+        layout->addWidget(status);
+
+        output = new QPlainTextEdit;
+        output->setReadOnly(true);
+        output->setMaximumBlockCount(5000);
+        output->setPlaceholderText(
+            "Diagnostics and game output will appear here."
+        );
+
+        layout->addWidget(output, 1);
+
+        process.setProcessChannelMode(
+            QProcess::MergedChannels
+        );
+
+        connect(
+            &process,
+            &QProcess::readyReadStandardOutput,
+            this,
+            [this] {
+                output->moveCursor(QTextCursor::End);
+
+                output->insertPlainText(
+                    QString::fromLocal8Bit(
+                        process.readAllStandardOutput()
+                    )
+                );
+
+                output->moveCursor(QTextCursor::End);
+            }
+        );
+
+        connect(
+            &process,
+            &QProcess::finished,
+            this,
+            [this](int code, QProcess::ExitStatus result) {
+                controls->setEnabled(true);
+
+                if (result == QProcess::CrashExit) {
+                    status->setText("Process crashed");
+                } else {
+                    status->setText(
+                        QString("Process finished — exit code %1")
+                            .arg(code)
+                    );
+                }
+            }
+        );
+
+        connect(
+            &process,
+            &QProcess::errorOccurred,
+            this,
+            [this](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart) {
+                    controls->setEnabled(true);
+                    status->setText("Failed to start process");
+                    output->appendPlainText(
+                        process.errorString()
+                    );
+                }
+            }
+        );
+
+        connect(
+            diagnose,
+            &QPushButton::clicked,
+            this,
+            [this] {
+                if (!validatePaths(false))
+                    return;
+
+                QStringList arguments{
+                    script("doctor.py"),
+                    "--game", game->text(),
+                    "--installed"
+                };
+
+                if (!prefix->text().isEmpty()) {
+                    arguments << "--prefix" << prefix->text();
+                }
+
+                execute("python3", arguments);
+            }
+        );
+
+        connect(
+            verify,
+            &QPushButton::clicked,
+            this,
+            [this] {
+                if (!validatePaths(false))
+                    return;
+
+                execute("python3", {
+                    script("verify.py"),
+                    "--game", game->text()
+                });
+            }
+        );
+
+        connect(
+            play,
+            &QPushButton::clicked,
+            this,
+            [this] {
+                if (!validatePaths(true))
+                    return;
+
+                execute("bash", {
+                    script("run.sh"),
+                    game->text(),
+                    prefix->text()
+                });
+            }
+        );
+    }
+
+protected:
+    void closeEvent(QCloseEvent *event) override
+    {
+        if (process.state() != QProcess::NotRunning) {
+            QMessageBox::information(
+                this,
+                "Process running",
+                "Close the game or wait for the operation to finish."
+            );
+
+            event->ignore();
+            return;
+        }
+
+        saveSettings();
+        event->accept();
+    }
+
+private:
+    QString tools;
+
+    QSettings settings;
+    QProcess process;
+
+    QWidget *controls = nullptr;
+    QLineEdit *game = nullptr;
+    QLineEdit *prefix = nullptr;
+    QLabel *status = nullptr;
+    QPlainTextEdit *output = nullptr;
+
+    QString script(const QString &name) const
+    {
+        return QDir(tools).filePath(name);
+    }
+
+    QLineEdit *addDirectoryField(
+        QFormLayout *form,
+        const QString &label,
+        const QString &initial
+    )
+    {
+        auto *field = new QLineEdit(initial);
+        auto *browse = new QPushButton("Browse");
+
+        auto *row = new QHBoxLayout;
+        row->addWidget(field, 1);
+        row->addWidget(browse);
+
+        form->addRow(label, row);
+
+        connect(
+            browse,
+            &QPushButton::clicked,
+            this,
+            [this, field] {
+                QString selected =
+                    QFileDialog::getExistingDirectory(
+                        this,
+                        "Select directory",
+                        field->text().isEmpty()
+                            ? QDir::homePath()
+                            : field->text()
+                    );
+
+                if (!selected.isEmpty())
+                    field->setText(selected);
+            }
+        );
+
+        return field;
+    }
+
+    void saveSettings()
+    {
+        settings.setValue("game", game->text());
+        settings.setValue("prefix", prefix->text());
+        settings.sync();
+    }
+
+    bool validatePaths(bool requirePrefix)
+    {
+        if (
+            game->text().trimmed().isEmpty()
+            || !QDir(game->text()).exists()
+        ) {
+            QMessageBox::warning(
+                this,
+                "Invalid directory",
+                "Select a valid game directory."
+            );
+
+            return false;
+        }
+
+        if (
+            requirePrefix
+            && prefix->text().trimmed().isEmpty()
+        ) {
+            QMessageBox::warning(
+                this,
+                "Wine prefix required",
+                "Select or enter a Wine prefix directory."
+            );
+
+            return false;
+        }
+
+        return true;
+    }
+
+    void execute(
+        const QString &program,
+        const QStringList &arguments
+    )
+    {
+        if (process.state() != QProcess::NotRunning)
+            return;
+
+        saveSettings();
+
+        output->clear();
+        controls->setEnabled(false);
+        status->setText("Process running...");
+
+        process.setProgram(program);
+        process.setArguments(arguments);
+        process.start();
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+
+    QApplication::setOrganizationName("SACoopLinux");
+    QApplication::setApplicationName("Launcher");
+
+    if (app.arguments().size() != 2) {
+        QMessageBox::critical(
+            nullptr,
+            "Missing tools directory",
+            "Usage: sa-coop-launcher /path/to/tools/linux"
+        );
+
+        return 1;
+    }
+
+    const QString tools = app.arguments().at(1);
+
+    for (const QString &name : {
+        QString("run.sh"),
+        QString("doctor.py"),
+        QString("verify.py")
+    }) {
+        if (!QFileInfo(QDir(tools).filePath(name)).isFile()) {
+            QMessageBox::critical(
+                nullptr,
+                "Missing component",
+                name
+            );
+
+            return 1;
+        }
+    }
+
+    Launcher launcher(tools);
+    launcher.show();
+
+    return app.exec();
+}
