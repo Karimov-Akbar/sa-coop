@@ -7,7 +7,7 @@ services:
     container_name: sa-coop-native
     restart: unless-stopped
     ports:
-      - "192.168.15.172:7788:7788/udp"
+      - "${SA_COOP_BIND_IP:-127.0.0.1}:7788:7788/udp"
     volumes:
       - server-data:/data
       - ./server.ini:/etc/sa-coop/server.ini:ro
