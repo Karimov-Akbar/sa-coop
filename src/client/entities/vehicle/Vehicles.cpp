@@ -54,6 +54,12 @@ bool ScriptHolds(CVehicle* v) {
     return false;
 }
 
+// A mission's car of this game (CreatedBy MISSION, or held by a script of this game): the other game runs none of
+// this game's mission scripts, so it has no copy of its own. ScanTraffic announces such a car at any distance and
+// keeps it on the network: behind the 170 m gate it reached the partner only when somebody sat in it (or pushed it
+// within range), which is when its copy appeared there (12.12).
+bool ScriptCar(CVehicle* v) { return v->CreatedBy() == VEHICLE_CREATED_MISSION || ScriptHolds(v); }
+
 bool HasPlayerInside(CVehicle* v) {
     if (v->Driver() && v->Driver()->IsPlayer()) return true;
     for (int i = 0; i < 8; ++i)
@@ -233,7 +239,7 @@ VehicleSpawn Vehicles::SpawnOf(const NetVehicle& nv) const {
     sp.health = v->Health();
     sp.area = TrueArea(v);
     sp.lockState = (uint8_t)v->DoorLock();
-    sp.script = nv.createdByUs ? nv.script : v->CreatedBy() == VEHICLE_CREATED_MISSION;
+    sp.script = nv.createdByUs ? nv.script : ScriptCar(v);
     sp.owned = (Field<uint8_t>(v, 0x42A) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
     sp.extras[0] = Field<int8_t>(v, 0x438), sp.extras[1] = Field<int8_t>(v, 0x439);  // CVehicle::m_anExtras
     return sp;
@@ -1135,6 +1141,7 @@ void Vehicles::ScanTraffic() {
     CEntity* onVehicle = FindPlayerPed(0)->AttachedTo();
     for (auto& [id, nv] : m_byId)
         if (!IsMirror(nv) && IsVehicleValid(nv.veh) && !HasPlayerInside(nv.veh) && nv.veh != toy && (CEntity*)nv.veh != onVehicle &&
+            !ScriptCar(nv.veh) &&
             RemoteViewDistance(nv.veh->GetPosition(), TrueArea(nv.veh)) > (Aircraft(nv.veh) ? kAirOut : kTrafficOut) &&
             !(nv.createdByUs && ByTheirDoor(nv.veh)))
             gone.push_back(id);
@@ -1161,7 +1168,8 @@ void Vehicles::ScanTraffic() {
         // made and deleted in the other game. A parked car goes out once it has stood 5 s (CVehicle::m_nCreationTime).
         if (v->CreatedBy() == VEHICLE_CREATED_PARKED && !HasPlayerInside(v) && Ref<uint32_t>(0xB7CB84) - Field<uint32_t>(v, 0x430) < 5000)
             continue;
-        if (v == toy || RemoteViewDistance(v->GetPosition(), TrueArea(v)) < (Aircraft(v) ? kAirIn : kTrafficIn)) EnsureNetworked(v);
+        if (v == toy || ScriptCar(v) || RemoteViewDistance(v->GetPosition(), TrueArea(v)) < (Aircraft(v) ? kAirIn : kTrafficIn))
+            EnsureNetworked(v);
     }
 }
 
