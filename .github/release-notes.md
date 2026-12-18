@@ -2,60 +2,63 @@
 
 ## Что нового
 
-- **Голос по расстоянию.** С `proximity = 2` в разделе `[voice]` файла `coop\coop.ini` напарника дальше 60 метров или в другом помещении не слышно совсем (#155). По умолчанию голос, как раньше, становится тише с расстоянием.
-- **Игра в одной сети.** Под кодом приглашения в окне F9 есть строка «В той же сети» с адресом хоста. Друг в той же сети может ввести этот адрес вместо кода, в поле можно писать и адрес с портом. Вход по коду тоже чаще находит хоста в своей сети.
-- **Код приглашения надёжнее.** Код теперь из 20 символов и содержит секрет. Сервер после трёх неверных паролей минуту не пускает этот адрес, в журналах сервера нет ни кода, ни полных адресов игроков.
-- **Оружие модов.** Оружие с номером выше 46 больше не пропадает после загрузки сохранения. Другие игроки видят его в руках и получают от него урон, если у них стоит тот же мод (#143, #157).
-- **Лица в сценах миссий.** В сценах миссий на движке у напарника двигаются губы говорящих персонажей.
-- **Речь людей без имени CJ.** Парикмахеры, продавцы, подруги и члены банды не называют героя в скине по имени: эти реплики лежат в новом файле `coop\voices\speech.pak`. Фраза «Grove Street - Home» у дома в скине звучит голосом скина.
-- **Самолёт хоста в воздухе.** Напарник садится на борт одноместного самолёта хоста и в воздухе, как в «Freefall», и сходит с борта, если миссия переносит его в помещение.
-- **Краны и лебёдка.** Части крана, которым управляет хост, движутся у напарника так же. Канат и лебёдка вертолёта видны другим игрокам.
-- **Мотоцикл вдвоём.** Если водитель слетает с мотоцикла, пассажир слетает вместе с ним. Пассажир больше не держится за руль.
-- **Подработки вдвоём.** Грузоперевозки RS Haul работают вдвоём: у присоединившегося больше не гаснет экран. В Blood Ring второй игрок чинится гаечным ключом и получает время на контрольных точках.
-- **Нож со спины.** Напарник может убить ударом ножа со спины людей миссии хоста, например охрану в «Madd Dogg's Rhymes».
-- **Поезда и ящики.** Поезд у напарника едет ровно. Ящики на платформах в «Catalyst» и на вилах погрузчика в «Robbing Uncle Sam» едут вместе с поездом и погрузчиком.
-- **Мод в папке modloader.** Если мод положить в папку modloader, он показывает окно с просьбой перенести его в папку игры и закрывает игру. Оттуда он работать не может, а игра с его файлами в modloader вылетала.
-- **Отчёты о вылетах.** При зависании `coop\crash.log` пишет стек всех потоков игры, а `coop.log` называет CLEO-скрипт, который читает память по пустому указателю.
+- **Лаунчер SA-COOP.exe.** Сам находит игру, ставит и обновляет мод, запускает игру и хранит настройки. В нём список открытых игр, все обновления мода и сбор логов для отчёта об ошибке.
+- **Вход по ссылке.** Хост жмёт в окне F9 «Скопировать ссылку» и отправляет её другу. Друг открывает ссылку, хост принимает заявку, и игра у друга открывается сама. В ссылке нет ни кода, ни адреса, ни пароля.
+- **Приглашение через Steam.** Кнопка «Пригласить через Steam» в окне F9. Друг принимает приглашение в Steam и входит. Пока идёт игра, Steam показывает «Spacewar»: через это приложение Valve мод работает со Steam. Выключается в настройках лаунчера.
+- **Открытые игры.** Хост с галочкой «В списке игр» виден всем в лаунчере и в окне F9: ник, миссия, число игроков и язык. Нажмите на игру, и хост получит вашу заявку.
+- **Вернуться к хосту.** После выхода из игры хоста кнопка «Вернуться к <ник хоста>» в окне F9 входит снова без кода, даже после перезапуска игры.
+- **Вход по коду там, где раньше не пускало.** Код сам ищет путь: напрямую, через TCP или через ZeroTier, встроенный в мод. Ставить программу ZeroTier не нужно.
+- **Шифрование.** Всё, что идёт по сети, зашифровано. При входе по коду игра проверяет, что отвечает именно сервер хоста.
+- **Громкость каждого игрока.** В окне F2 у ника кнопка с динамиком. Она открывает ползунок от 0 до 200%, «Без звука» и «100%». Громкость запоминается для каждого ника.
+- **Статус в Discord.** Друзья в Discord видят вашу миссию и сколько игроков в игре. Выключается в настройках лаунчера.
+- **Кузов пикапа.** В кузове Walton, Bobcat, Sadler, Picador, Yosemite или Sandking клавиша G держит игрока на любой скорости и в поворотах (#183). V включает вид от оружия, и оружие там меняется, как и на лодке.
+- **Магнит у напарника-пилота.** В «Up, Up and Away!» Leviathan может вести напарник: канат и магнит работают его клавишами, и миссия засчитывает машину (#202).
+- **Из воды в гидроплан.** G из воды сажает пассажиром в Skimmer, Sea Sparrow, Leviathan и Vortex (#181).
+- **Попутка.** Прохожий за рулём едет дальше, когда к нему сели по G (#182).
+- **Перенос вместе с машиной.** `/tp` и `/tphere` переносят игрока за рулём вместе с машиной (#187).
+- **Тюнинг и нитро.** Детали тюнинга и пламя нитро видны у всех игроков, в том числе между ПК и телефоном.
+- **Бензобак.** С «Уроном по напарнику» выстрел в бензобак взрывает машину, даже если в ней другой игрок.
+- **Оружие модов в подарок.** Оружие с номером выше 46 передаётся в окне F2, если мод стоит у обоих (#180).
+- **Запрет чит-кодов всем.** Галочка в окне F9 теперь запрещает коды и самому хосту (#185).
+- **Инструкция на английском.** Рядом с `Инструкция.txt` лежит `Guide.txt`, обе переписаны простыми словами.
 
 ## Исправления
 
-- Убран чёрный экран у напарника при входе: игра бесконечно ждала одежду хоста, которой нет в его `player.img` (#163).
-- Убраны вылеты: у гаража-тайника с машиной из мода, когда заполнен пул скриптов (спортзал и другие места с предметами), когда не загрузилась текстура одежды, когда скрипт спрашивает о человеке, которого уже нет (#96, #97, #145).
-- CLEO-скрипт, который читает или пишет память по пустому указателю, больше не роняет игру: чтение даёт 0, запись пропускается.
-- Связь меньше рвётся на плохой сети: потерянные пакеты отправляются заново быстрее.
-- Оружие погибшего или арестованного напарника больше не возвращается, если он перезайдёт сразу после этого (#164).
-- Чат больше не теряет буквы с модами на высокую частоту кадров (#167).
-- Взятка снимает звезду со всех, кто едет в машине взявшего (#149).
-- Камера пассажира меньше дрожит (#84).
-- Без урона по напарнику огонь коктейля Молотова и огнемёта больше не поджигает напарника.
-- Враги миссии снова нападают на хоста после того, как он поднялся.
-- Если хост загружает другое сохранение, напарник получает этот мир. Оружие напарника откатывается только к тому же сохранению.
-- Подарки денег и оружия во время загрузки мира больше не теряются.
-- Машины из гаража Джонсонов, выданные напарнику, возвращаются хосту, если напарник ушёл.
-- Двери, которые стоят одна над другой (дом CJ, особняк Мэдд Догга и ещё девять домов), у напарника больше не путаются.
-- После переноса миссией у напарника остаётся ранец («Green Goo»).
-- Красный домик сюжетной покупки хоста (например, аэродрома) у напарника больше не висит.
-- В «Home Invasion» шум считает только звуки своего игрока.
-- В «Are You Going to San Fierro?» трава после повтора миссии больше не сгорает сразу.
-- В катсцене `FARL_5A` напарник больше не стоит внутри тумбы под телевизор.
-- Ожидание у цели миссии не ждёт напарника в другом помещении, хост видит ники тех, кого ждут, клавиша Y снимает ожидание.
-- «Общая жизнь» засчитывает гибель в машине.
-- Копия другого игрока выдыхается на бегу вместе с ним, а не раньше и не позже.
-- Предметы, которые создал мод, больше не попадают в сохранения.
-- Выход из игры с MixSets (`SkipShutdown`) теперь сохраняет профиль напарника и останавливает сервер хоста.
-- Окна F4 и U с Proper Shaders показывают персонажа, а эффекты этого мода не гаснут при открытом окне.
-- Путь к сохранениям берётся так же, как его берёт сама игра (#144). Игра в папке с буквами не из языка системы работает.
-- AltGr в чате больше не считается клавишей Ctrl.
-- Микрофон и наушники снова работают после того, как их отключили и подключили.
-- Профиль новой версии мода не затирается старой версией.
+- В «Dam and Blast» напарник видит зал плотины и ту же охрану, что хост.
+- В «Catalyst» другие игроки стоят на поезде, а ящики бросает и напарник (#190).
+- В «Vertical Bird» подъёмник авианосца поднимает и Hydra напарника (#203).
+- Тренажёры в спортзале работают и без ограничителя кадров (#191).
+- Напарник, погибший в миссии, появляется у машины, мотоцикла или квадроцикла хоста, а не в больнице (#178).
+- Перенос к игроку под водой ставит на поверхность, а не на дно (#214). В «The Da Nang Thang» напарник после гибели появляется на воде рядом с хостом (#211).
+- «Mike Toreno» проходится и с кодом AEZAKMI: раньше миссия ждала звёзд у выезда из аэропорта.
+- В «Amphibious Assault» хост плывёт по меткам туннеля и не ждёт остальных (#208).
+- Ворота складов K.A.C.C. и военной базы открываются у всех (#204).
+- После катсцен у особняка Мэдд Догга напарник стоит рядом с хостом (#205).
+- Из-под одноместного самолёта больше не торчат ноги того, кто сел на борт (#199).
+- У скинов в катсценах ровная грудь (#191).
+- Дом на аэродроме Вердант Медоуз, из которого не было выхода, открывается сам (#195).
+- Машина не дёргается перед камерой, когда целишься из окна без ограничителя кадров (#201).
+- «Вернуть CJ» после новой игры в скине больше не оставляет CJ невидимым. У скинов из паков больше нет полос из рук.
+- Свои скины, которые мод считал битыми, надеваются.
+- Своя игра напарника больше не начинает миссию, когда он стоит в её маркере.
+- После зависания связи на пару секунд у всех снова те же машины, люди и двери.
+- Хост на телефоне сообщает открытые города, и у напарника на ПК нет звёзд за Лос-Сантосом (#190).
+- Удержание кнопки входа на геймпаде сажает пассажиром и не выкидывает водителя.
+- Мир хоста проверяется до загрузки: испорченное или поддельное сохранение не загрузится. Тексты и эффекты миссий хоста тоже проверяются.
+- Игра больше не закрывается при запуске, если её ронял оверлей Steam.
+- Убрано вечное зависание с компактным `gta_sa.exe` (#177).
+- Убран вылет при выходе из игры со своим скином.
+- Напарник с модом Busy Pedestrians больше не вылетает после пролога хоста.
 
 ## Установка
 
-Распакуйте `SA-COOP.zip` в папку игры, чтобы `coop.asi`, `install.bat` и папка `coop` оказались рядом с `gta_sa.exe`, и запустите `install.bat`. Сам мод должен лежать в папке игры, а не в папке modloader. Подробная инструкция лежит в архиве в файле `Инструкция.txt`, а описание мода в README репозитория.
+Проще всего скачать `SA-COOP.exe` и запустить его: лаунчер сам найдёт игру и поставит мод. Можно и по-старому: распакуйте `SA-COOP.zip` в папку игры, чтобы `coop.asi`, `install.bat` и папка `coop` оказались рядом с `gta_sa.exe`, и запустите `install.bat`. Сам мод должен лежать в папке игры, а не в папке modloader. Подробная инструкция лежит в архиве в файлах `Инструкция.txt` и `Guide.txt`.
 
-Чтобы обновиться с прошлой версии, распакуйте архив поверх старых файлов. Настройки и прогресс напарника останутся, а `install.bat` запускать второй раз не нужно.
+Чтобы обновиться с прошлой версии, распакуйте архив поверх старых файлов или поставьте мод лаунчером. Настройки и прогресс напарника останутся.
 
-Версии 0.3.4 и 0.3.5 друг к другу не подключаются, поэтому обновиться нужно всем игрокам.
+У лаунчера нет цифровой подписи, поэтому Windows может показать окно «Система Windows защитила ваш компьютер». Нажмите «Подробнее» и «Выполнить в любом случае».
+
+Версии 0.3.5 и 0.3.6 друг к другу не подключаются, поэтому обновиться нужно всем игрокам, в том числе на телефоне.
 
 ## In English
 
@@ -63,57 +66,60 @@ A mod for GTA San Andreas 1.0 US that lets two, three or four players go through
 
 ### What's new
 
-- **Voice by distance.** With `proximity = 2` in the `[voice]` section of `coop\coop.ini`, a partner farther than 60 metres or in another interior is not heard at all (#155). By default the voice still fades with distance.
-- **Playing on one network.** Under the invite code the F9 window has an "In the same network" line with the host's address. A friend on the same network can type that address instead of the code, and the field also takes an address with a port. Joining by code finds a host on your own network more often too.
-- **Safer invite codes.** The code now has 20 characters and carries a secret. After three wrong passwords the server keeps that address out for a minute, and the server logs hold neither the code nor the players' full addresses.
-- **Weapons from mods.** Weapons numbered above 46 no longer vanish after loading a save. Other players see them in your hands and take their damage if they have the same mod (#143, #157).
-- **Faces in mission scenes.** In the missions' in-engine scenes the partner sees the speakers' lips move.
-- **People's speech without CJ's name.** Barbers, shop staff, girlfriends and gang members do not call a hero in a skin by name: these lines are in the new `coop\voices\speech.pak` file. "Grove Street - Home" by the house is said in the skin's voice.
-- **The host's plane in the air.** The partner gets aboard the host's one-seat plane in the air too, as in "Freefall", and gets off when a mission moves them into an interior.
-- **Cranes and the winch.** The parts of a crane the host works move the same way for the partner. A helicopter's rope and winch are seen by the other players.
-- **Two on a bike.** When the rider comes off a bike, the passenger comes off with them. The passenger no longer holds the handlebars.
-- **Side jobs together.** RS Haul trucking works for two: the player who joins no longer gets a black screen. In Blood Ring the second player is repaired by the wrench and gets time at the checkpoints.
-- **Stealth kills.** The partner can stealth-kill the people of the host's mission with a knife, such as the guards in "Madd Dogg's Rhymes".
-- **Trains and crates.** The partner's train runs smoothly. The crates on the flatcars in "Catalyst" and on the forklift in "Robbing Uncle Sam" ride along with the train and the forklift.
-- **The mod in the modloader folder.** Put into the modloader folder, the mod shows a window asking to move it into the game folder and closes the game. It cannot work from there, and the game crashed with its files in modloader.
-- **Crash reports.** On a freeze `coop\crash.log` records the stacks of all the game's threads, and `coop.log` names a CLEO script that reads memory through a null pointer.
+- **The SA-COOP.exe launcher.** It finds the game, installs and updates the mod, starts the game and keeps the settings. It also has the open games list, every update of the mod and a log collector for bug reports.
+- **Joining by a link.** The host presses "Copy the link" in the F9 window and sends it to a friend. The friend opens the link, the host accepts the request, and the friend's game opens by itself. The link holds no code, address or password.
+- **Steam invites.** The "Invite through Steam" button in the F9 window. The friend accepts the invite in Steam and joins. While the game runs, Steam shows "Spacewar": the mod works with Steam through this Valve app. It can be turned off in the launcher's settings.
+- **Open games.** A host with "In the games list" ticked is seen by everyone in the launcher and in the F9 window: nickname, mission, number of players and language. Click a game and the host gets your request.
+- **Back to the host.** After leaving the host's game, the "Back to <host>" button in the F9 window joins again without the code, even after a restart.
+- **Joining by code where it failed before.** The code finds its own way: direct, over TCP or through ZeroTier built into the mod. There is no need to install the ZeroTier program.
+- **Encryption.** Everything sent over the network is encrypted. Joining by code, the game checks that it is the host's server that answers.
+- **Volume for every player.** In the F2 window a speaker button by each nickname opens a slider from 0 to 200%, "Mute" and "100%". The volume is kept for each nickname.
+- **Discord status.** Your Discord friends see your mission and how many players are in the game. It can be turned off in the launcher's settings.
+- **The pickup bed.** In the bed of a Walton, Bobcat, Sadler, Picador, Yosemite or Sandking the G key holds the player on at any speed and in turns (#183). V switches to the gun's view, and weapons can be changed there, as on a boat.
+- **The magnet for a partner pilot.** In "Up, Up and Away!" the partner can fly the Leviathan: the rope and the magnet work by their keys, and the mission counts the car (#202).
+- **From the water into a seaplane.** G in the water seats you as a passenger in a Skimmer, Sea Sparrow, Leviathan or Vortex (#181).
+- **Hitching a ride.** A passer-by at the wheel keeps driving when you get in with G (#182).
+- **Teleporting with the car.** `/tp` and `/tphere` move a player at the wheel together with the car (#187).
+- **Tuning and nitro.** Tuning parts and nitro flames are seen by all players, between PC and phone too.
+- **The fuel cap.** With "Friendly fire" on, a shot into the fuel cap blows up the car even with another player inside.
+- **Modded weapons as gifts.** Weapons numbered above 46 can be given in the F2 window if both players have the mod (#180).
+- **No cheat codes for anyone.** The box in the F9 window now bans the codes for the host too (#185).
+- **An English guide.** `Guide.txt` sits next to `Инструкция.txt`, and both are rewritten in plain words.
 
 ### Fixes
 
-- No more black screen for a partner joining: the game waited forever for host clothes missing from their `player.img` (#163).
-- Fixed crashes: at a hideout garage with a car from a mod, when the script pool is full (the gym and other places with objects), when a clothes texture did not load, and when a script asks about a person who is gone (#96, #97, #145).
-- A CLEO script that reads or writes memory through a null pointer no longer crashes the game: the read gives 0 and the write is skipped.
-- The connection drops less on a poor network: lost packets are sent again sooner.
-- A partner who died or was arrested no longer gets their weapons back by rejoining right after (#164).
-- The chat no longer loses letters with high frame rate mods (#167).
-- A bribe clears a star from everyone riding in the car of the player who took it (#149).
-- The passenger camera shakes less (#84).
-- With friendly fire off, Molotov and flamethrower fire no longer sets the partner alight.
-- Mission enemies attack the host again after the host gets up.
-- When the host loads another save, the partner gets that world. The partner's weapons roll back only to the same save.
-- Gifts of money and weapons during a world load are no longer lost.
-- Cars from the Johnson garage given to a partner go back to the host when the partner leaves.
-- Doors placed one above the other (CJ's house, Madd Dogg's mansion and nine more houses) are no longer mixed up for the partner.
-- The partner keeps the jetpack after a mission moves them ("Green Goo").
-- The red house of the host's story purchase (such as the airstrip) no longer hangs on the partner's map.
-- In "Home Invasion" the noise counts only your own player's sounds.
-- In "Are You Going to San Fierro?" the weed no longer burns at once after a retry.
-- In the `FARL_5A` cutscene the partner no longer stands inside the TV stand.
-- The wait at a mission's objective skips a partner in another interior, the host sees whom it waits for, and Y stops the wait.
-- "Shared life" counts a death in a car.
-- Another player's copy runs out of breath together with them, not sooner or later.
-- Objects made by the mod no longer get into saves.
-- Quitting the game with MixSets (`SkipShutdown`) now saves the partner's profile and stops the host's server.
-- The F4 and U windows show the character with Proper Shaders, and that mod's effects stay on while the window is open.
-- The saves path is taken the way the game itself takes it (#144). A game folder with letters outside the system language works.
-- AltGr in the chat no longer counts as Ctrl.
-- The microphone and headphones work again after being unplugged and plugged back in.
-- A profile of a newer mod version is not overwritten by an older one.
+- In "Dam and Blast" the partner sees the dam's hall and the same guards as the host.
+- In "Catalyst" the other players stand on the train, and the partner throws crates too (#190).
+- In "Vertical Bird" the carrier's lift raises the partner's Hydra too (#203).
+- The gym machines work with the frame limiter off (#191).
+- A partner who dies in a mission comes back by the host's car, bike or quad instead of a hospital (#178).
+- Teleporting to a player under water puts you on the surface, not on the sea bed (#214). In "The Da Nang Thang" a partner who died comes back on the water by the host (#211).
+- "Mike Toreno" can be passed with AEZAKMI: the mission used to wait for stars at the airport's way out.
+- In "Amphibious Assault" the host swims through the tunnel's markers without waiting for the others (#208).
+- The gates of the K.A.C.C. depot and the military base open for everyone (#204).
+- After the cutscenes at Madd Dogg's mansion the partner stands by the host (#205).
+- The legs of a player aboard a one-seat plane no longer stick out under it (#199).
+- Skins' chests look right in cutscenes (#191).
+- The Verdant Meadows airfield house that had no way out opens by itself (#195).
+- The car no longer jerks in front of the camera when aiming from a window with the frame limiter off (#201).
+- "Back to CJ" after a new game begun in a skin no longer leaves CJ invisible. Pack skins no longer have strips sticking out of their hands.
+- Own skins that the mod took for broken can be put on.
+- A partner's own game no longer starts a mission while they stand in its marker.
+- After the connection stalls for a couple of seconds, everyone has the same cars, people and doors again.
+- A host on a phone tells which cities are open, so a PC partner gets no stars outside Los Santos (#190).
+- Holding the enter button on a gamepad seats you as a passenger and no longer throws the driver out.
+- The host's world is checked before it loads: a broken or forged save does not load. The texts and effects of the host's missions are checked too.
+- The game no longer closes at start when the Steam overlay was crashing it.
+- No more endless freeze with the compact `gta_sa.exe` (#177).
+- No more crash when quitting the game with an own skin on.
+- A partner with the Busy Pedestrians mod no longer crashes after the host's prologue.
 
 ### Installation
 
-Unpack `SA-COOP.zip` into the game folder so that `coop.asi`, `install.bat` and the `coop` folder sit next to `gta_sa.exe`, and run `install.bat`. The mod itself must be in the game folder, not in the modloader folder. The archive has detailed instructions in `Инструкция.txt` (Russian), and the repository's README describes the mod.
+The easiest way is to download `SA-COOP.exe` and run it: the launcher finds the game and installs the mod by itself. The old way works too: unpack `SA-COOP.zip` into the game folder so that `coop.asi`, `install.bat` and the `coop` folder sit next to `gta_sa.exe`, and run `install.bat`. The mod itself must be in the game folder, not in the modloader folder. The archive has detailed instructions in `Guide.txt` (English) and `Инструкция.txt` (Russian).
 
-To update from the previous version, unpack the archive over the old files. The settings and the partner's progress stay, and `install.bat` does not need to run again.
+To update from the previous version, unpack the archive over the old files or install the mod with the launcher. The settings and the partner's progress stay.
 
-Versions 0.3.4 and 0.3.5 cannot connect to each other, so all players need to update.
+The launcher has no digital signature, so Windows may show "Windows protected your PC". Press "More info" and "Run anyway".
+
+Versions 0.3.5 and 0.3.6 cannot connect to each other, so all players need to update, on phones too.

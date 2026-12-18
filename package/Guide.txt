@@ -1,0 +1,450 @@
+SA:COOP - how to play together
+==============================
+
+Эта же инструкция на русском: Инструкция.txt
+
+With this mod two, three or four players go through the story of GTA San Andreas together.
+One player creates the game. That is the host: the story runs on their save, and they start
+the missions. The others join over the internet. Everyone has their own CJ, money, weapons
+and skills. There is also a version for Android phones. Phones and PCs play together.
+
+In short:
+  Host: F9, "Host a game", "Start the server", "Copy". Send the code to your friend.
+  Friend: F9, "Join a game", "Paste", "Connect".
+
+   1. Installation
+   2. Host a game
+   3. Join a friend
+   4. A friend cannot get in
+   5. Keys and commands
+   6. Missions
+   7. Side jobs, races and contests
+   8. Cars, boats and planes
+   9. What is shared and what is yours
+  10. Players, animations and skins windows
+  11. Settings
+  12. When something does not work
+  13. Authors of the animations and skins
+
+
+1. INSTALLATION
+---------------
+Every player needs the mod, and everyone needs the same version of it.
+
+  1) You need GTA San Andreas 1.0 US, clean or with mods. A game from Steam or the Rockstar
+     Games Launcher has to be downgraded to 1.0 US first with GTA SA Downgrader.
+  2) Unpack the archive into the game folder. The files coop.asi, install.bat and the coop
+     folder must lie next to gta_sa.exe.
+  3) Run install.bat. It installs a plugin loader if the game has none.
+  4) Start the game. The SA:COOP window opens in the main menu. Type your nickname there.
+     Later you open this window with F9.
+
+The archive has a launcher, SA-COOP.exe. It updates the mod, hosts and joins games, changes
+the settings, checks the network and collects the logs. It can also install the mod instead
+of steps 2 and 3. You can play without the launcher too.
+
+To update the mod by hand, unpack the new archive over the old files. Your settings and your
+friends' progress stay.
+
+Good to know:
+  * Do not put the mod into the modloader folder. It does not work from there.
+  * An antivirus may delete coop.asi or coop-server.exe. Add the game folder to its
+    exclusions and unpack the archive again. The mod's source code is open on GitHub.
+  * Players can have different builds of the game. Everyone sees their own models and
+    textures. A car that a mod adds under a new number is seen only by players who have
+    that mod.
+  * CLEO, SilentPatch, fastman92 limit adjuster and the first person mod work.
+  * If you use Widescreen Fix, put the line CarSpeedDependantFOV = 0.0 into
+    GTASA_widescreen_fix.ini. Without it the camera of a passenger keeps swaying.
+  * In SA-MP the mod turns itself off.
+  * The language is switched at the top of the F9 window: RU or EN.
+
+
+2. HOST A GAME
+--------------
+  1) Press F9 and open the "Host a game" tab.
+  2) Choose a save and the number of players: 2, 3 or 4. If you are already playing, your
+     friends join your current game.
+  3) Press "Start the server". If Windows asks whether to allow changes to this computer,
+     press "Yes". The mod adds its server to the firewall. Without that your friend will
+     not get in.
+  4) In a few seconds the window shows a code. Now invite your friend.
+
+How to invite a friend:
+
+  Code      Press "Copy" and send the code to your friend. With the code they get in at
+            once. Your IP address is written in it, so do not show it to strangers.
+  Link      Press "Copy the link" and send it to your friend. When they open it, the game
+            asks you whether to let them in. Y lets them in, N refuses. There is no code
+            and no address in the link. It opens on a PC and on an Android phone.
+  Steam     If Steam is running for both of you, press "Invite through Steam".
+
+  The code and the link change every time you create a game. The old ones stop working.
+  If you set a password, your friend types it along with the code. The link and Steam need
+  no password.
+
+Checkboxes above the "Start the server" button:
+
+  Friendly fire           Players can hurt and kill each other.
+  Shared life             If any player dies, the mission fails. Without it a dead player
+                          gets up next to a friend in a couple of seconds, and the mission
+                          fails only when everyone is dead.
+  No /tp and /tphere      Your friends cannot teleport to others or bring others over.
+  for partners
+  No cheat codes for      Cheats work for nobody, you included.
+  anyone
+  In the games list       Everyone sees the game in the list of open games. Only the ones
+                          you let in can join.
+
+Saves:
+  * Save as usual. Your friend's progress is saved together with yours.
+  * Your friends' progress is kept in the coop\server-data folder. If the game is in Program
+    Files, it is in %LOCALAPPDATA%\SA-COOP\server-data. Do not delete this folder.
+  * The mod knows a friend by the nickname. With another nickname they start from zero.
+  * If you load an old save, your friend gets the weapons they had at that time.
+
+New game:
+  "New game" is the last item in the list of saves. You play the prologue alone. Your friend
+  can join right away: they wait and appear when CJ gets on the bike. In a new game your
+  friend starts from zero too. Everything they had before comes back when you load your old
+  save.
+
+
+3. JOIN A FRIEND
+----------------
+By code:
+  1) Press F9 and open the "Join a game" tab.
+  2) Press "Paste", then "Connect". Leave the port as it is.
+  3) Wait up to 20 seconds. The host's world loads.
+
+By link:
+  1) Open the link and press "Open in SA:COOP" on the page. The browser asks whether to open
+     the program. Agree.
+  2) Wait for the host to let you in. The game starts by itself. If you are already playing,
+     the host's world loads instead of your game, so save first.
+  If nothing opens, run the launcher SA-COOP.exe once and try again. Or copy the link and
+  paste it instead of the code.
+
+Through Steam:
+  1) Open the launcher or the game. Steam must be running.
+  2) Accept the host's invite in Steam. The game joins by itself.
+  Steam knows the mod as Spacewar, a test game made by Valve. You will see this name in your
+  profile. If Steam starts Spacewar itself, close it, open the launcher and accept the
+  invite again.
+
+To play with strangers:
+  "Open games" is on the right of the "Join a game" tab. Choose a game and wait for its host
+  to let you in.
+
+Back to the last game:
+  "Back to ..." is on the left of the "Join a game" tab. It needs no code and works until the
+  host creates the game anew.
+
+The first time you have the skills of the host and the look of your own CJ. After that you
+train on your own. If the window says "The host plays the prologue", just wait.
+
+
+4. A FRIEND CANNOT GET IN
+-------------------------
+Check these first:
+  1) You have the same version of the mod. It is written at the top of the F9 window.
+  2) The code is fresh. It changes every time the host creates a game.
+  3) The host pressed "Yes" when Windows asked about changes. If not, create the game again.
+  4) The host's antivirus has not deleted coop\coop-server.exe.
+
+If that did not help:
+  * Join through Steam. With the code and with the link the game connects the same way, and
+    through Steam it goes another way.
+  * If you are both behind one router, paste the address from the line "In the same network"
+    instead of the code. It is under the code in the host's window.
+  * Turn on a relay. How to do it is written below.
+
+You do not need Hamachi or Radmin VPN. The mod tries every way by itself: your home network,
+the provider's network, the internet, and Radmin VPN or ZeroTier if you both have them. When
+there is no direct way, the game goes through the servers of ZeroTier. It is built into the
+mod. The ping is higher then.
+
+If the connection drops in the middle of the game, do not press anything. Your friend's game
+connects again within a minute.
+
+Relay metered.ca. It gives 20 GB a month for free. That is enough for hundreds of hours. The
+host turns it on:
+  1) Sign up at https://www.metered.ca and open the TURN Server section.
+  2) Create an App. Any name in Latin letters will do, for example sacoop-ivan.
+  3) Copy the API Key. It is in Developers / API Key or in TURN Server > Credentials.
+  4) Open the file coop\server.ini in Notepad. It appears after you create a game for the
+     first time. Put the name of your app and the key into its last line:
+       turn = metered:sacoop-ivan:YOUR_API_KEY
+  5) Create the game again and send your friend the new code. Your friend changes nothing.
+
+Tunnel playit.gg, if metered.ca does not open. The host turns it on too:
+  1) Download the program from https://playit.gg/download, run it and sign in.
+  2) Create a UDP tunnel to local port 7788. You get an address like something.ply.gg and a
+     port.
+  3) Create the game. Keep the playit program running.
+  4) Your friend pastes the address instead of the code and types the port into "Port".
+
+If the host has a public IP and the router has UPnP on, everything works by itself. If UPnP
+is off, forward port 7788 (UDP and TCP) to the host's computer in the router.
+
+
+5. KEYS AND COMMANDS
+--------------------
+  F9                  the SA:COOP window
+  T                   chat: Enter sends, Esc closes
+  B                   talk into the microphone while the key is held
+  G                   get in as a passenger. If you stand on a car, hold on to it
+  Y and N             yes and no to a question in the middle of the screen
+  F2                  players: money, giving money or a weapon, voice volume
+  U                   animations
+  F4                  skins
+  F7                  hide the interface and bring it back
+  Right mouse button  in a car with a gun: lean out and aim, fire with the left button
+  Enter and Esc       in a cutscene: skip it or keep watching
+
+  Two keys of the game itself come up below: F gets into a car and out of it, V changes the
+  camera. If you have changed them, press your own.
+
+  On a gamepad: hold Triangle for half a second to get in as a passenger, D-pad right is yes,
+  D-pad left is no.
+
+  The keys T, G, F2 and B are changed in the F9 window, button "Keys". There you also choose
+  how the microphone works: while the key is held, by a press, always or never. The farther
+  away your friend is, the quieter you hear them.
+
+Chat commands:
+  /tp                 teleport to your friend. They answer Y or N
+  /tphere             bring your friend to you. They answer Y or N too
+  /anims 201          play the animation with this number
+  /blip red           colour of your mark: white, red, green, yellow or your own like FF8800
+  /players            who is in the game
+  /kick nickname      kick a player (host only)
+  /help               list of commands
+
+  With more than two players add the number of the player: /tp 2. The numbers are in the F2
+  window. You cannot teleport into a building or bring anyone out of one.
+
+
+6. MISSIONS
+-----------
+  * The host starts a mission. It begins when everyone stands in the marker.
+  * If someone is far away, the host presses Y and brings them over. If your friend is in the
+    marker first, the host presses Y and appears next to them.
+  * Objectives, marks and cutscenes are the same for everyone. Texts are in the language of
+    each player's game. Everyone gets the reward.
+  * Enemies attack everyone, and anyone can kill them.
+  * If the host has reached the objective and a friend is still on the way, not farther than
+    300 m from it, the mission waits up to 45 seconds. The host can press Y and not wait.
+    Missions with a timer do not wait.
+  * A cutscene is skipped by everyone together. One player presses Enter, the others agree
+    with Enter too or refuse with Esc.
+  * If a mission gives a weapon, everyone gets it. If the story takes CJ's weapons away, a
+    friend next to him loses theirs too.
+  * New districts and gyms come to your friend with a short loading screen. It starts in the
+    marker of the next mission or in 10 minutes. Your friend stays in the same place and keeps
+    everything.
+
+What a friend does in special missions:
+  * If there is no seat in the host's car or plane, the friend gets one like it.
+  * Toreno: the friend has their own plane, helicopter and jetpack.
+  * Zero: the friend has their own minigun or RC toy. F brings them back to CJ.
+  * Shooting from a helicopter or a car: the friend shoots from the other side.
+  * House robbery with Ryder: everyone carries crates. F picks a crate up.
+  * Lowriders and the beach dance: the friend's points go into the same score.
+
+
+7. SIDE JOBS, RACES AND CONTESTS
+--------------------------------
+Side jobs, races, stadiums, schools and the shooting range are played by each player on their
+own. A friend can play them while the host has no mission running. The money and the skills go
+to the one who played. If the story needs it, like the driving school, the host has to do it.
+
+Together, key Y:
+  Press Y in the first 20 seconds. Your friend gets an invitation. If they accept, the game
+  brings them to you. For the shooting range, invite them while you stand in its marker.
+
+  Taxi                    everyone drives their own fares, and you both get all the money
+  Ambulance, fire truck,  the friend has the same car, and the job is shared
+  police
+  Pimp                    the girl gets into the car that comes first
+  House burglary          both carry things out and drop them at the back of the van with F
+  Trucks                  the friend rides as a passenger
+  Courier                 the friend throws packages too: Q or E and fire
+  Quarry                  the friend has their own bulldozer or dumper
+  Valet                   either of you parks the guest's car
+  Shooting range          the friend stands in the same booth, and hits are shared
+  Races                   the friend races too and has their own place at the finish
+  Stadiums                the friend is in the arena too, and checkpoints are shared
+
+  A finished side job counts for everyone, with its reward. The list of export cars at the
+  docks is shared too.
+
+Against each other, key U:
+  Press U in the first 20 seconds. Your friend gets a challenge: Y accepts, N refuses. They
+  play the same thing in their own game and must start within 3 minutes. Both scores are at
+  the top of the screen.
+  This works for basketball, pool, blackjack, roulette, the wheel of fortune, dancing, the
+  lowrider meet, stadiums, races and triathlons.
+  Basketball starts when you press "Look behind" with the ball in your hands. Usually it is
+  the middle mouse button.
+
+Pool at one table:
+  1) Walk up to the table. When the game asks for the stake, press U.
+  2) Wait for your friend to press Y, and only then make the bet.
+  3) Take turns. The loser gives the stake to the winner.
+
+Smoke's courier that Cesar calls about is only in the host's game. A friend nearby can ram his
+car and pick up the money. You both get it.
+
+
+8. CARS, BOATS AND PLANES
+-------------------------
+  * G puts you into a car as a passenger through the nearest door.
+  * To shoot from the window, hold the right mouse button and fire with the left one. The
+    mouse wheel changes the weapon. On a gamepad it is D-pad up and down.
+  * The driver can aim and shoot too while holding the right mouse button.
+  * On a plane, helicopter or boat with no free seats G takes you aboard.
+  * Press G in the bed of a pickup and you will not fall out at any speed. You can shoot.
+  * Aboard and in a pickup bed V turns on the view from the gun and F takes you off. Out of a
+    plane in the air you jump with a parachute.
+  * The radio in a car is the same for everyone. The driver changes the station.
+  * Any player can drive a train. While the host has a mission, other players' trains are
+    closed.
+
+
+9. WHAT IS SHARED AND WHAT IS YOURS
+-----------------------------------
+Shared:
+  * time, weather, pedestrians, cars and police
+  * weapons, health and money on the ground: whoever takes them first has them
+  * horseshoes, oysters, snapshots and tags
+  * bought houses and cars in garages
+  * driving skills: everyone has the best of yours
+  * stats in the pause menu
+  * cheat codes for weather, traffic, pedestrians and game speed
+
+Each player's own:
+  * money, weapons, clothes, haircut and tattoos
+  * muscle, health and weapon skills
+  * wanted stars
+  * cheat codes for weapons, money, health and cars
+
+A turf war near the host belongs to the host, and everyone can help. A friend farther than
+100 m from the host can start their own.
+
+A friend is an arrow on the radar. Everyone sees the waypoint you set on the map. While you
+drive, the radar draws the road to the waypoint or to the mission's objective. Everyone
+chooses the colour of their arrow, waypoint and nickname in the F9 window.
+
+
+10. PLAYERS, ANIMATIONS AND SKINS WINDOWS
+-----------------------------------------
+F2, players:
+  * The $ button gives money. Type the amount and press "Give".
+  * The pistol button gives a weapon. If your friend already has another weapon of that kind,
+    yours comes back to you.
+  * With more than two players the arrow to the right asks to teleport to a player, the arrow
+    to the left brings the player to you.
+  * The speaker button opens the volume of that player's voice: a slider from 0 to 200% and
+    "Mute". Each player has a volume of their own, and it is kept for next time.
+
+U, animations:
+  * Choose an animation and press "Play" or Enter. Space or F stops it.
+  * Animations for two work when your friend stands next to you. They answer Y or N.
+  * Put your own animations (.ifp files) into the coop\anims folder and restart the game. Your
+    friend sees them if they have the same files.
+
+F4, skins:
+  * Choose a skin and press "Wear". "CJ again" takes it off.
+  * Everyone sees the skin. It stays after loading and in cutscenes.
+  * You can change only on foot and not during a cutscene.
+  * A skin has its own voice and walk. The voices are in the coop\voices folder. Without it you
+    hear CJ's voice.
+  * Put your own skins into the coop\skins folder. You need two files with one name, for
+    example myskin.dff and myskin.txd. Your friend sees your skin if they have the same files.
+  * The voice and the walk of your own skin come from its line in peds.ide. Put this line into
+    coop\skins\peds.ide.
+
+
+11. SETTINGS
+------------
+Almost everything is changed in the F9 window and in the launcher. The rest is in the file
+coop\coop.ini. Close the game, open the file in Notepad and find the section you need. If the
+line is not there, add it.
+
+  [game]
+  gps = 0               no road on the radar
+  partner_blip = 0      no friend on the radar
+  name_tags = 0         no nickname and health over their head
+  partner_arrow = 0     a dot on the radar instead of the arrow
+
+  [voice]
+  proximity = 2         do not hear a friend farther than 60 m or in another building
+
+  [discord]
+  enabled = 0           do not show your Discord friends that you are playing
+
+  [steam]
+  enabled = 0           turn off joining through Steam
+
+
+12. WHEN SOMETHING DOES NOT WORK
+--------------------------------
+F9 does not open the SA:COOP window.
+  Run install.bat. Check that the mod's files lie next to gta_sa.exe.
+
+Your friend sees "The server does not answer".
+  The host's firewall or antivirus does not let them in. See section 4.
+
+The host has no code.
+  There is no internet, or the firewall blocks the server. Try the relay from section 4.
+
+The host's world does not load for your friend.
+  Your builds are too different. If the chat says something about main.scm, your story files
+  data\script\main.scm differ. Take the host's game folder.
+
+The game closes with the error "ASI Loader: This library isn't supported".
+  An old install.bat (version 0.3.1 or earlier) renamed another mod's loader. Run the new
+  install.bat. It puts everything back. By hand: delete vorbisFile.dll and rename
+  vorbisHooked.dll to vorbisFile.dll.
+
+The game closes at start while Steam is open.
+  Start it again. The mod turns the Steam overlay off. Then invite your friend from the Steam
+  friends list: right mouse button, "Invite to Game".
+
+You cannot hear your friend.
+  Hold B while you talk. "Mic" lights up on the left of the screen. If the game says that the
+  microphone did not open or is silent, open Settings > Privacy > Microphone in Windows and
+  allow desktop apps to use it. Check that the right microphone is the default recording
+  device.
+
+Wanted stars do not go away.
+  It is the same in the normal game. One star goes out by itself. Two and more are removed by
+  Pay 'n' Spray, a bribe or saving the game.
+
+The game crashed.
+  Write about it at https://github.com/Karimov-Akbar/sa-coop/issues and attach the logs. The
+  launcher collects them: "Help", then "Collect the logs". Without the launcher take
+  coop.log, coop.old.log and crash.log from the coop folder.
+
+
+13. AUTHORS OF THE ANIMATIONS AND SKINS
+---------------------------------------
+The animations are in the coop\packs folder, the skins in coop\skinpacks. They replace nothing
+in the game itself.
+
+Animations:
+  "Salute" by KOT33, greeting from GTA V by Alexander (Skone Modding), rap by Aleksey_Move,
+  poses by Androsz and mrandres5555, poses on the ground by Ruslan Konorov, actions from GTA
+  LCS by Mystertv and Junior_Djjr, disco dances by GRAF MC, party dances by ATField02_GR,
+  breakdance and tricks by Arch, acrobatics by Spirit, parkour by Paul_Cortez.
+
+Skins:
+  Families, Ballas, Vagos and Aztecas: CemeteryBlunts (with materials by Endochronic,
+  Cleon77, INNOCENT KILLAZ, Flaqko, Vados, Qube, Thiago555aug and Junior_Djjr).
+  Pedestrians cut from the game: Jéssica Natália, Junior_Djjr and falsenail.
+  Beta pedestrians: Camel, Shiro_Mori, Бабайка, Felo23, lk_1997_kl, Pobeda1945X2, Artur$MD,
+  Cleoude and badboy_zay, collected by Elmos.
+  San Fierro Rifa, Da Nang Boys, Triads, Italian and Russian mafia, Angels of Death MC:
+  wizvich (with materials by CemeteryBlunts, SlingShot753, TylerNixon, DannyMODS, OgGato,
+  DanXVII, MinnieMan121249, Persh, Stacks, Exocemetry, Jeansowaty and Thiago555aug).
