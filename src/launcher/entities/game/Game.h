@@ -9,13 +9,17 @@ enum class Exe { Missing, Us10, Us10Compact, Other };
 // Original: the game's own vorbisFile.dll, nothing loads ASI plugins yet
 enum class Loader { Missing, Original, Present };
 
+// There from the first file the launcher puts in to the last one (features/update). coop.asi is the first: after an
+// installation that broke off the launcher took the mod for whole, said "All set" and never got the rest (18.12.2026)
+inline constexpr const wchar_t* kUnfinished = L"coop\\launcher-unfinished.txt";
+
 struct Check {
     bool files = false;         // the game's own files (models\gta3.img): some builds call their exe otherwise (#54)
     std::wstring exe;           // the exe's file name
     Exe exeKind = Exe::Missing;
     Loader loader = Loader::Missing;
     bool oldOursOverOther = false;  // the old install.bat renamed another loader to vorbisHooked.dll and put ours instead
-    std::string mod;            // the version of coop.asi; empty when it is not there
+    std::string mod;            // the version of coop.asi; empty when it is not there, "?" when unknown or not whole
     bool samp = false;          // SA-MP: the mod turns itself off under it
     bool inModloader = false;   // coop.asi under modloader: the mod closes the game from there
     bool writable = false;      // the launcher may write there (Program Files needs administrator rights)

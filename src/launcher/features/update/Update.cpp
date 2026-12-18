@@ -225,6 +225,8 @@ void Work(std::wstring dir, release::Release rel, bool verify) {
     LOGI("Update to %s: %u of %u files differ, %llu bytes", rel.version.c_str(), (unsigned)need.size(), (unsigned)entries.size(),
          (unsigned long long)total);
     Change([&](Status& s) { s.total = total, s.done = 0, s.files = 0; });
+    EnsureDirectory(dir + L"coop");
+    WriteFileBytes(dir + game::kUnfinished, rel.version.data(), rel.version.size());
 
     for (size_t gi = 0; gi < need.size();) {
         size_t first = need[gi], last = first;
@@ -268,8 +270,8 @@ void Work(std::wstring dir, release::Release rel, bool verify) {
         }
     std::string list;
     for (const auto& e : entries) list += e.name + "\n";
-    EnsureDirectory(dir + L"coop");
     WriteFileBytes(dir + kManifest, list.data(), list.size(), false);
+    DeleteFileW((dir + game::kUnfinished).c_str());
 
     g_working = false;
     task::Post([] {

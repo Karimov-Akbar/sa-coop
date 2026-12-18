@@ -96,7 +96,7 @@ Check Inspect(const std::wstring& dir) {
             c.oldOursOverOther = !Contains(hooked, "vorbisfile.dll");
     }
     if (FileExists(dir + L"coop.asi")) {
-        c.mod = WideToUtf8(ExeVersion(dir + L"coop.asi"));
+        if (!FileExists(dir + kUnfinished)) c.mod = WideToUtf8(ExeVersion(dir + L"coop.asi"));
         if (c.mod.empty()) c.mod = "?";
     }
     c.samp = FileExists(dir + L"samp.dll");
