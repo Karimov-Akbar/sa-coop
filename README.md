@@ -241,22 +241,39 @@ for everyone, but only the player who typed the code gets the outfit and the kat
 You need GTA San Andreas version 1.0 US, either clean or a modded build. If your game comes from Steam or the
 Rockstar Games Launcher, downgrade it to 1.0 US first, for example with GTA SA Downgrader.
 
-1. Download `SA-COOP.zip` from the [Releases](../../releases) page and unpack it into the game folder so that
-   `coop.asi`, `install.bat` and the `coop` folder end up next to `gta_sa.exe`.
+The easy way is the launcher. Download `SA-COOP.exe` from the [Releases](../../releases) page and run it. It finds the
+game, installs the mod and the ASI loader, and starts the game. Windows may show "Windows protected your PC" because the
+launcher has no digital signature: click More info, then Run anyway.
+
+<p align="center">
+  <img src="docs/images/launcher.jpg" width="49%" alt="The launcher's main screen: what is new in the latest version, the mod's state and Start game">
+  <img src="docs/images/launcher-settings.jpg" width="49%" alt="The launcher's settings: nickname, language, screen, cutscenes, name tags and the GPS route">
+</p>
+
+What else the launcher does:
+
+- Installs new versions of the mod by itself and downloads only the files that changed. An installation that broke off
+  goes on at the next start.
+- Hosts a game or joins a friend, and lists the open games you can ask to join.
+- Shows every update of the mod with its whole text, in English or Russian.
+- Changes the mod's settings: nickname, language, screen, voice, keys.
+- Checks the network and puts the logs for a bug report into one archive.
+
+You can also install by hand:
+
+1. Download `SA-COOP.zip` from the same page and unpack it into the game folder so that `coop.asi`, `install.bat` and
+   the `coop` folder end up next to `gta_sa.exe`.
 2. Run `install.bat`. In a clean game it installs an ASI plugin loader, and in a build that already has one (for
    example, the one Widescreen Fix brings) it changes nothing.
 3. Start the game. The SA:COOP window opens in the main menu, and later you can bring it up with F9. Enter your
    nickname. To switch the window to English, click EN at the top of it.
 
-There is a simpler way too: download `SA-COOP.exe` from the same page and run it. The launcher finds the game,
-installs the mod and the loader, and later downloads only the files a new version changed. It also hosts and joins
-games, lists open games, changes the mod's settings, checks the network and collects the logs for a bug report.
+The archive also contains a guide for players: `Guide.txt` in English and `Инструкция.txt` in Russian, and the
+launcher itself.
 
-The archive also contains a guide for players: `Guide.txt` in English and `Инструкция.txt` in Russian.
-
-To update, unpack the new archive over the old files. Your settings and the partners' progress stay, and you don't
-need to run `install.bat` again. All players need to update: different versions of the mod do not connect to each
-other.
+The launcher updates the mod by itself. By hand, unpack the new archive over the old files. Your settings and the
+partners' progress stay, and you don't need to run `install.bat` again. All players need to update: different
+versions of the mod do not connect to each other.
 
 ## How to play
 
