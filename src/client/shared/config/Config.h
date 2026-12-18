@@ -20,8 +20,13 @@ struct ClientConfig {
     bool friendlyFire = false;  // host: the players can hurt each other
     bool partnerTeleport = true;  // host: the partners may use /tp and /tphere
     bool sharedLife = false;      // host: a partner's death fails the host's story mission
-    bool partnerCheats = true;    // host: the partners' cheat codes work
+    bool partnerCheats = true;    // host: cheat codes work (0 bans everyone's, the host's too)
     int maxPlayers = 2;           // host: how many play, 2 to 4
+    bool lobbyPublic = false;     // host: [lobby] public, the game is in the launcher's list of open games (features/lobby)
+    // partner: the last game it got into (F9's «Вернуться»): the host's name and what the join took. Apart from host and
+    // password, which every attempt writes, a code typed wrong among them
+    std::string lastHost, lastJoin, lastPassword;
+    int lastPort = 7788;
 
     // [game]
     bool windowed = false;
@@ -53,6 +58,12 @@ struct ClientConfig {
     int voiceProximity = 1;           // 0 one volume, 1 fades with distance to a floor, 2 silent past 60 m or in another interior
     int micDevice = -1;               // WAVE_MAPPER
     int speakerDevice = -1;
+
+    // [discord]
+    bool discordStatus = true;        // enabled: the player's status in Discord (features/discord)
+    // [steam]
+    bool steamWay = true;             // enabled: invites and joins through Steam as Spacewar (features/steam-join)
+    bool steamOverlay = true;         // overlay: Steam's overlay in the game; off by itself after a start it did not live
 
     // [keys]
     int chatKey = 0x54;               // T

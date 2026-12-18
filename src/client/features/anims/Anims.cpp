@@ -423,9 +423,11 @@ private:
             w.F32(now.speed);
             if (paced) LOGD("Activity animation %s/%08X at speed %.2f", (const char*)anim::Block(now.block), now.key, now.speed);
             else LOGI("Activity animation %s/%08X (%s)", (const char*)anim::Block(now.block), now.key, restarted ? "again" : "started");
+            if (!paced) m_startMs = NowMs(), m_scripted = FindTask(me, TASK_SIMPLE_NAMED_ANIM) != nullptr;
         } else {
             w.U8(OP_ACTIVITY_END);
             LOGI("Activity animation ended");
+            if (m_scripted && NowMs() - m_startMs < 150) TellCutShort(me);  // a few frames
         }
         Net().Send(proto::CH_RELIABLE, w);
         m_sent = on ? now : Activity{};
@@ -523,6 +525,43 @@ private:
     Activity m_sent;
     float m_lastTime = 0.0f;
     uint64_t m_pacedMs = 0;
+    uint64_t m_startMs = 0;    // the activity sent last began then
+    bool m_scripted = false;  // ... as a script's TASK_PLAY_ANIM
+
+    // 10.12, #191: the gym bike's get-on (GYM_BIKE_GETON, its brain's TASK_PLAY_ANIM) left the partner's CJ the frame after
+    // it began, in a skin or as CJ, with the host in the gym each time, and its menu never showed. Nothing in this mod's
+    // code was found to do it: what holds our player then goes to the log, once in 10 s. The aborted task of the event
+    // history may be deleted already, so only whether there is one.
+    void TellCutShort(CPlayerPed* me) {
+        static uint64_t toldMs = 0;
+        void* intel = me->Intelligence();
+        if (!intel || (toldMs && NowMs() - toldMs < 10000)) return;
+        toldMs = NowMs();
+        auto task = [](void* t) { return t ? CallVirtual<4, int>(t) : -1; };   // CTask::GetTaskType
+        auto event = [](void* e) { return e ? CallVirtual<1, int>(e) : -1; };  // CEvent::GetEventType
+        int primary[5];
+        for (int i = 0; i < 5; ++i) primary[i] = task(Field<void*>(intel, 0x04 + i * 4));  // CTaskManager::m_aPrimaryTasks
+        int simplest = task(CallMethod<0x6819D0, void*>((uint8_t*)intel + 4));             // GetSimplestActiveTask
+        int near = 0;
+        for (auto& [id, rp] : Players::Instance().All())
+            if (rp.ped && (rp.ped->GetPosition() - me->GetPosition()).Length() < 3.0f) ++near;
+        // CEventHandlerHistory at +0x38: the aborted task, the non-temporary, temporary and stored events
+        LOGW("A script's animation of ours ended at once (%s/%08X): primary tasks %d %d %d %d %d, simplest %d, aborted "
+             "one %d, events %d %d %d, ped state %d, controls off %d, collision %d, attached %d, area %d, players within 3 m %d",
+             (const char*)anim::Block(m_sent.block), m_sent.key, primary[0], primary[1], primary[2], primary[3], primary[4],
+             simplest, Field<void*>(intel, 0x38) != nullptr, event(Field<void*>(intel, 0x3C)), event(Field<void*>(intel, 0x40)),
+             event(Field<void*>(intel, 0x44)), me->PedState(), GetPad(0)->DisablePlayerControls, (int)(me->Flags() & 1),
+             me->AttachedTo() != nullptr, (int)me->AreaCode(), near);
+        // The machines' scripts (gymbike, gymbench, gymdumb, gymtread) share these: $7320 the step, $34856 the frames their
+        // menu is up. With the enter key down past 20 of them they let the player go, which takes the get-on just like this.
+        auto global = [](int at) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)at); };
+        if (_stricmp((const char*)anim::Block(m_sent.block), "GYMNASIUM")) return;
+        std::string brains;
+        for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
+            if (!_strnicmp(Field<char[8]>(s, 0x08), "gym", 3)) brains += " " + std::string(Field<char[8]>(s, 0x08), strnlen(Field<char[8]>(s, 0x08), 8));
+        LOGW("The gym: step %d, menu up for %d frames, enter key %d, its scripts:%s", global(7320), global(34856),
+             GetPad(0)->NewState.ButtonTriangle, brains.c_str());
+    }
     std::map<uint8_t, Wanted> m_remote;
     std::map<uint8_t, uint64_t> m_poseFixMs;  // a copy's idle last given back (KeepPoses)
 };

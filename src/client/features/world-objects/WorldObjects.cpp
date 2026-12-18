@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <vector>
 
 #include "common/api/protocol/Protocol.h"
@@ -49,6 +50,8 @@ struct Thing {
     // lying broken by our player made it a new change, sent every 5 minutes: the other game's post, whole again, burst
     // in front of its player by itself (31.10, the fourth test).
     uint64_t seenMs = 0;
+    int ref = -1;       // the object's handle as it was recorded here: another one is the object made again
+    bool open = false;  // a gate, the other game's: it stands open there (its last move was away from its shut place)
 };
 std::vector<Thing> g_things;
 // A script takes a part of the map out (REMOVE_IPL, a save's load: CIplStore::RemoveIplAndIgnore): when the part comes
@@ -65,6 +68,23 @@ void __cdecl HookRemovePart(int slot) {
 }
 uint64_t g_scanMs = 0, g_statsMs = 0;
 int g_sent = 0, g_received = 0;  // messages since the last stats line
+
+// The gates of the K.A.C.C. depot and of the military base: gates_script.scm (GATEOS) runs on each one by our player,
+// slides it open before a military vehicle or on a mission's word, and shut once he is 20 m away. Taken for an object
+// made anew, a gate on its way was put back ten times a second where the last look had found it and never opened (#204).
+// So each game's own script moves its gate, and one that stands open in the other game is opened by ours while our player
+// is near: the host's mission opens the depot for a Patriot of its own. The script's locals (CRunningScript +0x3C): 0 the
+// object, 1 its step (0 shut, 1 told to open ... 4 open, 5 closing).
+std::map<int, int32_t*> g_gateSteps;  // by the gate's handle, this look
+std::set<int> g_gateModels;           // the models seen with that script: never put back by a record
+void FindGates() {
+    g_gateSteps.clear();
+    for (void* script = Ref<void*>(0xA8B42C); script; script = Field<void*>(script, 0x00)) {  // CTheScripts::pActiveScripts
+        if (_strnicmp(Field<char[8]>(script, 0x08), "gateos", 8)) continue;
+        auto* locals = &Field<int32_t>(script, 0x3C);
+        if (CObject* o = GetObject(locals[0])) g_gateSteps[locals[0]] = &locals[1], g_gateModels.insert(o->ModelIndex());
+    }
+}
 
 uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, 0x13C); }  // CObject::m_nObjectType: 1 the map's
 CEntity* Dummy(CObject* o) {                                           // CObject::m_pDummyObject: its map entry
@@ -202,10 +222,38 @@ bool CopyNear(const CVector& at) {
     return copy;
 }
 
+// a gate of GATEOS (above): ours goes to the others as it moves, and the other game's open one opens ours
+void LookAtGate(CObject* o, Thing*& t, const CVector& origin, const CVector& at, const CVector& player) {
+    auto it = g_gateSteps.find(GetObjectRef(o));
+    if (it == g_gateSteps.end()) return;  // no script on it: our player is not by it
+    int32_t& step = *it->second;
+    bool moved = (at - origin).Length() > 0.05f;
+    if (step == 0 && t && t->open && std::fabs(player.x - at.x) < 18.0f && std::fabs(player.y - at.y) < 18.0f) {
+        step = 1;
+        t->remote = false, t->moved = moved, t->pos = at;
+        LOGI("The gate at %.1f,%.1f stands open in the other game: opened here too", origin.x, origin.y);
+        return;
+    }
+    if (!t && !moved) return;
+    if (!t) {
+        g_things.push_back({});
+        t = &g_things.back();
+        t->model = o->ModelIndex();
+        t->origin = origin;
+    }
+    if (step == 0 && t->remote) return;  // shut here: nothing of ours to say
+    if (moved == t->moved && (!moved || (at - t->pos).Length() <= 0.1f)) return;
+    t->remote = false, t->moved = moved, t->moving = false, t->pos = at, t->rot = Quat::FromMatrix(*o->Matrix());
+    t->speed = t->turn = CVector{};
+    t->updatedMs = t->sentMs = NowMs();
+    Send(*t, true);
+}
+
 void Scan() {
     CPlayerPed* me = FindPlayerPed(0);
     CPoolHeader* pool = ObjectPool();
     if (!me || !pool) return;
+    FindGates();
     CVector mp = me->GetPosition();
     uint64_t now = NowMs();
     int sends = 0;
@@ -222,6 +270,11 @@ void Scan() {
             t = nullptr;
         }
         if (t) t->seenMs = now;
+        if (g_gateModels.count(o->ModelIndex())) {
+            LookAtGate(o, t, origin, at, mp);
+            continue;
+        }
+        int ref = GetObjectRef(o);
         if (t && t->remote) {
             // the other game moves it right now, or this copy is behind its last word: as there
             bool driven = t->moving && now - t->updatedMs < kFollowMs;
@@ -229,8 +282,10 @@ void Scan() {
                 CatchUp(o, *t, driven);
                 continue;
             }
-        } else if (t && !Moving(o) && (StageOf(o) < t->stage || (t->moved && !t->moving && (at - t->pos).Length() > 0.1f))) {
+        } else if (t && !Moving(o) &&
+                   (StageOf(o) < t->stage || (t->moved && !t->moving && ref != t->ref && (at - t->pos).Length() > 0.1f))) {
             CatchUp(o, *t, false);  // ours, made again since (streamed out and in): as it was left
+            t->ref = ref;
             continue;
         }
         uint8_t stage = StageOf(o);
@@ -252,7 +307,7 @@ void Scan() {
             LOGD("World object %d at %.1f,%.1f: changed here by a copy of the other game's, not sent", t->model, origin.x, origin.y);
         }
         if (t->byCopy && !t->remote) {
-            t->stage = stage, t->moved = moved, t->moving = moving, t->pos = at, t->updatedMs = now;
+            t->stage = stage, t->moved = moved, t->moving = moving, t->pos = at, t->updatedMs = now, t->ref = ref;
             continue;
         }
         // A loose one that hardly moves (rocking on a slope, bobbing in the water: the game never makes it static again)
@@ -275,6 +330,7 @@ void Scan() {
         t->speed = ((CPhysical*)o)->MoveSpeed();
         t->turn = ((CPhysical*)o)->TurnSpeed();
         t->weapon = Field<uint8_t>(o, 0x148);  // m_nLastWeaponDamage
+        t->ref = ref;
         t->updatedMs = t->sentMs = now;
         Send(*t, changed);
         if (changed && !moving) LOGD("World object %d at %.1f,%.1f: stage %d%s", t->model, origin.x, origin.y, stage, moved ? ", moved" : "");
@@ -320,6 +376,9 @@ void Handle(uint8_t from, Reader& r) {
         t->model = model;
         t->origin = origin;
     }
+    float was = t->moved ? (t->pos - origin).Length() : 0.0f;
+    float off = (flags & F_MOVED) ? (CVector{p.x, p.y, p.z} - origin).Length() : 0.0f;
+    if (std::fabs(off - was) > 0.05f) t->open = off > was;
     t->remote = true;
     t->stage = std::max(t->stage, stage);
     t->moved = (flags & F_MOVED) != 0;

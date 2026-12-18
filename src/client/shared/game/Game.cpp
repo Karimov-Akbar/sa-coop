@@ -132,6 +132,17 @@ int8_t TrueArea(CEntity* e) {
     return e->AreaCode();
 }
 
+// A script can show an interior with SET_AREA_VISIBLE alone and leave CJ's own area at 0: the game culls the map and the
+// cars by area but no people (CRenderer::SetupEntityVisibility), so its CJ never minded. HEIST2 puts CJ into the dam's
+// hall (area 17) so, the mod told the other games area 0, and the partner it moved there stood in the open desert in
+// the middle of the dam (06.12). A cutscene shows its own interior while CJ waits elsewhere: CJ's own then.
+int8_t PlayerArea(CEntity* me) {
+    int8_t own = me ? me->AreaCode() : 0;
+    int32_t shown = Ref<int32_t>(0xB72914);  // CGame::currArea
+    if (own != 0 || shown <= 0 || shown > 127 || Ref<uint8_t>(0xB5F851)) return own;  // CCutsceneMgr::ms_running
+    return (int8_t)shown;
+}
+
 void MarkModelNotNeeded(int model) {
     // CStreaming::SetModelIsDeletable
     if (IsValidModel(model)) Call<0x409C10>(model);
@@ -154,6 +165,59 @@ bool IsObjectModel(int model) { return IsValidModel(model) && !IsVehicleModel(mo
 // out. A limit adjuster moves the table and adds weapons to it (issue #143: type 70 of fastman92's with ProperAddWeapons),
 // and the game's own CWeaponInfo::GetWeaponInfo (0x743C60, which the adjuster corrects or replaces) says where: such a
 // type counts when its entry has a slot and a weapon's model. With the table where the game has it nothing changes.
+namespace {
+uint32_t PoolSize(uintptr_t at, uint32_t own) {
+    auto* pool = Ref<CPoolHeader*>(at);
+    return pool && pool->size > 0 ? (uint32_t)pool->size : own;
+}
+bool SaveModel(int32_t id, char kind) {
+    switch (kind) {
+    case 'p': return IsPedModel(id);
+    case 'v': return IsVehicleModel(id);
+    case 'o': return IsObjectModel(id);
+    default: return IsValidModel(id);
+    }
+}
+bool SaveWeapon(int32_t type) { return WeaponInTable(type); }
+}  // namespace
+
+uint32_t ScriptVariables() {  // cached once read: one main.scm a run
+    static uint32_t vars = 0;
+    if (!vars) {
+        const uint8_t* head = (const uint8_t*)addr::ScriptSpace;
+        uint32_t v = 0;
+        if (head[0] == 0x02 && head[1] == 0x00 && head[2] == 0x01) memcpy(&v, head + 3, 4);  // GOTO, an int32
+        if (v >= 8 && v < 269000) vars = v;
+    }
+    return vars;
+}
+
+coop::save::Room SaveRoom() {
+    coop::save::Room r;
+    r.scriptSpaceAt = ImmAfter(0x5D5020, {0x8D, 0x8F}, addr::ScriptSpace);  // lea ecx, [edi + ScriptSpace] (CTheScripts::Load)
+    // the loaded main.scm's first command: GOTO (02 00, an int32 01) past its variables; zeros before CTheScripts::Init
+    const uint8_t* head = (const uint8_t*)r.scriptSpaceAt;
+    uint32_t vars = 0;
+    if (head[0] == 0x02 && head[1] == 0x00 && head[2] == 0x01) memcpy(&vars, head + 3, 4);
+    r.varSpace = vars >= 8 && vars < r.scriptSpace ? vars : 0;
+    r.pedPool = PoolSize(addr::PedPool, r.pedPool);
+    r.vehiclePool = PoolSize(addr::VehiclePool, r.vehiclePool);
+    r.objectPool = PoolSize(addr::ObjectPool, r.objectPool);
+    r.buildingPool = PoolSize(0xB74498, r.buildingPool);
+    r.dummyPool = PoolSize(0xB744A0, r.dummyPool);
+    r.enexPool = PoolSize(0x96A7D8, r.enexPool);     // CEntryExitManager::mp_poolEntryExits
+    r.stuntJumpPool = PoolSize(0xA9A888, r.stuntJumpPool);  // CStuntJumpManager::mp_poolStuntJumps
+    // CStreaming::Load: mov esi, first info + 6 ... cmp esi, end (0x14 a model)
+    uint32_t from = ImmAfter(0x5D29E2, {0xBE}, 0x8E4CC6), to = ImmAfter(0x5D2A0A, {0x81, 0xFE}, 0x9654B6);
+    if (to > from && (to - from) % 0x14 == 0) r.resources = (to - from) / 0x14;
+    r.iplSlots = ImmAfter(0x5D5514, {0x81, 0xFF}, 0x3400) / 0x34 - 1;            // CIplStore::Load: cmp edi, slots * 0x34
+    r.carGenerators = ImmAfter(0x5D3A04, {0x66, 0x3D}, 500) & 0xFFFF;            // CTheCarGenerators::Load: cmp ax, count
+    r.tags = (uint32_t)Ref<int32_t>(0xA9AD70);                                   // CTagManager::ms_numTags
+    r.model = SaveModel;
+    r.weapon = SaveWeapon;
+    return r;
+}
+
 bool WeaponInTable(int type) {
     if (type >= 0 && type <= 46) return true;
     static const bool moved = Call<0x743C60, void*>(0, 1) != (void*)0xC8AAB8;  // aWeaponInfo, by the standard skill

@@ -170,7 +170,35 @@ void __fastcall HookGetHornState(void* audio, void* edx, bool* on, void* params)
         *on = (nv->state.flags & VehicleState::F_HORN) != 0;
 }
 
+// A mirror's status is the AI's (STATUS_PHYSICS), and for it CAutomobile::NitrousControl (0x6A3EA0) burns the nitro
+// by itself as soon as it is ready, with no pad asked: the copy of a car with a bottle burned it on its own, used its
+// charges up and dropped the bottle, while its owner's burn was not shown (08.12, "nitrous is not synced"). A mirror
+// burns it while its owner's does (X_NITRO), its own charges and timer untouched. Installing and removing (boost
+// not 0, SetVehicleUpgradeFlags) go on as ever.
+using NitrousFn = void(__fastcall*)(CVehicle*, void*, int8_t);
+static NitrousFn g_origNitrous = nullptr;
+static void __fastcall HookNitrousControl(CVehicle* v, void* edx, int8_t boost) {
+    if (boost == 0 && Net().Online())
+        if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv)) {
+            if (nv->hasState && (nv->state.extras & VehicleState::X_NITRO)) {
+                float gas = v->GasPedal();  // its owner's (ApplyMirror): the flames as NitrousControl sizes them
+                CallMethod<0x6A3BD0>(v, gas <= 0.0f ? 0.5f : std::fabs(gas) / 2.0f + 0.5f);  // CAutomobile::DoNitroEffect
+            } else {
+                CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+            }
+            return;
+        }
+    g_origNitrous(v, edx, boost);
+}
+
+static bool HasNitroBottle(CVehicle* v) {
+    for (int slot = 0; slot < 15; ++slot)
+        if (uint16_t m = v->Upgrades()[slot]; m >= 1008 && m <= 1010) return true;  // nto_b_l, nto_b_s, nto_b_tw
+    return false;
+}
+
 void Vehicles::OnInstallHooks() {
+    mem::HookFn(0x6A3EA0, &HookNitrousControl, &g_origNitrous, "CAutomobile::NitrousControl");
     mem::HookFn(0x437C20, &HookSteerAICarWithPhysics, &g_origSteerAI, "CCarCtrl::SteerAICarWithPhysics");
     mem::HookFn(0x4F61E0, &HookGetHornState, &g_origHornState, "CAEVehicleAudioEntity::GetHornState");
     mem::HookFn(0x6C45B0, &HookAddSearchLight, &g_origAddSearchLight, "CHeli::AddHeliSearchLight");
@@ -287,14 +315,26 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
     CVehicle* v = nv.veh;
     memcpy(v->Colors(), nv.look.colors, 4);
     int h = nv.handle;
-    for (int slot = 0; slot < 15; ++slot) {
-        int16_t want = nv.look.upgrades[slot], have = v->Upgrades()[slot];
-        if (want == have) continue;
-        if (have >= 0) Cmd(0x06E8).I(h).I(have).Run();  // REMOVE_VEHICLE_MOD
+    // The parts as a set, in whatever order they come. CVehicle::m_anUpgrades is a list in the order they went on
+    // (AddVehicleUpgrade 0x6E3290: where the part it replaces was, else the first free place), and a phone sends them by
+    // their place on the car (GET_CURRENT_CAR_MOD): compared place by place, every half second the copy of a phone's
+    // tuned car had its parts taken off and others put on, and showed none (08.12)
+    auto in = [](const int16_t* list, int16_t m) { return std::find(list, list + 15, m) != list + 15; };
+    int16_t had[15];
+    memcpy(had, v->Upgrades(), sizeof(had));
+    for (int16_t have : had) {
+        if (have < 0 || in(nv.look.upgrades, have)) continue;
+        Cmd(0x06E8).I(h).I(have).Run();  // REMOVE_VEHICLE_MOD
+        // nitro, hydraulics and the stereo stay on the list there (RemoveVehicleUpgrade 0x6DF930 returns early for them)
+        for (int slot = 0; slot < 15; ++slot)
+            if (v->Upgrades()[slot] == (uint16_t)have) v->Upgrades()[slot] = 0xFFFF;
+    }
+    for (int16_t want : nv.look.upgrades) {
+        if (want < 0 || in((const int16_t*)v->Upgrades(), want)) continue;
         // a part of a mod this game lacks crashes the streamer; IsValidModForVehicle: what a mod shop here offers it
-        if (want < 0 || !IsValidModel(want) || !Call<0x49B010, bool>(want, v)) continue;
+        if (!IsValidModel(want) || !Call<0x49B010, bool>(want, v)) continue;
         Cmd(0x06E9).I(want).Run();                          // REQUEST_VEHICLE_MOD
-        if (!Cmd(0x06EA).I(want).Run()) continue;           // HAS_VEHICLE_MOD_LOADED: try again next frame
+        if (!Cmd(0x06EA).I(want).Run()) continue;           // HAS_VEHICLE_MOD_LOADED: try again next time
         int dummy = 0;
         Cmd(0x06E7).I(h).I(want).Out(&dummy).Run();         // ADD_VEHICLE_MOD
     }
@@ -551,6 +591,12 @@ void Vehicles::Release(NetVehicle& nv) {
         if (nv.noCollision) v->Flags() |= 1u;  // CEntity::m_bUsesCollision
     }
     nv.noCollision = false;
+    // ours now: with the nitro flag and no bottle its own NitrousControl would show flames that never go out
+    if (nv.nosForced && IsVehicleValid(v) && !HasNitroBottle(v)) {
+        Field<uint32_t>(v, 0x38C) &= ~0x80000u;
+        CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+    }
+    nv.nosForced = false;
     if (nv.crashProofHere && IsVehicleValid(v)) v->PhysicalFlags() &= ~CPhysical::PF_COLLISION_PROOF;
     nv.crashProofHere = false;
     uint8_t by = nv.createdByUs ? (nv.script ? VEHICLE_CREATED_MISSION : VEHICLE_CREATED_RANDOM) : nv.origBy;
@@ -1009,7 +1055,10 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
         Call<0x5696C0, float>(target.x, target.y, target.z + 2.0f, &found, (CEntity**)nullptr);  // FindGroundZFor3DCoord
         nv.groundless = !found;
     }
-    if (nv.groundless) {
+    if (v->PhysicalFlags() & CPhysical::PF_CARRIED_BY_ROPE) {
+        // on the magnet of our player's helicopter (#202): its hook carries the copy as it flies, and its own game hangs
+        // the car on that game's rope of our helicopter
+    } else if (nv.groundless) {
         SetVehicleMatrix(v, target, targetRot);
         v->MoveSpeed() = CVector{};
         v->TurnSpeed() = CVector{};
@@ -1041,6 +1090,19 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     if (nv.hasLook && NowMs() - nv.lookCheckMs >= 500) {
         nv.lookCheckMs = NowMs();
         ApplyLook(nv);
+    }
+    // its nitro burns in its owner's game: NitrousControl (HookNitrousControl shows the flames) runs only for a car with
+    // nitro in it (bNosInst), and a copy may have no bottle (a phone's look sends none, 08.12): it has the flag meanwhile
+    if (type <= VEHICLE_TYPE_QUAD) {
+        uint32_t& handling = Field<uint32_t>(v, 0x38C);  // CVehicle::m_nHandlingFlagsIntValue
+        bool burns = (st.extras & VehicleState::X_NITRO) != 0;
+        if (burns && !(handling & 0x80000)) {
+            handling |= 0x80000;
+            nv.nosForced = true;
+        } else if (!burns && nv.nosForced) {
+            nv.nosForced = false;
+            if (!HasNitroBottle(v)) handling &= ~0x80000u;  // CAutomobile::ProcessControl puts its flames out then
+        }
     }
     v->SteerAngle() = st.steer;
     v->GasPedal() = st.gas;

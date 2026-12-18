@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "app/server/Server.h"
+#include "features/internet/BuiltInRelay.h"
 #include "common/config/version/Version.h"
 #include "common/lib/ini/Ini.h"
 #include "common/lib/log/Log.h"
@@ -52,11 +53,12 @@ static void WriteDefaultConfig(const std::wstring& path) {
         "partner_teleport = 1\r\n"
         "; Поставьте 1, чтобы гибель напарника проваливала сюжетную миссию хоста.\r\n"
         "shared_life = 0\r\n"
-        "; Поставьте 0, чтобы у напарников не работали чит-коды.\r\n"
+        "; Поставьте 0, чтобы чит-коды не работали ни у кого, и у хоста тоже.\r\n"
         "partner_cheats = 1\r\n"
         "; Игра через интернет (UPnP, код приглашения, пробивка NAT). Если поставить 0, останется только локальная сеть.\r\n"
         "internet = 1\r\n"
-        "; Ретранслятор на случай, если друг не может подключиться по коду.\r\n"
+        "; Ретранслятор на случай, если друг не может подключиться по коду. Если пусто, берётся встроенный (если он есть в сборке).\r\n"
+        "; Поставьте off, чтобы обойтись без ретранслятора.\r\n"
         "; С бесплатным аккаунтом metered.ca:   turn = metered:<имя приложения>:<API-ключ>\r\n"
         "; С любым TURN-сервером:               turn = turn:<адрес>:<порт>:<логин>:<пароль>\r\n"
         "turn =\r\n";
@@ -154,6 +156,8 @@ int wmain(int argc, wchar_t** argv) {
     cfg.partnerCheats = ini.GetBool("server", "partner_cheats", true);
     cfg.internet = ini.GetBool("server", "internet", true);
     cfg.turn = Trim(ini.Get("server", "turn", ""));
+    if (cfg.turn.empty()) cfg.turn = server::kBuiltInTurn;  // the build's own relay, when it has one
+    else if (cfg.turn == "off") cfg.turn.clear();
     cfg.dataDir = dataDir;
 
     for (int i = 1; i < argc; ++i) {

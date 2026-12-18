@@ -712,6 +712,8 @@ std::vector<uint8_t> CaptureProfile() {
         int type = me->Weapons()[i].type, ammo = me->Weapons()[i].ammoTotal;
         MissionWeaponUnder(type, ammo);  // a gun the host's mission gave is not the player's own
         if (weaponsGo) type = ammo = 0;
+        // a mod's weapon numbered past a byte (#143, #180): kept here as a byte it came back as another weapon (300 as 44)
+        if (type > 0xFF) type = ammo = 0;
         w.U8((uint8_t)type);
         w.I32(ammo);
         if (type > 0) guns += " " + std::to_string(type) + "x" + std::to_string(ammo);
@@ -783,6 +785,11 @@ uint32_t SaveMark(int slot) {
 }
 uint32_t g_saveMark = 0, g_saveMarkSent = 0;
 
+// A fighting style of the game (eFightingStyle: 4-7 the gym's, 8-16 the melee weapons'): the fight code picks its moves
+// by it from tables of that size. One from the host's server or another player's game goes no further (the security
+// check of 09.12): another value read the tables past their end.
+uint8_t GameFightStyle(uint8_t style) { return style >= 4 && style <= 16 ? style : 4; }
+
 bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtOwn) {
     Reader r(blob.data(), blob.size());
     if (r.U32() != kProfileMagic) return false;
@@ -824,7 +831,7 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     memcpy(me->ClothesDesc(), clothes.data(), kClothesSize);
     RebuildPlayer(me, false);  // body from the profile's fat/muscle stats
     GiveWeapons(h, slots);
-    me->FightingStyle() = fight;
+    me->FightingStyle() = GameFightStyle(fight);
     if (version >= 4) Field<uint8_t>(me, 0x72E) = moves;
     info.maxHealth = maxHealth;
     info.maxArmour = maxArmour;
@@ -858,7 +865,7 @@ void HandleLook(uint8_t from, Reader& r) {
     if (!r.Ok() || desc.size() != kClothesSize || from == Net().MyId()) return;
     RemoteLook& l = g_looks[from];
     if (l.style != style) LOGI("Player %d fights in style %d (moves %d)", from, style, moves);
-    l.style = style;
+    l.style = style ? GameFightStyle(style) : 0;  // 0: not said, the copy keeps the game's own
     l.moves = moves;
     if (l.desc != desc || l.model != model || l.special != special) l.appliedTo = -1, l.waitMs = 0;
     l.desc = std::move(desc);
@@ -1189,6 +1196,7 @@ public:
         for (int i = 0; i < NUM_WEAPON_SLOTS; ++i) {
             int type = me->Weapons()[i].type, ammo = me->Weapons()[i].ammoTotal;
             MissionWeaponUnder(type, ammo);  // a gun the host's mission gave is not the player's own
+            if (type > 0xFF) type = ammo = 0;  // a byte here too, as in the profile
             s.slots[i] = {(uint8_t)type, ammo};
         }
         WriteFileBytes(path, &s, sizeof s);

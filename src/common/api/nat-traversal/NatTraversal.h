@@ -8,8 +8,12 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
+
+#include "common/lib/crypto/Crypto.h"
 
 namespace coop::nat {
 
@@ -24,6 +28,12 @@ struct Endpoint {
 
 // ---------------------------------------------------------------- local network
 uint32_t LocalIp();                     // IPv4 of the default-route interface (network order)
+// IPv4 of every adapter of this machine (network order): its LAN, a Radmin VPN, ZeroTier or Hamachi one. Neither
+// loopback nor link-local ones.
+std::vector<uint32_t> LocalAddresses();
+// An internet IPv6 address of this machine (2000::/3, no Teredo or 6to4 tunnel), for the log of a failed join: a way
+// over IPv6 needs one on both sides (07.12.2026: no IPv4 packet of the host reached a friend)
+bool HasGlobalIpv6();
 bool IsPrivateIp(uint32_t ipNet);       // 10/8, 172.16/12, 192.168/16, 100.64/10 (CGNAT), 127/8
 bool IsPublicIp(uint32_t ipNet);        // one host's address on the internet: not private, link-local, multicast or broadcast
 std::string IpToString(uint32_t ipNet);
@@ -40,7 +50,9 @@ struct UpnpResult {
 };
 // Blocking (2-6 s). Maps UDP `port` on the router to this machine.
 UpnpResult UpnpMapPort(uint16_t port, const std::string& description);
-void UpnpUnmapPort(const UpnpResult& r, uint16_t port);
+// The same router maps `port` of another protocol ("TCP") too: one request, no discovery
+bool UpnpMapAlso(const UpnpResult& r, uint16_t port, const char* protocol, const std::string& description);
+void UpnpUnmapPort(const UpnpResult& r, uint16_t port, const char* protocol = "UDP");
 
 // ---------------------------------------------------------------- STUN
 // Default public STUN servers ("host:port").
@@ -50,15 +62,32 @@ void BuildStunRequest(uint8_t out[20], uint8_t txid[12]);
 // Parses a binding success response; returns false if `data` is not a STUN response for txid.
 bool ParseStunResponse(const uint8_t* data, size_t len, const uint8_t txid[12], Endpoint& mapped);
 bool IsStunPacket(const uint8_t* data, size_t len);
+// Where the internet sees one socket, from STUN servers asked in turn (`seen`: what each said, an invalid one for a server
+// that did not answer): each address once. A NAT that gives each address the next port of its own (a steady step between
+// three servers) gives the next address the one after: the next six ports go along then.
+std::vector<Endpoint> OuterAddresses(const Endpoint* seen, int count, bool& onePort, bool& stepping);
 
 // ---------------------------------------------------------------- invite code
 // 20 characters of Crockford base32 ("XXXXX-XXXXX-XXXXX-XXXXX"): 4 bits version, 32 bits IPv4, 16 bits port, 48 bits
-// secret. The secret names the signalling channel: up to 0.3.4 the code had 8 bits of a key, and who knew the host's
-// address found the channel among 256, read the joiners' addresses there and could name a relay of its own.
+// secret. The secret gives the keys of everything the code opens (crypto::KeysOfCode, protocol 68): the signalling
+// channel's name, the signatures on it, the probes' proofs and the connection's keys. Up to 0.3.4 the code had 8 bits
+// of a key, and who knew the host's address found the channel among 256; up to 0.3.6's 12th test build the channel's
+// name was the secret itself, which the signalling servers saw.
 std::string MakeInviteCode(const Endpoint& ep, uint64_t secret);
 bool ParseInviteCode(const std::string& code, Endpoint& ep, uint64_t& secret);
 bool IsOldInviteCode(const std::string& code);  // a code of 0.3.4 or older (12 characters)
-std::string SignalTopic(uint64_t secret);       // the channel's name: whoever has the code finds it, nobody else
+
+// The server's current code's keys for its threads: the worker sets them once the code is made, the gates and the
+// probes' answer read them (before that nothing is answered)
+class CodeKeyBox {
+public:
+    void Set(const crypto::CodeKeys& keys);
+    bool Get(crypto::CodeKeys& out) const;
+
+private:
+    mutable std::mutex m_mutex;
+    crypto::CodeKeys m_keys;
+};
 
 // ---------------------------------------------------------------- HTTP / signalling
 struct HttpResponse {
@@ -89,6 +118,61 @@ private:
 bool SignalPublish(const std::string& baseUrl, const std::string& topic, const std::string& message);
 
 constexpr const char* kDefaultSignalUrl = "https://ntfy.sh";
+// Public ntfy servers that take messages without an account. A joiner and its host use all of them at once: a network
+// that blocks one (ntfy.sh in #129) still has the others. ntfy.sh first, versions up to 0.3.5 use only it.
+const std::vector<std::string>& SignalServers();
+
+// Requests to every signalling server at once, each on a thread of its own. Shared, so a caller that stops waiting (a
+// cancelled join) leaves the threads their state.
+struct SignalReplies {
+    std::mutex mutex;
+    std::vector<std::string> messages;  // the message texts a poll got, in the order they came
+    std::vector<long long> times;       // and when each reached its server (seconds)
+    std::atomic<int> done{0}, ok{0};    // servers that answered at all, and with success
+    int total = 0;
+    bool Finished() const { return done.load() >= total; }
+    // The messages by the servers' clocks, the oldest first: a server that missed the last one or answers after the others
+    // puts an older message at the end of the order they came in.
+    std::vector<std::string> ByTime();
+};
+std::shared_ptr<SignalReplies> SignalPublishAsync(const std::string& topic, const std::string& message);
+// what the servers keep on the topic: all of it, or of the last "150s" (ntfy's since=)
+std::shared_ptr<SignalReplies> SignalPollAsync(const std::string& topic, const std::string& since = "all");
+int SignalPublishAll(const std::string& topic, const std::string& message);  // waits; how many servers took it
+
+// The topic on every signalling server; a message that came through several of them is passed on once
+class SignalHub {
+public:
+    ~SignalHub() { Stop(); }
+    void Start(const std::string& topic, std::function<void(const std::string&)> onMessage);
+    void Stop();
+
+private:
+    std::vector<std::unique_ptr<SignalSubscriber>> m_subs;
+    std::function<void(const std::string&)> m_cb;
+    std::mutex m_mutex;
+    std::vector<std::pair<std::string, uint64_t>> m_recent;  // text, when it came
+};
+
+// "ip:port ip:port ...", the addresses of a signalling message: at most `max`, nothing that is not an address
+std::vector<Endpoint> ParseEndpoints(const std::string& text, size_t max = 16);
+std::string FormatEndpoints(const std::vector<Endpoint>& list);
+
+// Signalling messages: "PUNCH ip:port" (a joiner's address as STUN saw it, every version), "PUNCHES ip:port ..." (all
+// of its addresses with the ones its NAT will likely give the host, 0.3.6), "HOST ip:port ..." (the host's own
+// addresses besides the code's: LAN, VPN adapters, the one inside a carrier's NAT, 0.3.6), "RELAY ip:port".
+//
+// A joiner checks a way with a probe the server answers: magic + nonce (16) + proof (16) both ways (protocol 68). The
+// probe's proof is the code's ('P'), the answer's too ('A', crypto::Proof): only the code's server answers, only its
+// answer counts (a LAN can hold another game's server), and one seen on the way proves nothing for the next probe. Up
+// to 0.3.6's 12th test build both carried a tag of the secret, the same in every probe: whoever saw one answered for
+// the host.
+constexpr const char kProbeMagic[] = "SACOOP-PROBE3";
+constexpr const char kAckMagic[] = "SACOOP-ACK3";
+constexpr size_t kProbeLen = sizeof(kProbeMagic) - 1 + crypto::kNonceLen + crypto::kMacLen;
+constexpr size_t kAckLen = sizeof(kAckMagic) - 1 + crypto::kNonceLen + crypto::kMacLen;
+// what marks the server's packets of each look for the code's joiner (PacketShapes.h)
+uint64_t ShapeTagOf(const crypto::CodeKeys& keys);
 constexpr const char kPunchMagic[] = "SACOOP-PUNCH";
 // LAN discovery for a joiner behind the same public address as the host (same flat, same carrier NAT):
 // broadcast kDiscoverMagic to the server port, the server answers kHereMagic + "<port>"

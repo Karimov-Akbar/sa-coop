@@ -50,7 +50,7 @@ bool Server::Start(const Config& cfg) {
     m_host->mtu = net::kPhoneMtu;  // hosted on a phone
 #endif
     net::Limit(m_host);
-    if (m_cfg.internet) m_internet.Start(m_host, m_cfg.port, m_cfg.turn);
+    if (m_cfg.internet) m_internet.Start(m_host, m_cfg.port, m_cfg.turn, m_cfg.dataDir + L"zerotier\\");
 
     // initial world: explicit file from the launcher, otherwise the last uploaded one
     if (!m_cfg.worldFile.empty()) {
@@ -112,8 +112,17 @@ void Server::Run() {
         }
     }
     for (auto& p : m_players)
-        if (p.used && p.peer) enet_peer_disconnect(p.peer, 0);
+        if (p.used && p.peer) enet_peer_disconnect(p.peer, proto::kByeServerStops);  // its partners do not try to come back
     enet_host_flush(m_host);
+    // The goodbye is a datagram: a lost one left a partner a timeout, and it tried for a minute to come back (a test of
+    // 07.12). Its acknowledgement is waited for, half a second at most.
+    for (uint64_t until = NowMs() + 500; NowMs() < until;) {
+        bool open = false;
+        for (auto& p : m_players) open |= p.used && p.peer && p.peer->state != ENET_PEER_STATE_DISCONNECTED;
+        ENetEvent ev;
+        if (!open) break;
+        if (enet_host_service(m_host, &ev, 20) > 0 && ev.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(ev.packet);
+    }
     m_internet.Stop();
     enet_host_destroy(m_host);
     m_host = nullptr;
@@ -137,7 +146,7 @@ void Server::Service() {
                 break;
             case ENET_EVENT_TYPE_DISCONNECT:
                 // clients send data=1 on a graceful quit; anything else is a lost connection
-                OnDisconnect(ev.peer, ev.data != 1);
+                OnDisconnect(ev.peer, ev.data != proto::kByeLeaving);
                 break;
             case ENET_EVENT_TYPE_RECEIVE:
                 OnPacket(ev.peer, ev.channelID, ev.packet->data, ev.packet->dataLength, ev.packet->flags);
@@ -154,6 +163,8 @@ void Server::OnConnect(ENetPeer* peer) {
     char ipText[64];
     enet_address_get_host_ip(&peer->address, ipText, sizeof(ipText));
     std::string ip = nat::IpForLog(ipText);  // the log is what players post: a public address without its last numbers
+    if (nat::Endpoint from; m_internet.TcpFriend(peer->address.host, peer->address.port, from)) ip = nat::IpForLog(from.ip) + " по TCP";
+    else if (uint64_t node; m_internet.ZtFriend(peer->address.host, peer->address.port, node)) ip = "ZeroTier " + nat::ZtForLog(node);
     // three wrong passwords from this address a moment ago (HandleHello): it waits, and takes no slot meanwhile
     if (auto it = m_guesses.find(peer->address.host); it != m_guesses.end() && NowMs() < it->second.untilMs) {
         Writer w(S_REJECT);
@@ -233,10 +244,25 @@ void Server::Leave(Player& p, LeaveReason why, const std::string& reason) {
     if (wasHost) EnsureHost();
 }
 
-void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size_t size, uint32_t flags) {
+void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* raw, size_t rawSize, uint32_t flags) {
     Player* p = FindByPeer(peer);
-    if (!p || size == 0) return;
+    if (!p || rawSize == 0) return;
     p->lastPacketMs = NowMs();
+    if (!p->secure) {  // the connection's key exchange first: its hello, or an older version's Hello to refuse
+        Reader kr(raw + 1, rawSize - 1);
+        if (raw[0] == C_HELLO) HandleKex(*p, kr);
+        return;
+    }
+    static std::vector<uint8_t> opened;  // the network thread's alone
+    if (!p->channel.Open(raw, rawSize, opened)) {
+        if (++p->unopened <= 3 || p->unopened % 100 == 0)
+            LOGW("Пакет от %s не открылся (%u): изменён в пути или чужой", p->name.empty() ? "нового игрока" : p->name.c_str(),
+                 p->unopened);
+        return;
+    }
+    if (opened.empty()) return;
+    const uint8_t* data = opened.data();
+    size_t size = opened.size();
     uint8_t id = data[0];
     Reader r(data + 1, size - 1);
     if (!p->joined) {
@@ -299,7 +325,7 @@ void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size
             // the host just entered the game: partners waiting for a world can get a fresh one
             if (becameInGame && p->isHost && !m_worldWaiters.empty() && !m_worldWantedTime) {
                 Writer w(S_WORLD_WANTED);
-                net::Send(p->peer, CH_RELIABLE, w);
+                Send(*p, CH_RELIABLE, w);
                 m_worldWantedTime = NowMs();
             }
             break;
@@ -310,22 +336,57 @@ void Server::OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size
     }
 }
 
+void Server::Refuse(Player& p, const std::string& name, const std::string& why, const std::string& en) {
+    LOGW("Отказ \"%s\": %s", name.c_str(), why.c_str());
+    Writer w(S_REJECT);
+    w.Str(why);
+    w.Str(en);
+    Send(p, CH_RELIABLE, w);
+    enet_peer_disconnect_later(p.peer, 0);
+    // its slot is free at once (as a kicked player's): the peer says goodbye in ENet's own time, a refused one held
+    // the slot until then, and what it sent meanwhile was read as another hello
+    p.peer->data = nullptr;
+    uint8_t id = p.id;
+    p = Player{};
+    p.id = id;
+}
+
+// The connection's key exchange (api/net/Kex.h): an older client's Hello is refused here, plain, by its version (it comes
+// first in every hello), and so is anything else that is not the exchange. The answer carries the code's proof when
+// the client came with the code; from then on the player's packets are sealed both ways.
+void Server::HandleKex(Player& p, Reader& r) {
+    net::KexHello h;
+    bool read = h.Read(r);
+    if (h.protocol != 0 && h.protocol != kProtocolVersion)
+        return Refuse(p, "", Format("у вас другая версия мода (у сервера %u, у вас %u). Версия должна быть одинаковой у обоих",
+                                    kProtocolVersion, h.protocol),
+                      Format("your version of the mod differs (the server has %u, you have %u). Both players need the "
+                             "same version", kProtocolVersion, h.protocol));
+    if (!read || h.version != net::kKexVersion) return Refuse(p, "", "клиент прислал повреждённые данные", "the client sent damaged data");
+    uint8_t auth[crypto::kKeyLen];
+    bool hasCode = m_internet.AuthKey(auth);
+    net::KexReply reply;
+    net::ServerAnswer(h, hasCode ? auth : nullptr, reply, p.channel);
+    memset(auth, 0, sizeof(auth));
+    Writer w(S_KEX);
+    reply.Write(w);
+    Send(p, CH_RELIABLE, w);  // plain: the channel counts from the next packet
+    p.secure = true;
+    if ((h.flags & net::kKexByCode) && !hasCode) LOGW("Игрок пришёл с кодом приглашения, а у сервера кода нет: он получит отказ");
+}
+
+void Server::Send(Player& p, uint8_t channel, const Writer& w) {
+    if (!p.peer) return;
+    if (!p.secure) return net::Send(p.peer, channel, w);
+    static std::vector<uint8_t> sealed;  // the network thread's alone
+    p.channel.Seal(w.Data(), w.Size(), sealed);
+    ENetPacket* pkt = net::MakePacket(sealed.data(), sealed.size(), channel);
+    if (pkt && enet_peer_send(p.peer, channel, pkt) != 0) enet_packet_destroy(pkt);  // a peer going away takes nothing
+}
+
 void Server::HandleHello(Player& p, Reader& r) {
     Hello h;
-    auto reject = [&](const std::string& why, const std::string& en) {
-        LOGW("Отказ \"%s\": %s", h.name.c_str(), why.c_str());
-        Writer w(S_REJECT);
-        w.Str(why);
-        w.Str(en);
-        net::Send(p.peer, CH_RELIABLE, w);
-        enet_peer_disconnect_later(p.peer, 0);
-        // its slot is free at once (as a kicked player's): the peer says goodbye in ENet's own time, a refused one held
-        // the slot until then, and what it sent meanwhile was read as another hello
-        p.peer->data = nullptr;
-        uint8_t id = p.id;
-        p = Player{};
-        p.id = id;
-    };
+    auto reject = [&](const std::string& why, const std::string& en) { Refuse(p, h.name, why, en); };
     // the version comes first in every hello: an older client's shorter one was told "damaged data" instead
     bool read = h.Read(r);
     if (h.protocol != 0 && h.protocol != kProtocolVersion)
@@ -355,8 +416,9 @@ void Server::HandleHello(Player& p, Reader& r) {
     if (!m_cfg.password.empty()) {
         // Three wrong ones in a row keep the address out for a minute: a password could be tried as fast as the line
         // took it. Not our own machine's address: the windows of one PC and the friends behind the relay all come from it.
+        // A friend over TCP comes from a loopback address of its own (TcpGate): counted.
         uint32_t ip = p.peer->address.host;
-        bool counted = (ntohl(ip) >> 24) != 127;
+        bool counted = ip != htonl(INADDR_LOOPBACK);
         if (h.password != m_cfg.password) {
             if (counted) {
                 if (m_guesses.size() > 256) m_guesses.clear();
@@ -367,7 +429,12 @@ void Server::HandleHello(Player& p, Reader& r) {
                 if (++g.fails >= 3) {
                     g.fails = 0;
                     g.untilMs = now + 60000;
-                    LOGW("Три неверных пароля подряд с адреса %s: минуту он не подключится", nat::IpForLog(ip).c_str());
+                    nat::Endpoint from{ip, 0};
+                    m_internet.TcpFriend(ip, p.peer->address.port, from);
+                    uint64_t node = 0;
+                    std::string who = m_internet.ZtFriend(ip, p.peer->address.port, node) ? "ZeroTier " + nat::ZtForLog(node)
+                                                                                           : nat::IpForLog(from.ip);
+                    LOGW("Три неверных пароля подряд с адреса %s: минуту он не подключится", who.c_str());
                 }
             }
             return reject("неверный пароль", "wrong password");
@@ -424,7 +491,7 @@ void Server::Join(Player& p, const Hello& h, const std::string& name) {
     wel.worldAvailable = !m_world.empty();
     Writer w(S_WELCOME);
     wel.Write(w);
-    net::Send(p.peer, CH_RELIABLE, w);
+    Send(p, CH_RELIABLE, w);
 
     Writer j(S_PLAYER_JOIN);
     j.U8(p.id);
@@ -629,7 +696,7 @@ void Server::SwitchGame(uint32_t game) {
 
 void Server::TellToWait(Player& p) {
     Writer w(S_WORLD_WAIT);
-    net::Send(p.peer, CH_BULK, w);
+    Send(p, CH_BULK, w);
 }
 
 // The prologue is over, yet the host rides the bike and cannot be saved: the waiting partners start a new game of
@@ -642,7 +709,7 @@ void Server::FollowersJoin() {
     for (uint8_t id : waiters)
         if (Player* w = FindById(id); w && w->joined) {
             Writer n(S_WORLD_NEWGAME);
-            net::Send(w->peer, CH_BULK, n);
+            Send(*w, CH_BULK, n);
             w->follower = true;
             LOGI("Игрок %s присоединяется к хосту после пролога", w->name.c_str());
         }
@@ -667,7 +734,7 @@ void Server::RequestWorld(Player& p) {
         m_worldWaiters.push_back(p.id);
         if (!m_worldWantedTime) {
             Writer w(S_WORLD_WANTED);
-            net::Send(host->peer, CH_RELIABLE, w);
+            Send(*host, CH_RELIABLE, w);
             m_worldWantedTime = NowMs();
         }
         SendChat(&p, kServerId, kColorInfo, "Хост сохраняет мир. Подождите...", "The host is saving the world. Please wait...");
@@ -678,7 +745,7 @@ void Server::RequestWorld(Player& p) {
     if (m_world.empty() || host) {
         m_worldWaiters.push_back(p.id);
         Writer w(S_WORLD_NONE);
-        net::Send(p.peer, CH_BULK, w);
+        Send(p, CH_BULK, w);
         SendChat(&p, kServerId, kColorInfo, "Хост ещё не загрузил игру. Ждём...", "The host has not loaded a game yet. Waiting...");
         return;
     }
@@ -689,7 +756,7 @@ void Server::FlushWorldRequests(bool fresh) {
     m_worldWantedTime = 0;
     if (m_world.empty()) {  // nothing to give yet: they wait on (the partner gave up after 2 minutes without this)
         for (uint8_t id : m_worldWaiters)
-            if (Player* w = FindById(id); w && w->joined) net::Send(w->peer, CH_BULK, Writer(S_WORLD_NONE));
+            if (Player* w = FindById(id); w && w->joined) Send(*w, CH_BULK, Writer(S_WORLD_NONE));
         return;
     }
     auto waiters = m_worldWaiters;
@@ -706,23 +773,23 @@ void Server::FlushWorldRequests(bool fresh) {
 void Server::SendWorld(Player& p) {
     if (m_world.empty()) {
         Writer w(S_WORLD_NONE);
-        net::Send(p.peer, CH_BULK, w);
+        Send(p, CH_BULK, w);
         return;
     }
     Writer b(S_WORLD_BEGIN);
     b.U32((uint32_t)m_world.size());
     b.U32(Crc32(m_world.data(), m_world.size()));
     b.Str(m_worldLabel, 128);
-    net::Send(p.peer, CH_BULK, b);
+    Send(p, CH_BULK, b);
     for (size_t off = 0; off < m_world.size(); off += kWorldChunk) {
         size_t n = std::min(kWorldChunk, m_world.size() - off);
         Writer c(S_WORLD_CHUNK);
         c.U32((uint32_t)off);
         c.Bytes(m_world.data() + off, n);
-        net::Send(p.peer, CH_BULK, c);
+        Send(p, CH_BULK, c);
     }
     Writer e(S_WORLD_END);
-    net::Send(p.peer, CH_BULK, e);
+    Send(p, CH_BULK, e);
     p.sentBytes += m_world.size();
     LOGI("Отправлено сохранение мира игроку %s (%u байт)", p.name.c_str(), (unsigned)m_world.size());
 }
@@ -740,7 +807,7 @@ void Server::SendProfile(Player& p) {
     Writer w(S_PROFILE);
     w.Bytes(data.data(), data.size());
     w.U32(m_gameId);
-    net::Send(p.peer, CH_RELIABLE, w);
+    Send(p, CH_RELIABLE, w);
 }
 
 void Server::SendInvite(Player* to) {
@@ -748,7 +815,7 @@ void Server::SendInvite(Player* to) {
     if (code.empty()) return;
     Writer w(S_INVITE);
     w.Str(code, 32);
-    if (to) net::Send(to->peer, CH_RELIABLE, w);
+    if (to) Send(*to, CH_RELIABLE, w);
     else Broadcast(CH_RELIABLE, w);
 }
 
@@ -799,22 +866,26 @@ void Server::Relay(Player& from, uint8_t channel, const uint8_t* data, size_t si
     uint64_t now = NowMs();
     if (now - from.relayWindowMs > 10000) from.relayWindowMs = now, from.relayBytes = 0;
     if ((from.relayBytes += size) > 8 * 1024 * 1024) return Kick(from, "слишком много данных", "too much data");
-    // [id][sender][payload]
-    ENetPacket* pkt = enet_packet_create(nullptr, size + 1, flags & (ENET_PACKET_FLAG_RELIABLE | ENET_PACKET_FLAG_UNSEQUENCED));
-    pkt->data[0] = data[0];
-    pkt->data[1] = from.id;
-    memcpy(pkt->data + 2, data + 1, size - 1);
-    bool sent = false;
+    // [id][sender][payload], sealed for each of the others with its own connection's key
+    static std::vector<uint8_t> plain, sealed;  // the network thread's alone
+    plain.resize(size + 1);
+    plain[0] = data[0];
+    plain[1] = from.id;
+    memcpy(plain.data() + 2, data + 1, size - 1);
     for (auto& o : m_players) {
-        if (!o.joined || &o == &from) continue;
+        if (!o.joined || &o == &from || !o.secure) continue;
         // states for a player still loading or in the menu piled up there and came stale all at once (voice goes on:
         // players talk while one of them loads)
         if (channel == CH_STATE && o.status != STATUS_INGAME) continue;
-        if (enet_peer_send(o.peer, channel, pkt) != 0) continue;  // a peer going away takes nothing
-        sent = true;
+        o.channel.Seal(plain.data(), plain.size(), sealed);
+        ENetPacket* pkt = enet_packet_create(sealed.data(), sealed.size(), flags & (ENET_PACKET_FLAG_RELIABLE | ENET_PACKET_FLAG_UNSEQUENCED));
+        if (!pkt) continue;
+        if (enet_peer_send(o.peer, channel, pkt) != 0) {  // a peer going away takes nothing
+            enet_packet_destroy(pkt);
+            continue;
+        }
         o.sentBytes += size + 1;
     }
-    if (!sent) enet_packet_destroy(pkt);
 }
 
 void Server::SendChat(Player* to, uint8_t fromId, uint32_t rgba, const std::string& text, const std::string& en) {
@@ -824,14 +895,14 @@ void Server::SendChat(Player* to, uint8_t fromId, uint32_t rgba, const std::stri
     w.Str(text, kMaxChatLen * 4 + 64);
     w.Str(en, kMaxChatLen * 4 + 64);
     if (to)
-        net::Send(to->peer, CH_RELIABLE, w);
+        Send(*to, CH_RELIABLE, w);
     else
         Broadcast(CH_RELIABLE, w);
 }
 
 void Server::Broadcast(uint8_t channel, const Writer& w, int exceptId) {
     for (auto& o : m_players)
-        if (o.joined && o.id != exceptId) net::Send(o.peer, channel, w);
+        if (o.joined && o.id != exceptId) Send(o, channel, w);
 }
 
 // The player leaves the game at once: its game confirms the disconnect only later, a hung one never (ENet drops it after
@@ -841,7 +912,7 @@ void Server::Kick(Player& p, const std::string& reason, const std::string& reaso
     Writer w(S_KICKED);
     w.Str(reason);
     w.Str(reasonEn);
-    net::Send(p.peer, CH_RELIABLE, w);
+    Send(p, CH_RELIABLE, w);
     enet_peer_disconnect_later(p.peer, 0);
     Leave(p, LEAVE_KICKED, reason);
 }

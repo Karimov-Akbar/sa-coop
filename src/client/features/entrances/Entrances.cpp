@@ -57,9 +57,53 @@ void KeepWayOut(CPoolHeader* pool) {
     }
 }
 
-// Our player has come into an interior: the entrances by it go to the log. A house with no marker on its way out and no
-// way out was reported twice (Verdant Meadows, 10.11 and 17.11, the second time by a host playing alone), and nothing
-// in a log said what its way out held: the cause is not found.
+// A house with no way out, off any mission, in a game of one's own too (Verdant Meadows: 10.11, 17.11, #195). A save
+// keeps every entrance's flags and link. Till 18.11 a partner's game put the host's flags of that house's door (shut until
+// the house is bought) on its way out, the two having one name (the G_ENEX handler), and the co-op save made so kept it
+// shut for good: a guess by the code, no such save was seen. The game's scripts shut no house their player stands in but in
+// a mission (every SWITCH_ENTRY_EXIT of main.scm read), so with no way out open and linked by him the shut one is opened,
+// and one that lost its link gets the door of its name back (CEntryExitManager::Update shows and takes only a linked one).
+void OpenLockedHouse(CPoolHeader* pool) {
+    static uint64_t since = 0;
+    CPlayerPed* me = FindPlayerPed(0);
+    int8_t area = me->AreaCode();
+    if (area == 0 || core::IsOnMission() || GetPad(0)->DisablePlayerControls || Ref<uint8_t>(0xB5F851) ||  // ms_running
+        Ref<int32_t>(0x96A7CC) != 0) {                                                                      // ms_exitEnterState
+        since = 0;
+        return;
+    }
+    if (!since) since = NowMs();
+    if (NowMs() - since < 3000) return;
+    since = NowMs();
+    CVector p = me->GetPosition();
+    auto link = [&](int i) -> uintptr_t& { return Ref<uintptr_t>(Entry(pool, i) + 0x38); };  // m_pLink
+    std::vector<int> closed;
+    for (int i = 0; i < pool->size; ++i) {
+        if (pool->byteMap[i] < 0 || Ref<int8_t>(Entry(pool, i) + 0x32) != area) continue;  // m_nArea
+        float x, y;
+        Center(Entry(pool, i), x, y);
+        if (std::fabs(x - p.x) > 60.0f || std::fabs(y - p.y) > 60.0f) continue;  // another house of this interior's number
+        if ((*Flags(pool, i) & 0x4000) && link(i)) return;                       // a way out
+        closed.push_back(i);
+    }
+    for (int i : closed) {
+        int door = -1, doors = 0;
+        for (int k = 0; k < pool->size; ++k)
+            if (pool->byteMap[k] >= 0 && k != i && Ref<int8_t>(Entry(pool, k) + 0x32) == 0 &&
+                !_strnicmp((const char*)Entry(pool, i), (const char*)Entry(pool, k), 8))
+                door = k, ++doors;
+        bool relink = !link(i) && doors == 1 && *(const char*)Entry(pool, i);
+        if (!link(i) && !relink) continue;
+        LOGW("Interior %d has no way out: entrance %d (%.8s) %s%s, opened again", area, i, (const char*)Entry(pool, i),
+             (*Flags(pool, i) & 0x4000) ? "open" : "shut", relink ? " and without its door" : "");
+        *Flags(pool, i) |= 0x4000;  // ENABLE_ACCESS
+        if (!relink) continue;
+        link(i) = Entry(pool, door);
+        if (!link(door)) link(door) = Entry(pool, i);
+    }
+}
+
+// Our player has come into an interior: the entrances by it go to the log (a house with no way out, above).
 void LogDoorsInside(CPoolHeader* pool) {
     static int8_t was = 0;
     CPlayerPed* me = FindPlayerPed(0);
@@ -133,7 +177,9 @@ public:
 
     void OnPostProcess() override {
         CPoolHeader* pool = Pool();
-        if (!Net().Online() || !core::IsPlayerReady() || !pool) return;
+        if (!core::IsPlayerReady() || !pool) return;
+        if (!Net().Online() || Net().IsHost()) OpenLockedHouse(pool);  // a partner's: KeepWayOut
+        if (!Net().Online()) return;
         LogDoorsInside(pool);
         if (!Net().IsHost() && g_restarts != overlay::Restarts()) {  // a load of ours beside a phone host: its flags again
             g_restarts = overlay::Restarts();

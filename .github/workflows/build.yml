@@ -1,5 +1,5 @@
-# Builds SA:COOP on every push and pull request and keeps the archive as an artifact.
-# A tag like v0.2.0 also publishes the archive as a GitHub release, with the text of .github/release-notes.md.
+# Builds SA:COOP on every push and pull request and keeps the archive and the launcher as artifacts.
+# A tag like v0.2.0 also publishes both as a GitHub release, with the text of .github/release-notes.md.
 name: build
 
 on:
@@ -46,12 +46,17 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SA-COOP
-          path: dist/SA-COOP.zip
+          path: |
+            dist/SA-COOP.zip
+            dist/SA-COOP.exe
 
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: SA:COOP ${{ github.ref_name }}
-          files: dist/SA-COOP.zip
+          # the launcher alone, for a first install: it puts the mod in from the archive
+          files: |
+            dist/SA-COOP.zip
+            dist/SA-COOP.exe
           body_path: .github/release-notes.md

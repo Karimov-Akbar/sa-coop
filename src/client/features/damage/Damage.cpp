@@ -531,6 +531,42 @@ bool CarriesOtherPlayer(CVehicle* v) {
     return false;
 }
 
+// Without friendly fire a vehicle a player other than the shooter is in or on takes no hit from the shooter: our player,
+// another player's copy, our RC toy. A PC shooter spares it itself (CarriesOtherPlayer), a phone of 13.12 sent such hits.
+bool CarriesPlayerBut(CVehicle* v, uint8_t shooter) {
+    CPlayerPed* me = FindPlayerPed(0);
+    auto other = [&](CPed* p) {
+        if (!p) return false;
+        if (p == (CPed*)me) return true;
+        RemotePlayer* rp = Players::Instance().FindByPed(p);
+        return rp && rp->id != shooter;
+    };
+    if (other(v->Driver())) return true;
+    for (int i = 0; i < v->MaxPassengers() && i < 8; ++i)
+        if (other(v->Passengers()[i])) return true;
+    if (me && me->AttachedTo() == (CPhysical*)v) return true;
+    for (auto& [id, rp] : Players::Instance().All())
+        if (id != shooter && rp.ped && rp.ped->AttachedTo() == (CPhysical*)v) return true;
+    return PlayerInfos()[0].remoteVehicle == v;
+}
+
+// The petrol cap: a player's bullet within 0.25 m of the model's dummy 8 blows the car up (CVehicle::InflictDamage
+// 0x6D7C90, as long as bPetrolTankIsWeakPoint). The hit went to the car's owner as a world point, and there the car stood
+// as far off as its lag (14.12: a shot into the cap of a car another player drove never blew it up). The shooter's copy
+// tells whether the bullet hit the cap (the hit's piece, unused for a vehicle: older builds read none), and the owner's
+// game puts the hit on its own cap; its rules (the weak point, the proofs) decide there.
+constexpr int kPetrolCapHit = 1;
+bool PetrolCapAt(CVehicle* v, CVector& at) {
+    void* info = ModelInfoOf(v->ModelIndex());
+    auto* parts = info ? Field<const uint8_t*>(info, 0x5C) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
+    CMatrix* m = v->Matrix();
+    if (!parts || !m) return false;
+    const CVector& cap = *(const CVector*)(parts + 8 * 12);  // DUMMY_GAS_CAP
+    if (cap.x == 0.0f && cap.y == 0.0f && cap.z == 0.0f) return false;
+    at = m->pos + m->right * cap.x + m->forward * cap.y + m->up * cap.z;
+    return true;
+}
+
 // CVehicle::InflictDamage(damager, weapon, damage, position): bullets, explosions and fire on vehicles
 void __fastcall HookInflictDamage(CVehicle* v, void* edx, CEntity* damager, int weapon, float damage, CVector pos) {
     if (Net().Online() && v && core::IsPlayerReady()) {
@@ -545,8 +581,11 @@ void __fastcall HookInflictDamage(CVehicle* v, void* edx, CEntity* damager, int 
             CPlayerPed* me = FindPlayerPed(0);
             bool weRideIt = me && me->AttachedTo() == (CPhysical*)v;  // a gunner on it: spared with friendly fire too (SameRide)
             if (!IsCollision(weapon) && !weRideIt && (IsLocalPlayerEntity(damager) || toyRound) &&
-                (Net().FriendlyFire() || !CarriesOtherPlayer(v)))
-                SendDamage(TARGET_VEHICLE, nv->owner, nv->netId, weapon, damage, 0, 0, pos);
+                (Net().FriendlyFire() || !CarriesOtherPlayer(v))) {
+                CVector cap;
+                bool onCap = IsLocalPlayerEntity(damager) && PetrolCapAt(v, cap) && (pos - cap).Length() < 0.25f;
+                SendDamage(TARGET_VEHICLE, nv->owner, nv->netId, weapon, damage, onCap ? kPetrolCapHit : 0, 0, pos);
+            }
             return;
         }
     }
@@ -658,11 +697,14 @@ void HandleDamage(uint8_t from, Reader& r) {
     } else if (kind == TARGET_VEHICLE) {
         NetVehicle* nv = Vehicles::Instance().Find(netId);
         if (nv && !Vehicles::Instance().IsMirror(*nv) && IsVehicleValid(nv->veh)) {
-            LOGD("Our vehicle %04X hit by player %d (weapon %d, %.0f damage, health %.0f)", nv->netId, from, weapon, damage,
-                 nv->veh->Health());
+            if (!Net().FriendlyFire() && CarriesPlayerBut(nv->veh, from)) return;
+            CVector at{p.x, p.y, p.z};
+            bool onCap = piece == kPetrolCapHit && PetrolCapAt(nv->veh, at);
+            LOGD("Our vehicle %04X hit by player %d (weapon %d, %.0f damage%s, health %.0f)", nv->netId, from, weapon, damage,
+                 onCap ? ", on its petrol cap" : "", nv->veh->Health());
             KeepWanted keep;
             AsPlayersHit player(nv->veh);
-            g_origInflictDamage(nv->veh, nullptr, attacker, weapon, damage, CVector{p.x, p.y, p.z});
+            g_origInflictDamage(nv->veh, nullptr, attacker, weapon, damage, at);
         }
     } else if (kind == KILLED_BY_YOU) {
         int h = Peds::Instance().HandleOf(netId);  // its copy here: a civilian, it counts as what its owner has

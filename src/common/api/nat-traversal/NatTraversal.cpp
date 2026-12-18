@@ -6,8 +6,10 @@
 #include <winhttp.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <random>
+#include <thread>
 
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
@@ -61,6 +63,42 @@ uint32_t LocalIp() {
     }
     closesocket(s);
     return ip;
+}
+
+std::vector<uint32_t> LocalAddresses() {
+    EnsureWinsock();
+    std::vector<uint32_t> out;
+    char name[256] = {};
+    if (gethostname(name, sizeof(name) - 1) != 0) return out;
+    addrinfo hints{}, *res = nullptr;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(name, nullptr, &hints, &res) != 0 || !res) return out;
+    for (addrinfo* a = res; a && out.size() < 16; a = a->ai_next) {
+        uint32_t ip = ((const sockaddr_in*)a->ai_addr)->sin_addr.s_addr, h = ntohl(ip);
+        if (!ip || (h >> 24) == 127 || (h >> 16) == (169 << 8 | 254)) continue;
+        if (std::find(out.begin(), out.end(), ip) == out.end()) out.push_back(ip);
+    }
+    freeaddrinfo(res);
+    return out;
+}
+
+bool HasGlobalIpv6() {
+    EnsureWinsock();
+    char name[256] = {};
+    if (gethostname(name, sizeof(name) - 1) != 0) return false;
+    addrinfo hints{}, *res = nullptr;
+    hints.ai_family = AF_INET6;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(name, nullptr, &hints, &res) != 0 || !res) return false;
+    bool global = false;
+    for (addrinfo* a = res; a && !global; a = a->ai_next) {
+        const uint8_t* b = ((const sockaddr_in6*)a->ai_addr)->sin6_addr.s6_addr;
+        bool teredo = b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0, sixToFour = b[0] == 0x20 && b[1] == 0x02;
+        global = (b[0] & 0xE0) == 0x20 && !teredo && !sixToFour;
+    }
+    freeaddrinfo(res);
+    return global;
 }
 
 bool IsPrivateIp(uint32_t ipNet) {
@@ -237,6 +275,26 @@ static std::string Soap(const UpnpResult& r, const std::string& action, const st
     return HttpBody(RawHttp(u, req, 4000), status);
 }
 
+// AddPortMapping of `port` to the same port of this machine: the router's HTTP status
+static int AddMapping(const UpnpResult& r, uint16_t port, const char* protocol, const std::string& localIp,
+                      const std::string& description, int lease) {
+    std::string args = "<NewRemoteHost></NewRemoteHost><NewExternalPort>" + std::to_string(port) + "</NewExternalPort><NewProtocol>" +
+                       protocol + "</NewProtocol><NewInternalPort>" + std::to_string(port) + "</NewInternalPort><NewInternalClient>" +
+                       localIp + "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>" + description +
+                       "</NewPortMappingDescription><NewLeaseDuration>" + std::to_string(lease) + "</NewLeaseDuration>";
+    int st = 0;
+    Soap(r, "AddPortMapping", args, &st);
+    return st;
+}
+
+bool UpnpMapAlso(const UpnpResult& r, uint16_t port, const char* protocol, const std::string& description) {
+    uint32_t local = LocalIp();
+    if (!r.ok || !local) return false;
+    for (int lease : {r.leaseSeconds, 0})
+        if (AddMapping(r, port, protocol, IpToString(local), description, lease) == 200) return true;
+    return false;
+}
+
 UpnpResult UpnpMapPort(uint16_t port, const std::string& description) {
     UpnpResult r;
     uint32_t local = LocalIp();
@@ -279,13 +337,7 @@ UpnpResult UpnpMapPort(uint16_t port, const std::string& description) {
             std::string localStr = IpToString(local);
             // a finite lease first: a crashed server must not leave the port open for good
             for (int lease : {3600, 0}) {
-                std::string args = "<NewRemoteHost></NewRemoteHost><NewExternalPort>" + std::to_string(port) +
-                                   "</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalPort>" +
-                                   std::to_string(port) + "</NewInternalPort><NewInternalClient>" + localStr +
-                                   "</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>" +
-                                   description + "</NewPortMappingDescription><NewLeaseDuration>" +
-                                   std::to_string(lease) + "</NewLeaseDuration>";
-                Soap(r, "AddPortMapping", args, &st);
+                st = AddMapping(r, port, "UDP", localStr, description, lease);
                 if (st == 200) {
                     r.ok = true;
                     r.leaseSeconds = lease;
@@ -301,12 +353,12 @@ UpnpResult UpnpMapPort(uint16_t port, const std::string& description) {
     return r;
 }
 
-void UpnpUnmapPort(const UpnpResult& r, uint16_t port) {
+void UpnpUnmapPort(const UpnpResult& r, uint16_t port, const char* protocol) {
     if (!r.ok) return;
     int st = 0;
     Soap(r, "DeletePortMapping",
-         "<NewRemoteHost></NewRemoteHost><NewExternalPort>" + std::to_string(port) +
-             "</NewExternalPort><NewProtocol>UDP</NewProtocol>",
+         "<NewRemoteHost></NewRemoteHost><NewExternalPort>" + std::to_string(port) + "</NewExternalPort><NewProtocol>" +
+             protocol + "</NewProtocol>",
          &st);
 }
 
@@ -363,6 +415,25 @@ bool ParseStunResponse(const uint8_t* d, size_t len, const uint8_t txid[12], End
         p += 4 + ((alen + 3) & ~3u);
     }
     return got;
+}
+
+std::vector<Endpoint> OuterAddresses(const Endpoint* seen, int count, bool& onePort, bool& stepping) {
+    std::vector<Endpoint> out;
+    for (int i = 0; i < count; ++i) {
+        const Endpoint& m = seen[i];
+        if (m.Valid() && std::none_of(out.begin(), out.end(), [&](const Endpoint& e) { return e.ip == m.ip && e.port == m.port; }))
+            out.push_back(m);
+    }
+    onePort = out.size() == 1, stepping = false;
+    if (count == 3 && seen[0].Valid() && seen[1].Valid() && seen[2].Valid() && seen[0].ip == seen[1].ip && seen[1].ip == seen[2].ip) {
+        int d1 = seen[1].port - seen[0].port, d2 = seen[2].port - seen[1].port;
+        if (d1 && d1 == d2 && std::abs(d1) <= 64) {
+            stepping = true;
+            for (int k = 1; k <= 6; ++k)
+                if (int port = seen[2].port + k * d1; port > 0 && port <= 65535) out.push_back({seen[2].ip, (uint16_t)port});
+        }
+    }
+    return out;
 }
 
 // ============================================================================ invite code
@@ -434,9 +505,42 @@ bool IsOldInviteCode(const std::string& code) {
     return CodeDigits(code, digits) && digits.size() == kOldCodeDigits && (digits[0] >> 1) == 1;  // its version: 1
 }
 
-// From the secret alone, so the same channel however the code was typed (up to 0.3.4 it was a hash of the typed text:
-// an O for a 0 or "SA-" in front led to another channel, and the host never heard the joiner)
-std::string SignalTopic(uint64_t secret) { return Format("sacoop2-%012llx", (unsigned long long)secret); }
+void CodeKeyBox::Set(const crypto::CodeKeys& keys) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_keys = keys;
+}
+
+bool CodeKeyBox::Get(crypto::CodeKeys& out) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    out = m_keys;
+    return out.valid;
+}
+
+uint64_t ShapeTagOf(const crypto::CodeKeys& keys) {
+    uint8_t mac[64];
+    crypto::Hmac(keys.probe, crypto::kKeyLen, "shapes", 6, mac);
+    uint64_t tag;
+    memcpy(&tag, mac, 8);
+    return tag ? tag : 1;
+}
+
+std::vector<Endpoint> ParseEndpoints(const std::string& text, size_t max) {
+    std::vector<Endpoint> out;
+    for (size_t at = 0; at < text.size() && out.size() < max;) {
+        size_t end = text.find(' ', at);
+        if (end == std::string::npos) end = text.size();
+        Endpoint ep;
+        if (end > at && Endpoint::Parse(text.substr(at, end - at), ep) && ep.Valid()) out.push_back(ep);
+        at = end + 1;
+    }
+    return out;
+}
+
+std::string FormatEndpoints(const std::vector<Endpoint>& list) {
+    std::string out;
+    for (const Endpoint& ep : list) out += (out.empty() ? "" : " ") + ep.ToString();
+    return out;
+}
 
 // ============================================================================ WinHTTP
 struct CrackedUrl {
@@ -509,6 +613,105 @@ bool SignalPublish(const std::string& baseUrl, const std::string& topic, const s
     return r.status == 200;
 }
 
+const std::vector<std::string>& SignalServers() {
+    static const std::vector<std::string> servers = {"https://ntfy.sh", "https://ntfy.envs.net", "https://ntfy.hostux.net",
+                                                     "https://ntfy.mzte.de"};
+    return servers;
+}
+
+// the text of a message event in a line of ntfy's JSON: {"id":"..","time":..,"event":"message",..,"message":"PUNCH ..."}
+static bool MessageText(const std::string& line, std::string& text) {
+    if (line.find("\"event\":\"message\"") == std::string::npos) return false;
+    size_t m = line.find("\"message\":\"");
+    if (m == std::string::npos) return false;
+    size_t e = line.find('"', m + 11);
+    if (e == std::string::npos) return false;
+    text = line.substr(m + 11, e - m - 11);
+    return true;
+}
+static long long MessageTime(const std::string& line) {
+    size_t t = line.find("\"time\":");
+    return t == std::string::npos ? 0 : atoll(line.c_str() + t + 7);
+}
+
+std::vector<std::string> SignalReplies::ByTime() {
+    std::lock_guard<std::mutex> lock(mutex);
+    std::vector<size_t> order(messages.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [this](size_t a, size_t b) { return times[a] < times[b]; });
+    std::vector<std::string> out;
+    for (size_t i : order) out.push_back(messages[i]);
+    return out;
+}
+
+std::shared_ptr<SignalReplies> SignalPublishAsync(const std::string& topic, const std::string& message) {
+    auto r = std::make_shared<SignalReplies>();
+    r->total = (int)SignalServers().size();
+    for (const std::string& base : SignalServers())
+        std::thread([r, base, topic, message] {
+            HttpResponse resp = HttpRequest("POST", base + "/" + topic, message, "Content-Type: text/plain\r\n", 6000);
+            if (resp.status == 200) ++r->ok;
+            ++r->done;
+        }).detach();
+    return r;
+}
+
+std::shared_ptr<SignalReplies> SignalPollAsync(const std::string& topic, const std::string& since) {
+    auto r = std::make_shared<SignalReplies>();
+    r->total = (int)SignalServers().size();
+    for (const std::string& base : SignalServers())
+        std::thread([r, base, topic, since] {
+            HttpResponse resp = HttpRequest("GET", base + "/" + topic + "/json?poll=1&since=" + since, "", "", 6000);
+            if (resp.status == 200) {
+                std::lock_guard<std::mutex> lock(r->mutex);
+                std::string text;
+                for (size_t at = 0; at < resp.body.size();) {
+                    size_t nl = resp.body.find('\n', at);
+                    if (nl == std::string::npos) nl = resp.body.size();
+                    std::string line = resp.body.substr(at, nl - at);
+                    if (MessageText(line, text) && r->messages.size() < 1024) r->messages.push_back(text), r->times.push_back(MessageTime(line));
+                    at = nl + 1;
+                }
+                ++r->ok;
+            }
+            ++r->done;
+        }).detach();
+    return r;
+}
+
+int SignalPublishAll(const std::string& topic, const std::string& message) {
+    auto r = SignalPublishAsync(topic, message);
+    for (int i = 0; i < 80 && !r->Finished(); ++i) Sleep(100);
+    if (!r->ok) LOGW("Signalling: no server took the message (%d asked)", r->total);
+    return r->ok;
+}
+
+void SignalHub::Start(const std::string& topic, std::function<void(const std::string&)> onMessage) {
+    Stop();
+    m_cb = std::move(onMessage);
+    for (const std::string& base : SignalServers()) {
+        m_subs.push_back(std::make_unique<SignalSubscriber>());
+        m_subs.back()->Start(base, topic, [this](const std::string& text) {
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                uint64_t now = NowMs();
+                std::erase_if(m_recent, [now](const auto& r) { return now - r.second > 10000; });
+                for (const auto& r : m_recent)
+                    if (r.first == text) return;  // the same message through another server
+                if (m_recent.size() < 64) m_recent.push_back({text, now});
+            }
+            if (m_cb) m_cb(text);
+        });
+    }
+}
+
+void SignalHub::Stop() {
+    for (auto& s : m_subs) s->Stop();
+    m_subs.clear();
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_recent.clear();
+}
+
 void SignalSubscriber::Start(const std::string& baseUrl, const std::string& topic,
                              std::function<void(const std::string&)> onMessage) {
     Stop();
@@ -556,9 +759,9 @@ unsigned long __stdcall SignalSubscriber::ThreadProc(void* param) {
         // the channel down (or blocked in the host's network): friends behind a NAT never get their way in by the code
         if (ok != reachable) {
             reachable = ok;
-            if (ok) LOGI("Канал связи для кода приглашения снова доступен");
-            else LOGW("Нет связи с каналом кода приглашения %ls (ошибка %lu): друзья подключатся, только если порт сервера "
-                      "открыт на роутере (UPnP или проброс)", base.host.c_str(), GetLastError());
+            // one of several servers (SignalHub): the others may still carry the friends' addresses
+            if (ok) LOGI("Signalling server %ls is reachable again", base.host.c_str());
+            else LOGW("No connection to signalling server %ls (error %lu)", base.host.c_str(), GetLastError());
         }
         std::string pending;
         while (ok && !self->m_quit) {
@@ -574,13 +777,8 @@ unsigned long __stdcall SignalSubscriber::ThreadProc(void* param) {
                 pending.erase(0, nl + 1);
                 size_t t = line.find("\"time\":");
                 if (t != std::string::npos) lastTime = line.substr(t + 7, line.find_first_not_of("0123456789", t + 7) - t - 7);
-                // {"id":"..","time":..,"event":"message","topic":"..","message":"punch 1.2.3.4:5"}
-                if (line.find("\"event\":\"message\"") == std::string::npos) continue;
-                size_t m = line.find("\"message\":\"");
-                if (m == std::string::npos) continue;
-                size_t e = line.find('"', m + 11);
-                if (e == std::string::npos) continue;
-                if (self->m_cb) self->m_cb(line.substr(m + 11, e - m - 11));
+                std::string text;
+                if (MessageText(line, text) && self->m_cb) self->m_cb(text);
             }
         }
         if (void* open = self->m_request.exchange(nullptr)) WinHttpCloseHandle((HINTERNET)open);

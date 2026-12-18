@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
@@ -383,6 +384,12 @@ int __cdecl HookRequestTxd(uint32_t key) {
 
 using ConstructPedModelFn = void(__cdecl*)(uint32_t, void*, const void*, bool);
 ConstructPedModelFn g_origConstructPedModel = nullptr;
+// A build of CJ's clothes was left out (a skin worn), but CClothes::RebuildPlayer still wrote that look as built
+// (CClothes::PlayerClothes, 0xBC1C78, after the call). CClothesBuilder::CreateSkinnedClump builds nothing for a look the
+// same as the old one (null at 0x5A6C2B: fat, muscle, models and textures all equal), so the next build of model 0 kept
+// its clump as it was: in a game begun in a skin the prologue's build was left out, and after «CJ again» the player was
+// model 0 with no clothes, invisible (11.12, a player's video). That next build goes whole, as with no old look.
+bool g_cjLeftOut = false;
 void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* old, bool cutscene) {
     // A skin worn instead of CJ (features/skins): CClothes::RebuildPlayer builds CJ's clothes into the player's own model,
     // and a shop, a haircut, the gym or a mission's dress (BUILD_PLAYER_MODEL) would have built them into that ped's, every
@@ -390,6 +397,7 @@ void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* ol
     if (!cutscene && model != 0) {
         static int told = 0;
         if (told++ < 3) LOGI("CJ's clothes not built into model %u: a skin is worn", model);
+        g_cjLeftOut = true;
         return;
     }
     void* mi = game::ModelInfoOf(model);
@@ -420,6 +428,10 @@ void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* ol
             LOGW("Cutscene CJ: no \"%s\" texture for its accessory, built without it", name);
         }
         if (cut) return g_origConstructPedModel(model, safe, old, cutscene);
+    }
+    if (!cutscene && std::exchange(g_cjLeftOut, false)) {
+        LOGI("CJ's clothes built whole: a build of them was left out while a skin was worn");
+        old = nullptr;
     }
     g_origConstructPedModel(model, clothes, old, cutscene);
 }
@@ -739,7 +751,7 @@ __attribute__((naked)) void StreamCursorStub() {
 }  // namespace
 }  // namespace coop::patches
 
-// CdStreamSync (moved in this exe to 0x156CD80) waits for a channel's read with no deadline: it raises the channel's
+// CdStreamSync (0x406460, in HOODLUM's exe moved to 0x156CD80) waits for a channel's read with no deadline: it raises the channel's
 // "waiting" flag (+0x0D) after it saw a read on (+0x04), and the reading thread lets the waiter go only if that flag was up
 // when the read ended. A read that ended between the two left the game waiting for good (#31: a hang loading a save or
 // walking out of CJ's house). The wait goes in slices and ends once the read is over.
@@ -1028,6 +1040,117 @@ void __fastcall HookAddUpgrade(game::CVehicle* v, void* edx, int model, int kind
     g_origAddUpgrade(v, edx, model, kind);
 }
 
+// CVehicleAnimGroup::ComputeAnimDoorOffsets (0x6E3D10) remembers where a door's animation leaves a ped, from the last
+// frame of that animation of the car's group, and reads the animation untested ([assoc+0x10]+4 at 0x6E3D9F). A group
+// whose animation block is not in memory (a van's, a bike's: CAnimBlendAssocGroup::DestroyAssociations leaves it none)
+// has no animation there, and a modded animation file can lack one. The Android port's game crashed so on 06.12: the
+// warp of a dead copy out of its car (WARP_CHAR_FROM_CAR_TO_COORD flushes its tasks) ended a "slowly dragged out" task,
+// whose last step places the body by the jack animation's offset (CTaskComplexCarSlowBeDraggedOut::MakeAbortable
+// 0x64C600 on an immediate abort). Peds::ApplyMirror takes the same way here. Without the animation the offset is a zero
+// one and is not remembered; the warp sets the body down where its owner's lies right after.
+// A script of the game indexes its arrays by a variable's value (CRunningScript::ReadArrayInformation, 0x463CF0; every
+// write goes through it: GetPointerToScriptVariable) and never compares the index with anything. The variables come with
+// the host's world: a crafted world's index wrote wherever it pointed, into main.scm's code or the game's memory (the
+// security check of 09.12). An index that would leave the array's own memory, the variables of main.scm for a global
+// array or the thread's 34 locals (a mission's 1024) for a local one, is taken as 0. Every array of main.scm (13811
+// accesses) and of script.img (1856) fits in that memory (scm_arrays.py in E:\GTA COOP Tests): no access of the game's
+// own changes. CLEO's scripts are not in ScriptsArray and keep the game's way. The reads CollectParameters makes
+// inline (0x464165) stay as they are: a read moves no memory.
+constexpr uintptr_t kScriptsArray = 0xA8B430;  // CTheScripts::ScriptsArray: 96 CRunningScript of 0xE0
+using game::ScriptVariables;
+using ReadArrayFn = void(__fastcall*)(void*, void*, int32_t, uint16_t*, int32_t*);
+ReadArrayFn g_origReadArray = nullptr;
+void ReadArrayChecked(void* script, int32_t updateIP, uint16_t* outBase, int32_t* outIndex) {
+    const uint8_t* ip = game::Field<const uint8_t*>(script, 0x14);  // the array's 6 bytes, its parameter's type before them
+    uint8_t type = ip ? ip[-1] : 0;
+    g_origReadArray(script, nullptr, updateIP, outBase, outIndex);
+    if ((uintptr_t)script < kScriptsArray || (uintptr_t)script >= kScriptsArray + 96 * 0xE0) return;
+    int64_t index = *outIndex, base = *outBase, element = 0, room = 0;
+    switch (type) {
+    case 0x07: element = 4, room = ScriptVariables(); break;  // global arrays: bytes of the variables
+    case 0x0C: element = 8, room = ScriptVariables(); break;
+    case 0x12: element = 16, room = ScriptVariables(); break;
+    case 0x08: element = 1; break;  // local arrays: locals
+    case 0x0D: element = 2; break;
+    case 0x13: element = 4; break;
+    default: return;
+    }
+    bool local = type == 0x08 || type == 0x0D || type == 0x13;
+    if (local) room = game::Field<uint8_t>(script, 0xDC) ? 1024 : 34;  // m_ThisMustBeTheOnlyMissionRunning: the mission's locals
+    if (!room || (index >= 0 && base + (index + 1) * element <= room)) return;
+    *outIndex = 0;
+    static int told = 0;
+    if (told++ < 10)
+        LOGW("Script %.8s at %u: array index %lld past its memory, taken as 0", (const char*)script + 8,
+             (unsigned)((uintptr_t)ip - game::addr::ScriptSpace), (long long)index);
+}
+
+}  // namespace
+}  // namespace coop::patches
+
+// The game's callers of ReadArrayInformation keep their CRunningScript in ECX across the call, which its own code never
+// changes (0x464302: CollectNextParameterWithoutIncreasingPC writes [ecx+0x14] right after it; 0x46432C, 0x463DED and
+// 0x464814 go on with it as well). A C++ hook does not keep ECX: a call out of it left 0xAB20 there, and the game wrote
+// to 0xAB34 (10.12, test build 19; in build 18 ECX survived by chance). This stub keeps it and pops the three arguments
+// as the game's own does (ret 0xC).
+extern "C" __attribute__((used)) void __cdecl CoopReadArray(void* script, int32_t updateIP, uint16_t* outBase, int32_t* outIndex) {
+    coop::patches::ReadArrayChecked(script, updateIP, outBase, outIndex);
+}
+extern "C" __attribute__((naked)) void CoopReadArrayStub() {
+    __asm__ volatile(
+        "pushl %ecx\n\t"       // kept for the caller
+        "pushl 16(%esp)\n\t"   // outIndex
+        "pushl 16(%esp)\n\t"   // outBase
+        "pushl 16(%esp)\n\t"   // updateIP
+        "pushl %ecx\n\t"       // the script
+        "calll _CoopReadArray\n\t"
+        "addl $16, %esp\n\t"
+        "popl %ecx\n\t"
+        "ret $12\n\t");
+}
+
+namespace coop::patches {
+namespace {
+
+// CPools::GetPed, GetVehicle and GetObject (0x54FF90, 0x54FFF0, 0x550050) take a script's handle with no bound: its index
+// (handle >> 8, negative too) read the byte map and returned an object anywhere in memory when the byte there matched.
+// Handles come in the host's world with the variables (the security check of 09.12): one past the pool is none.
+using PoolGetFn = void*(__cdecl*)(int32_t);
+PoolGetFn g_origGetPed = nullptr, g_origGetVehicle = nullptr, g_origGetObject = nullptr;
+bool InPool(uintptr_t pool, int32_t handle) {
+    auto* header = game::Ref<game::CPoolHeader*>(pool);
+    return handle >= 0 && header && (handle >> 8) < header->size;
+}
+void* __cdecl HookGetPed(int32_t handle) { return InPool(game::addr::PedPool, handle) ? g_origGetPed(handle) : nullptr; }
+void* __cdecl HookGetVehicle(int32_t handle) { return InPool(game::addr::VehiclePool, handle) ? g_origGetVehicle(handle) : nullptr; }
+void* __cdecl HookGetObject(int32_t handle) { return InPool(game::addr::ObjectPool, handle) ? g_origGetObject(handle) : nullptr; }
+
+using DoorOffsetsFn = game::CVector*(__fastcall*)(void*, void*, game::CVector*, int);
+DoorOffsetsFn g_origDoorOffsets = nullptr;
+game::CVector* __fastcall HookDoorOffsets(void* group, void* edx, game::CVector* out, int door) {
+    // the door's animation as the function's own table has it (0x6E3E08): in LHS 0, LHS 1, bike front, out LHS 0, LHS 1,
+    // jacked LHS, RHS
+    static const int kAnims[7] = {0x167, 0x169, 0x16B, 0x175, 0x177, 0x17A, 0x17B};
+    if (door < 0 || door > 6) return g_origDoorOffsets(group, edx, out, door);
+    const float* memo = (const float*)((const uint8_t*)group + 0x40 + door * 12);  // the remembered one goes back at once
+    if (memo[0] != 0.0f || memo[1] != 0.0f || memo[2] != 0.0f) return g_origDoorOffsets(group, edx, out, door);
+    int anim = kAnims[door];
+    int assocGroup = game::CallMethod<0x6E3B00, int>(group, anim);  // CVehicleAnimGroup::GetGroup
+    const uint8_t* groups = game::Ref<uint8_t*>(0xB4EA34);         // CAnimManager::ms_aAnimAssocGroups, 0x14 each
+    const uint8_t* g = groups && assocGroup >= 0 ? groups + assocGroup * 0x14 : nullptr;
+    const uint8_t* anims = g ? game::Field<uint8_t*>(g, 4) : nullptr;  // m_Anims, CAnimBlendStaticAssociation 0x14 each
+    uint32_t count = g ? game::Field<uint32_t>(g, 8) : 0, first = g ? game::Field<uint32_t>(g, 0xC) : 0;
+    if (anims && (uint32_t)anim >= first && (uint32_t)anim - first < count &&
+        game::Field<void*>(anims + ((uint32_t)anim - first) * 0x14, 0x10))  // its hierarchy
+        return g_origDoorOffsets(group, edx, out, door);
+    static int told = 0;
+    if (told++ < 5)
+        LOGW("Door offset %d of a vehicle group asked with its animation %d (group %d) not in memory: none (the game would have crashed)",
+             door, anim, assocGroup);
+    *out = game::CVector(0.0f, 0.0f, 0.0f);
+    return out;
+}
+
 // CPools::SaveObjectPool (0x5D4940, REA) writes every object of a mission's kind (CObject::m_nObjectType 2 at +0x13C):
 // the copies of the other games' objects (a prop in the other player's hand, its mission's things, a pool table's balls)
 // and our emotes' props are such, as CREATE_OBJECT makes them. Loaded, they stood about the host's world with no script
@@ -1142,16 +1265,31 @@ void Apply() {
     } else {
         LOGW("Col model pool left as it is: unexpected bytes at 0x551106 (another mod has it)");
     }
-    // only in an exe whose CdStreamSync was moved out there (0x406460: jmp 0x156CD80): another one has nothing at 0x156CDAE
+    // The pool of CEntryInfoNode (CPhysical::Add takes one for each world sector a moving thing lies in): 500 places for the
+    // peds, cars and objects of every player of a session. The phone's game, with the same 500, used them up and fell on the
+    // first one it did not get (12.12.2026); no such crash is known here.
+    static const uint8_t kEntryNodes[] = {0x68, 0xF4, 0x01, 0x00, 0x00};  // push 500
+    if (mem::Check(0x550FB9, kEntryNodes, sizeof kEntryNodes)) {
+        static const uint8_t kMoreEntryNodes[] = {0x68, 0xD0, 0x07, 0x00, 0x00};  // push 2000
+        mem::Write(0x550FB9, kMoreEntryNodes, sizeof kMoreEntryNodes);
+    }
+    // HOODLUM's exe moved CdStreamSync out (0x406460: jmp 0x156CD80), the compact exe keeps it in place with the same
+    // bytes; a player with the compact one hung there for good, the fix having been skipped (#177, 06.12)
     static const uint8_t kSyncMoved[] = {0xE9, 0x1B, 0x69, 0x16, 0x01};
+    static const uint8_t kSyncHead[] = {0x8B, 0x44, 0x24, 0x04, 0x8B, 0x0D, 0xFC, 0x3F, 0x8E, 0x00, 0x8D, 0x04, 0x40, 0xC1, 0xE0, 0x04,
+                                        0x56, 0x8D, 0x34, 0x01, 0xA1, 0xE4, 0x3F, 0x8E, 0x00, 0x85, 0xC0, 0x74, 0x20, 0x8B, 0x46, 0x04,
+                                        0x85, 0xC0, 0x74, 0x10, 0xC6, 0x46, 0x0D, 0x01, 0x8B, 0x56, 0x14, 0x6A, 0xFF, 0x52};
     static const uint8_t kSyncWait[] = {0xFF, 0x15, 0x88, 0x80, 0x85, 0x00};  // call [__imp_WaitForSingleObject]
-    if (mem::Check(0x406460, kSyncMoved, sizeof kSyncMoved) && mem::Check(0x156CDAE, kSyncWait, sizeof kSyncWait)) {
+    uintptr_t syncWait = 0;
+    if (mem::Check(0x406460, kSyncMoved, sizeof kSyncMoved)) syncWait = 0x156CDAE;
+    else if (mem::Check(0x406460, kSyncHead, sizeof kSyncHead)) syncWait = 0x406460 + sizeof kSyncHead;
+    if (syncWait && mem::Check(syncWait, kSyncWait, sizeof kSyncWait)) {
         uint8_t call[6] = {0xE8, 0, 0, 0, 0, 0x90};
-        int32_t rel = (int32_t)((uintptr_t)&CoopCdSyncWaitStub - (0x156CDAE + 5));
+        int32_t rel = (int32_t)((uintptr_t)&CoopCdSyncWaitStub - (syncWait + 5));
         memcpy(call + 1, &rel, 4);
-        mem::Write(0x156CDAE, call, sizeof call);
+        mem::Write(syncWait, call, sizeof call);
     } else {
-        LOGW("CdStreamSync wait fix skipped: unexpected bytes at 0x156CDAE (another exe or mod)");
+        LOGW("CdStreamSync wait fix skipped: unexpected bytes at 0x406460 (another exe or mod)");
     }
     if (cfg.runInBackground) {
         // WinMain: "if (!ForegroundApp) { Sleep(100); continue; }" -> never sleep
@@ -1191,6 +1329,11 @@ void Apply() {
     mem::HookFn(0x4CF190, &HookForAllFrames, &g_origForAllFrames, "CAnimBlendClumpData::ForAllFrames");
     mem::HookFn(0x46B270, &HookBrainStart, &g_origBrainStart, "CScriptsForBrains::StartNewStreamedScriptBrain");
     mem::HookFn(0x6DFA20, &HookAddUpgrade, &g_origAddUpgrade, "CVehicle::AddUpgrade");
+    mem::HookFn(0x6E3D10, &HookDoorOffsets, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
+    mem::HookFn(0x463CF0, (ReadArrayFn)(void*)&CoopReadArrayStub, &g_origReadArray, "CRunningScript::ReadArrayInformation");
+    mem::HookFn(0x54FF90, &HookGetPed, &g_origGetPed, "CPools::GetPed");
+    mem::HookFn(0x54FFF0, &HookGetVehicle, &g_origGetVehicle, "CPools::GetVehicle");
+    mem::HookFn(0x550050, &HookGetObject, &g_origGetObject, "CPools::GetObject");
     mem::HookFn(0x5D4940, &HookSaveObjects, &g_origSaveObjects, "CPools::SaveObjectPool");
     mem::HookFn(0x6B7F90, &HookFixHandsToBars, &g_origFixHands, "CBike::FixHandsToBars");
     // through the tasks' tables, as the task manager calls them: scripts and SetPedInCarDirect call them straight with a car

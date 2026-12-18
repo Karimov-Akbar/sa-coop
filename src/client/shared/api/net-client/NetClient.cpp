@@ -2,124 +2,44 @@
 
 #include <enet/enet.h>
 
+#include "common/api/nat-traversal/JoinWay.h"
 #include "common/api/nat-traversal/NatTraversal.h"
+#include "common/api/nat-traversal/TracePath.h"
+#include "common/api/net/Kex.h"
 #include "common/api/net/Net.h"
 #include "common/api/protocol/Protocol.h"
+#include "common/lib/crypto/Crypto.h"
 #include "common/lib/log/Log.h"
 #include "shared/config/Config.h"
+#include "shared/lib/steam/Steam.h"
+#include "shared/lib/steam/SteamWay.h"
+#include "common/lib/firewall/Firewall.h"
 
 namespace coop {
 
 namespace {
-// joining by invite code: STUN answers and the host's punch packets come to our ENet socket
-uint8_t g_stunTx[12];
-nat::Endpoint g_mapped;
-std::atomic<bool> g_stunWaiting{false};
-ENetAddress g_lanServer{};  // answer to the LAN discovery
-std::atomic<bool> g_signalFailed{false};  // the invite code's channel (ntfy.sh) did not take our address
+std::atomic<bool> g_signalFailed{false};  // no signalling server took our address: the host never heard of us
 std::atomic<bool> g_viaCode{false};       // the last connection went by an invite code
+std::atomic<bool> g_heardByHost{false};   // our probes reached the host and none of its answers came here
+std::atomic<bool> g_ztTried{false};       // the host has a ZeroTier node: the way through it was tried too
+std::atomic<bool> g_viaSteam{false};      // the last join went through Steam (a friend's invite)
 
-int ENET_CALLBACK Intercept(ENetHost* h, ENetEvent*) {
-    const uint8_t* d = h->receivedData;
-    size_t n = h->receivedDataLength;
-    if (n >= sizeof(nat::kPunchMagic) - 1 && !memcmp(d, nat::kPunchMagic, sizeof(nat::kPunchMagic) - 1)) return 1;
-    size_t hereLen = sizeof(nat::kHereMagic) - 1;
-    if (n > hereLen && n < hereLen + 6 && !memcmp(d, nat::kHereMagic, hereLen)) {
-        g_lanServer.host = h->receivedAddress.host;
-        g_lanServer.port = (enet_uint16)atoi(std::string((const char*)d + hereLen, n - hereLen).c_str());
-        return 1;
-    }
-    if (!nat::IsStunPacket(d, n)) return 0;
-    nat::Endpoint ep;
-    if (g_stunWaiting && nat::ParseStunResponse(d, n, g_stunTx, ep)) {
-        g_mapped = ep;
-        g_stunWaiting = false;
-    }
-    return 1;
-}
-
-// Tells the host (through the signalling channel) where our socket is seen from the internet, so it can
-// open its NAT for us, and opens ours towards it. A host with UPnP is reachable without this.
-// The host's TURN relay (if it runs one) is announced on the same channel: "RELAY ip:port".
-ENetAddress FindRelay(uint64_t secret) {
-    ENetAddress relay{};
-    nat::HttpResponse r =
-        nat::HttpRequest("GET", std::string(nat::kDefaultSignalUrl) + "/" + nat::SignalTopic(secret) + "/json?poll=1&since=all");
-    for (size_t at = 0; r.status == 200 && (at = r.body.find("\"message\":\"RELAY ", at)) != std::string::npos; ++at) {
-        size_t start = at + 17, end = r.body.find('"', start);
-        nat::Endpoint ep;
-        if (end != std::string::npos && nat::Endpoint::Parse(r.body.substr(start, end - start), ep)) relay = {ep.ip, ep.port};
-    }
-    return relay;
-}
-
-// quit: the game's thread waits for this one in Stop(), and "Cancel" held the game still for all of it: five STUN servers
-// 1.5 s each, then two requests to the signalling server of 6 s a phase when it does not answer. Between the steps it
-// ends now; a request already going is waited out.
-void PrepareNat(ENetHost* client, ENetAddress& server, ENetAddress& relay, uint64_t secret, const std::atomic<bool>& quit) {
-    client->intercept = &Intercept;
-    g_mapped = {};
-    g_signalFailed = false;
-    for (const std::string& s : nat::StunServers()) {
-        if (quit) return;
-        size_t colon = s.rfind(':');
-        ENetAddress stun{};
-        if (enet_address_set_host(&stun, s.substr(0, colon).c_str()) != 0) continue;
-        stun.port = (enet_uint16)atoi(s.c_str() + colon + 1);
-        uint8_t req[20];
-        nat::BuildStunRequest(req, g_stunTx);
-        g_stunWaiting = true;
-        ENetBuffer buf{sizeof(req), req};
-        enet_socket_send(client->socket, &stun, &buf, 1);
-        ENetEvent ev;
-        for (int i = 0; i < 30 && g_stunWaiting && !quit; ++i) enet_host_service(client, &ev, 50);
-        if (g_mapped.Valid()) break;
-    }
-    g_stunWaiting = false;
-    if (quit) return;
-    if (g_mapped.Valid()) {
-        bool ok = nat::SignalPublish(nat::kDefaultSignalUrl, nat::SignalTopic(secret), "PUNCH " + g_mapped.ToString());
-        g_signalFailed = !ok;
-        // addresses in the log without their last two numbers: players post it when something fails
-        LOGI("Наш внешний адрес: %s. Хост %s", g_mapped.ForLog().c_str(), ok ? "оповещён" : "не оповещён (нет связи с ntfy)");
-        if (ok && !quit) relay = FindRelay(secret);  // the host allows our address on its relay when it gets the message
-        if (relay.host) LOGI("У хоста есть ретранслятор: %s", nat::Endpoint{relay.host, relay.port}.ForLog().c_str());
-    } else {
-        LOGW("Внешний адрес не определён (STUN недоступен). Подключаемся напрямую");
-    }
-    if (g_mapped.Valid() && g_mapped.ip == server.host) {
-        // The same public address as the host: most NATs cannot loop back, look for it in our network. Asked once and
-        // waited for a second, the one broadcast was often lost on Wi-Fi (nothing sends it again): the join went by
-        // the router's outer address then, and that connection fell within 5 to 20 s, time after time (a phone's,
-        // 30.11.2026). Asked every 200 ms for 2 s, to all of the network and to our own /24 (some routers pass only the
-        // second).
-        g_lanServer = {};
-        enet_socket_set_option(client->socket, ENET_SOCKOPT_BROADCAST, 1);
-        ENetBuffer disc{sizeof(nat::kDiscoverMagic) - 1, (void*)nat::kDiscoverMagic};
-        uint32_t own = nat::LocalIp();
-        ENetEvent ev;
-        for (int round = 0; round < 10 && !g_lanServer.host && !quit; ++round) {
-            for (enet_uint16 port : {(enet_uint16)7788, server.port}) {
-                ENetAddress bc{ENET_HOST_BROADCAST, port};
-                enet_socket_send(client->socket, &bc, &disc, 1);
-                if (own) {
-                    ENetAddress subnet{own | htonl(0xFF), port};
-                    enet_socket_send(client->socket, &subnet, &disc, 1);
-                }
-            }
-            for (int i = 0; i < 4 && !g_lanServer.host && !quit; ++i) enet_host_service(client, &ev, 50);
-        }
-        if (g_lanServer.host) {
-            char ip[64];
-            enet_address_get_host_ip(&g_lanServer, ip, sizeof(ip));
-            LOGI("Хост найден в локальной сети: %s:%u", ip, g_lanServer.port);
-            server = g_lanServer;
-            return;
-        }
-        LOGW("Хост с нашим внешним адресом в локальной сети не ответил. Идём через внешний адрес");
-    }
-    ENetBuffer punch{sizeof(nat::kPunchMagic) - 1, (void*)nat::kPunchMagic};
-    for (int i = 0; i < 3; ++i) enet_socket_send(client->socket, &server, &punch, 1);
+// A join by code that failed: what of this PC could keep the host's answers out, for its log (07.12.2026: the host got
+// every probe and answered each, and no answer came here): its firewalls and antivirus, the adapter its packets to the
+// host leave through (a VPN's own one when it carries them)
+void NoteFirewalls(uint32_t hostIp) {
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    firewall::State state = firewall::Check(exe);
+    std::string all = firewall::Firewalls(), tools = firewall::PacketChangers(), av = firewall::Antiviruses();
+    LOGI("This PC: packets to the host leave through %s; antivirus: %s", nat::WayOut(hostIp).c_str(), av.empty() ? "none told" : av.c_str());
+    LOGI("This PC: Windows Firewall %s the game%s; firewalls Windows knows: %s; %s; IPv6 here: %s",
+         state == firewall::State::Allowed   ? "lets in"
+         : state == firewall::State::Blocked ? "blocks"
+         : state == firewall::State::NoRule  ? "has no rule for"
+                                             : "cannot tell of",
+         firewall::BlocksAllInbound() ? ", and it blocks all incoming connections" : "", all.empty() ? "none told" : all.c_str(),
+         tools.empty() ? "no zapret" : (tools + " runs").c_str(), nat::HasGlobalIpv6() ? "yes" : "no");
 }
 }  // namespace
 
@@ -171,6 +91,9 @@ void NetClient::Poll(std::vector<Packet>& out) {
 
 bool NetClient::SignalFailed() const { return g_signalFailed; }
 bool NetClient::ViaCode() const { return g_viaCode; }
+bool NetClient::HeardByHost() const { return g_heardByHost; }
+bool NetClient::ZtTried() const { return g_ztTried; }
+bool NetClient::ViaSteam() const { return g_viaSteam; }
 
 void NetClient::ThreadMain(std::string host, uint16_t port) {
     ENetHost* client = enet_host_create(nullptr, 1, proto::CH_COUNT, 0, 0);
@@ -186,13 +109,51 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
     ENetAddress addr{}, relay{};
     nat::Endpoint codeEp;
     uint64_t secret = 0;
+    bool verified = false, hostKnown = false;
+    std::shared_ptr<nat::SignalReplies> told;  // our address on the signalling servers, until they all answered
+    std::unique_ptr<nat::TcpTunnel> tcp;       // the way to the host over TCP (TcpWay.h), taken or still on its way
+    std::unique_ptr<nat::ZtTunnel> zt;         // and through ZeroTier (ZtWay.h): our node lives as long as the way
+    // A join by code no probe of which came back: the way to the host traced meanwhile, for the log. Its hops show
+    // whether the routers past our own answer at all, which the host's trace to us cannot tell (08.12.2026).
+    std::thread tracer;
+    struct JoinAtEnd {
+        std::thread& t;
+        ~JoinAtEnd() {
+            if (t.joinable()) t.join();
+        }
+    } joinTracer{tracer};
+    g_signalFailed = false;
+    g_heardByHost = false;
+    g_ztTried = false;
+    g_viaSteam = false;
+    m_byeData = 0;
     g_viaCode = nat::ParseInviteCode(host, codeEp, secret);
+    // the code's keys (crypto::KeysOfCode, ~80 ms): the probes' proofs, its channel, and the key exchange's auth key
+    crypto::CodeKeys keys;
+    // a join by a friend's Steam invite (features/steam-join): the code's way is Steam's, to the host's Steam id
+    std::unique_ptr<steam::Tunnel> overSteam;
     if (g_viaCode) {
-        addr.host = codeEp.ip;
-        addr.port = codeEp.port;
         LOGI("Код приглашения: хост %s", codeEp.ForLog().c_str());
-        PrepareNat(client, addr, relay, secret, m_quit);
-    } else if (enet_address_set_host(&addr, host.c_str()) != 0) {
+        keys = crypto::KeysOfCode(codeEp.ip, codeEp.port, secret);
+        if (uint64_t steamHost = steam::RouteFor(host)) {
+            overSteam = std::make_unique<steam::Tunnel>(steamHost);
+            if (overSteam->Ok()) addr = overSteam->Local(), verified = true, g_viaSteam = true;
+            else overSteam.reset();
+        }
+    }
+    if (g_viaCode && !overSteam) {
+        nat::Way way = nat::FindWay(client, codeEp, keys, m_quit, Cfg().coopDir + L"zerotier\\");
+        addr = way.server, relay = way.relay, verified = way.verified, hostKnown = way.hostKnown, told = way.told;
+        g_heardByHost = way.heard && !way.verified;
+        g_ztTried = way.ztTried && !way.verified;
+        tcp = std::move(way.tcp);
+        zt = std::move(way.zt);
+        // A direct answer came, however late or lossy the line: the game goes that way as before ZeroTier was built in,
+        // and our node (started after 2 s without an answer) stops at once instead of waiting as a fallback
+        if (verified) zt.reset();
+        if (!verified && !m_quit)
+            tracer = std::thread([this, ip = codeEp.ip] { LOGI("The way to the host: %s", nat::TracePath(ip, m_quit).c_str()); });
+    } else if (!g_viaCode && enet_address_set_host(&addr, host.c_str()) != 0) {
         LOGE("Не удалось определить адрес сервера \"%s\"", host.c_str());
         enet_host_destroy(client);
         m_state = State::Disconnected;
@@ -200,15 +161,24 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
         return;
     }
     if (!codeEp.Valid()) addr.port = port;
-    // direct (or punched) first; the relay when that does not answer within 4 s
-    bool useRelay = relay.host && Cfg().forceRelay;
-    uint64_t relayAt = relay.host && !useRelay ? GetTickCount64() + 4000 : 0;
+    // The way a probe came back from first. TCP when no probe came back (the host took it, so the UDP way is what is
+    // shut), and when the direct way does not take the connection within 5 s; then ZeroTier the same way, through its
+    // servers most likely (a straight TCP line is the shorter one); the relay so when there is neither (4 s for a host
+    // that does not answer probes, an older one). A host that answers probes and none came back: the relay at once.
+    auto tcpTaken = [&tcp] { return tcp && tcp->Poll() == 1; };
+    auto ztTaken = [&zt] { return zt && zt->Poll() == 1; };
+    bool viaTcp = !verified && !Cfg().forceRelay && tcpTaken() && tcp->Open();
+    bool viaZt = !verified && !viaTcp && !Cfg().forceRelay && ztTaken() && zt->Open();
+    bool useRelay = !viaTcp && !viaZt && relay.host && (Cfg().forceRelay || (hostKnown && !verified));
+    uint64_t fallbackAt =
+        !viaTcp && !viaZt && !useRelay && (tcp || zt || relay.host) ? GetTickCount64() + (verified ? 5000 : 4000) : 0;
     auto viaRelay = [client] {  // what the connect handshake tells the server (net::kRelayMtu)
         client->mtu = net::kRelayMtu;
         enet_host_bandwidth_limit(client, net::kRelayBandwidth, 0);
     };
     if (useRelay) viaRelay();
-    ENetPeer* peer = enet_host_connect(client, useRelay ? &relay : &addr, proto::CH_COUNT, 0);
+    ENetAddress target = viaTcp ? tcp->Local() : viaZt ? zt->Local() : useRelay ? relay : addr;
+    ENetPeer* peer = enet_host_connect(client, &target, proto::CH_COUNT, 0);
     if (!peer) {
         enet_host_destroy(client);
         m_state = State::Disconnected;
@@ -217,52 +187,101 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
     }
     // a lossy line (2-6 %) dropped the connection now and then: 15 s before a silent peer counts as gone, 20 s at most
     enet_peer_timeout(peer, 0, 15000, 20000);
-    LOGI("Подключение к %s:%u...", g_viaCode ? "хосту по коду" : nat::IpForLog(host).c_str(), g_viaCode ? codeEp.port : port);
+    LOGI("Подключение к %s%s...",
+         viaTcp || viaZt ? codeEp.ForLog().c_str() : nat::Endpoint{target.host, target.port}.ForLog().c_str(),
+         !g_viaCode ? "" : overSteam ? " (через Steam)" : viaTcp ? " (по TCP)" : viaZt ? " (через ZeroTier)" : useRelay ? " (ретранслятор хоста)" : " (по коду)");
 
     std::vector<Packet> outLocal;
-    bool connected = false;
+    bool connected = false;  // ENet's connection: the key exchange runs over it, the game only once it is `secure`
+    // The connection's key exchange (api/net/Kex.h, protocol 68): our hello goes first, plain; the game's own packets,
+    // the Hello with its password the first, only once the server's answer made the channel, sealed both ways
+    crypto::KexPair kexPair;
+    net::KexHello kexHello;
+    crypto::Channel channel;
+    bool secure = false;
+    uint64_t kexSentAt = 0;
+    uint32_t unopened = 0;  // sealed packets that did not open (changed on the way, or not this connection's)
+    std::vector<uint8_t> sealed, opened;
+    // a failed exchange ends the join with its reason, as the server's own refusal would (Session: S_REJECT)
+    auto refuse = [this](const char* reason) {
+        Writer w(proto::S_REJECT);
+        w.Str(reason);
+        w.Str("");
+        std::lock_guard<std::mutex> lock(m_inMutex);
+        m_in.push_back(Packet{proto::CH_RELIABLE, std::vector<uint8_t>(w.Data(), w.Data() + w.Size())});
+    };
     // the connection just before it ended, for the log: ENet resets the peer before it reports the end
     enet_uint32 lastLoss = 0, lastInTransit = 0, lastHeard = 0;
     while (!m_quit) {
+        if (told && told->Finished()) {  // read by the failure's message, long after: they all answer within 6 s
+            g_signalFailed = told->ok == 0;
+            told.reset();
+        }
         // flush outgoing
         {
             std::lock_guard<std::mutex> lock(m_outMutex);
             outLocal.swap(m_out);
         }
-        if (connected) {
+        if (secure) {
             for (auto& p : outLocal) {
-                ENetPacket* pkt = net::MakePacket(p.data.data(), p.data.size(), p.channel);
+                channel.Seal(p.data.data(), p.data.size(), sealed);
+                ENetPacket* pkt = net::MakePacket(sealed.data(), sealed.size(), p.channel);
                 if (enet_peer_send(peer, p.channel, pkt) != 0) enet_packet_destroy(pkt);
                 m_bytesOut += p.data.size();
             }
         }
         outLocal.clear();
+        // a server that took the connection and never answered the exchange (no older version: those refuse it)
+        if (connected && !secure && kexSentAt && GetTickCount64() - kexSentAt > 10000) {
+            kexSentAt = 0;
+            LOGW("The server took the connection and did not answer the key exchange in 10 s");
+            refuse(TR("сервер не ответил на установку защищённой связи", "the server did not answer the secure handshake"));
+            enet_peer_disconnect(peer, 0);
+        }
 
-        if (!connected && relayAt && (GetTickCount64() >= relayAt || peer->state == ENET_PEER_STATE_DISCONNECTED)) {
-            LOGI("Напрямую сервер не отвечает. Подключаемся через ретранслятор");
-            enet_peer_reset(peer);
-            viaRelay();
-            peer = enet_host_connect(client, &relay, proto::CH_COUNT, 0);
-            relayAt = 0;
-            if (!peer) break;
-            enet_peer_timeout(peer, 0, 15000, 20000);
+        if (!connected && fallbackAt && (GetTickCount64() >= fallbackAt || peer->state == ENET_PEER_STATE_DISCONNECTED)) {
+            fallbackAt = 0;
+            viaTcp = tcpTaken() && tcp->Open();
+            viaZt = !viaTcp && ztTaken() && zt->Open();
+            if (viaTcp || viaZt || relay.host) {
+                LOGI("Напрямую сервер не отвечает. Подключаемся %s", viaTcp ? "по TCP" : viaZt ? "через ZeroTier" : "через ретранслятор");
+                enet_peer_reset(peer);
+                if (!viaTcp && !viaZt) viaRelay();
+                target = viaTcp ? tcp->Local() : viaZt ? zt->Local() : relay;
+                peer = enet_host_connect(client, &target, proto::CH_COUNT, 0);
+                if (!peer) break;
+                enet_peer_timeout(peer, 0, 15000, 20000);
+            }
         }
 
         ENetEvent ev;
         int rc = enet_host_service(client, &ev, 2);
         while (rc > 0) {
             switch (ev.type) {
-                case ENET_EVENT_TYPE_CONNECT:
+                case ENET_EVENT_TYPE_CONNECT: {
                     connected = true;
-                    m_state = State::Connected;
-                    m_connectEvent = true;
-                    LOGI("Соединение с сервером установлено (MTU %u)", peer->mtu);
+                    // the key exchange's first half; the game learns of the connection with the second (S_KEX)
+                    kexPair = crypto::NewKexPair();
+                    kexHello = net::NewKexHello(kexPair, g_viaCode);
+                    Writer kw(proto::C_HELLO);
+                    kexHello.Write(kw);
+                    ENetPacket* kp = net::MakePacket(kw.Data(), kw.Size(), proto::CH_RELIABLE);
+                    if (enet_peer_send(peer, proto::CH_RELIABLE, kp) != 0) enet_packet_destroy(kp);
+                    kexSentAt = GetTickCount64();
+                    LOGI("Соединение с сервером установлено (MTU %u%s)", peer->mtu,
+                         overSteam ? ", через Steam" : viaTcp ? ", по TCP" : viaZt ? ", через ZeroTier" : "");
+                    if (viaZt) LOGI("ZeroTier: the host's node is reached %s", zt->WayToHost().c_str());
+                    if (!viaTcp) tcp.reset();  // the direct way took it: the host's TCP end is let go
+                    if (!viaZt) zt.reset();    // and our ZeroTier node stops
                     break;
+                }
                 case ENET_EVENT_TYPE_DISCONNECT:
-                    if (!connected && relayAt) {
-                        relayAt = 1;  // the direct attempt gave up: switch to the relay above
+                    if (!connected && fallbackAt && (tcpTaken() || ztTaken() || relay.host)) {
+                        fallbackAt = 1;  // the direct attempt gave up: switch to TCP or the relay above
                         break;
                     }
+                    if (!connected && g_viaCode) NoteFirewalls(codeEp.ip);
+                    m_byeData = ev.data;  // a server that stops says so (proto::kByeServerStops)
                     LOGW("Соединение с сервером %s", connected ? "потеряно" : "не установлено");
                     if (connected)
                         LOGI("Перед разрывом: пинг %u мс, потери %.1f%%, без подтверждения %u байт, сервер молчал %u мс, код %u",
@@ -275,8 +294,46 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
                     break;
                 case ENET_EVENT_TYPE_RECEIVE: {
                     m_bytesIn += ev.packet->dataLength;
-                    Packet p{ev.channelID, std::vector<uint8_t>(ev.packet->data, ev.packet->data + ev.packet->dataLength)};
-                    enet_packet_destroy(ev.packet);
+                    const uint8_t* data = ev.packet->data;
+                    size_t size = ev.packet->dataLength;
+                    Packet p{ev.channelID, {}};
+                    if (!secure) {
+                        // before the exchange's end: its answer, or the server's refusal (another version, a wrong
+                        // password three times), plain as an older server sends it; nothing else
+                        uint8_t id = size ? data[0] : 0;
+                        if (id == proto::S_KEX) {
+                            net::KexReply reply;
+                            Reader kr(data + 1, size - 1);
+                            bool ok = reply.Read(kr) &&
+                                      net::ClientFinish(kexPair, kexHello, reply, g_viaCode ? keys.auth : nullptr, channel);
+                            memset(kexPair.priv, 0, sizeof(kexPair.priv));
+                            enet_packet_destroy(ev.packet);
+                            if (ok) {
+                                secure = true;
+                                m_state = State::Connected;
+                                m_connectEvent = true;
+                                LOGI("Связь с сервером защищена%s", g_viaCode ? ": сервер подтвердил код приглашения" : " (вход по адресу, без кода)");
+                            } else {
+                                LOGW("The server did not prove the invite code in the key exchange");
+                                refuse(TR("сервер не подтвердил код приглашения. Код устарел (хост создал игру заново) или это чужой сервер",
+                                          "the server did not prove the invite code. The code is old (the host made the game anew) or the "
+                                          "server is not the host's"));
+                                enet_peer_disconnect(peer, 0);
+                            }
+                            break;
+                        }
+                        if (id == proto::S_REJECT || id == proto::S_KICKED) p.data.assign(data, data + size);
+                        enet_packet_destroy(ev.packet);
+                        if (p.data.empty()) break;
+                    } else {
+                        bool ok = channel.Open(data, size, opened);
+                        enet_packet_destroy(ev.packet);
+                        if (!ok) {
+                            if (++unopened <= 3 || unopened % 100 == 0) LOGW("A sealed packet from the server did not open (%u so far)", unopened);
+                            break;
+                        }
+                        p.data.swap(opened);
+                    }
                     std::lock_guard<std::mutex> lock(m_inMutex);
                     // a game that stands (a long load, a hang, alt-tab without run_in_background) piled up every state
                     // and applied them all at once, stale: past a few thousand only the reliable ones are kept
@@ -306,12 +363,14 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
             outLocal.swap(m_out);
         }
         for (auto& p : outLocal) {
-            ENetPacket* pkt = net::MakePacket(p.data.data(), p.data.size(), p.channel);
+            if (!secure) break;
+            channel.Seal(p.data.data(), p.data.size(), sealed);
+            ENetPacket* pkt = net::MakePacket(sealed.data(), sealed.size(), p.channel);
             if (enet_peer_send(peer, p.channel, pkt) != 0) enet_packet_destroy(pkt);
         }
         outLocal.clear();
         // graceful quit: data = 1 tells the server it was not a timeout
-        enet_peer_disconnect_later(peer, 1);
+        enet_peer_disconnect_later(peer, proto::kByeLeaving);
         ENetEvent ev;
         uint64_t deadline = GetTickCount64() + 1000;
         while (GetTickCount64() < deadline && enet_host_service(client, &ev, 50) >= 0) {

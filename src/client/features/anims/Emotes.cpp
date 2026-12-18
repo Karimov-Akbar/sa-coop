@@ -757,7 +757,7 @@ const RemotePlayer* Partner(CPlayerPed* me) {
     const RemotePlayer* best = nullptr;
     float bestD = kPairRange;
     for (auto& [id, rp] : Players::Instance().All()) {
-        if (!rp.ped || !rp.hasState || rp.mode != RemotePlayer::Mode::OnFoot || rp.ped->InVehicle() || rp.state.area != me->AreaCode())
+        if (!rp.ped || !rp.hasState || rp.mode != RemotePlayer::Mode::OnFoot || rp.ped->InVehicle() || rp.state.area != game::PlayerArea(me))
             continue;
         CVector d = rp.state.pos - me->GetPosition();
         if (d.Length2D() < bestD && std::fabs(d.z) < 1.5f) best = &rp, bestD = d.Length2D();

@@ -51,7 +51,8 @@ struct VehicleState {
     float lightPower = 0;                  // and CHeli::m_fSearchLightIntensity (0..1)
     uint16_t tower = 0;                    // X_TOW: net id of the vehicle towing this one (CVehicle::m_pTowingVehicle)
     float lean = 0, leanFwd = 0;           // X_BIKE: CBike's lean (+0x648) and its rider's weight forward (+0x650)
-    enum : uint8_t { X_MISC = 1, X_GEAR = 2, X_TURRET = 4, X_LIGHT = 8, X_TOW = 16, X_BIKE = 32 };
+    // X_NITRO: its nitro burns now. A flag with nothing after it: a reader that does not know it reads the rest as before
+    enum : uint8_t { X_MISC = 1, X_GEAR = 2, X_TURRET = 4, X_LIGHT = 8, X_TOW = 16, X_BIKE = 32, X_NITRO = 64 };
 
     static VehicleState Capture(game::CVehicle* v);
     void Write(Writer& w) const;

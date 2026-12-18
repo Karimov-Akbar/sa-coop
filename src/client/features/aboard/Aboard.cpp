@@ -41,6 +41,7 @@ struct Ride {
     bool unseen = false;  // SET_CHAR_VISIBLE 0 on our CJ: hidden, or in the cabin view his own head is in
     CVector sit, rise;    // there seated (or hidden), and where he stands up to shoot
     int freeAimWas = -1;  // CPlayerPedData::m_bFreeAiming before the boat's aim over the shoulder (AimOverShoulder)
+    bool standing = false;  // on a car's bed or roof where he stood (StandOn)
 } g_ride;
 
 bool Aircraft(CVehicle* v) { return v->VehicleSubClass() == VEHICLE_TYPE_HELI || v->VehicleSubClass() == VEHICLE_TYPE_PLANE; }
@@ -264,10 +265,11 @@ void Seat(CPlayerPed* me, int vehicle, bool sit) {
     LOGI("Aboard: %s", sit ? "seated" : "stands up by the seat");
 }
 
-// SET_CHAR_VISIBLE on our CJ, said once a change: hidden in an aircraft, and in the cabin view the one seated beside the
-// pilot too, the camera being in his head there (his copy in the other games stays in sight)
+// SET_CHAR_VISIBLE on our CJ: hidden in an aircraft, and in the cabin view the one seated beside the pilot too, the camera
+// being in his head there (his copy in the other games stays in sight). Each frame: CCamera::CamControl shows the player
+// again in every mode but the first-person ones (0x52B59E), and the legs of one hidden in a Stuntplane hung under it (#199)
 void Unseen(CPlayerPed* me, bool unseen) {
-    if (unseen == g_ride.unseen) return;
+    if (!unseen && !g_ride.unseen) return;
     g_ride.unseen = unseen;
     Cmd(0x0337).I(GetPedRef(me)).I(!unseen).Run();
 }
@@ -324,6 +326,36 @@ void ApplyView(CPlayerPed* me, CVehicle* v, int vehicle) {
     if (sit != g_ride.seated) Seat(me, vehicle, sit);
     if (g_ride.seated) FaceSeat(me, v);
     HoldSeat(me, g_ride.seated ? g_ride.pose : 0);
+}
+
+// The weapon keys in the gun's view on a boat or a pickup's bed (08.12, the report on #183): the game changes no weapon
+// for one tied on (CPlayerPed::ProcessWeaponSwitch, 0x60D850, returns at CPhysical::m_pAttachedTo), and a gun put in his
+// hand while tied on lost its ammo at the detach (CPed::DettachPedFromEntity empties the gun in hand, then takes back the
+// one held at the attach with that one's ammo). So he is let go, takes the next gun (the pistols to the rifles with ammo,
+// as at the attach, or his fists) and is tied on again with it in the same frame: the attach keeps that one's own ammo
+// to give back. The other games see it in his copy's hands (Players: the weapon of a copy tied on).
+bool AttachGun(int type) { return type >= 22 && type <= 34; }  // what Board and StandOn tie him on with
+
+void SwitchGun(CPlayerPed* me, int vehicle, int dir) {
+    int from = me->ActiveWeaponSlot(), to = -1;
+    for (int i = 1; i < NUM_WEAPON_SLOTS && to < 0; ++i) {
+        int s = (from + dir * i + NUM_WEAPON_SLOTS) % NUM_WEAPON_SLOTS;
+        const CWeapon& w = me->Weapons()[s];
+        if (s == 0 || (AttachGun(w.type) && w.ammoTotal > 0)) to = s;
+    }
+    if (to < 0) return;
+    int type = to == 0 ? 0 : me->Weapons()[to].type;
+    int h = GetPedRef(me);
+    uint8_t side = g_ride.seated ? g_ride.side : 0;
+    float range = g_ride.seated ? 0.0f : 360.0f;
+    Cmd(0x0465).I(h).Run();          // DETACH_CHAR_FROM_CAR: the gun of the attach back with its own ammo
+    CallMethod<0x5E6280>(me, type);  // CPed::SetCurrentWeapon: in hand now (the command only picks it for a player)
+    Cmd(0x0464).I(h).I(vehicle).F(g_ride.at.x).F(g_ride.at.y).F(g_ride.at.z).I(side).F(range).I(type).Run();  // ATTACH_CHAR_TO_CAR
+    if (!me->AttachedTo()) return;  // OnPostProcess takes him off as from any other detach
+    AimOverShoulder(me, true);      // the attach set the gunner's first person again: the view over the shoulder this frame
+    g_ride.weapon = type;
+    ShareAboard(true, vehicle, g_ride.at.x, g_ride.at.y, g_ride.at.z, side, range, type, g_ride.hidden, g_ride.seated ? g_ride.pose : 0);
+    LOGI("Aboard: weapon %d in hand", type);
 }
 
 // off it standing: a seated one's root is lower than a standing one's and the detach leaves him where he is
@@ -432,12 +464,53 @@ bool Board(CVehicle* only) {
     return true;
 }
 
+// In a pickup's bed (#183, the choice of 06.12, cars and roofs left out 07.12): the passenger key ties our CJ on there
+// where he stands, as aboard a boat (ATTACH_CHAR_TO_CAR: no collision with it, it carries him at any speed and turn,
+// where standing he slid off and threw the car about). What a ped stands on the game itself keeps (CPed::m_pContactEntity
+// and m_standingOnEntity, both of which the boat's own entry checks, CTaskComplexEnterBoatAsDriver). Anywhere else the
+// key is the passenger's entry as before. He falls off when it turns over or sinks (OnPostProcess).
+bool StandOn() {
+    CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
+    if (!Net().Online() || g_ride.on || !me || me->InVehicle() || me->AttachedTo() || me->Health() <= 0.0f ||
+        GetPad(0)->DisablePlayerControls || CutsceneOn() || !(me->PedFlags() & 1))  // bIsStanding
+        return false;
+    CEntity* under = Field<CEntity*>(me, 0x584);  // CPed::m_pContactEntity
+    if (!under || !under->IsVehicle()) under = Field<CEntity*>(me, 0x568);  // CPed::m_standingOnEntity
+    if (!under || !under->IsVehicle()) return false;
+    auto* v = (CVehicle*)under;
+    // A pickup's bed only (07.12): Bobcat, Walton, Sandking, Sadler, Yosemite, Picador and the wrecked Sadler. Their beds
+    // (measured on the game's models) lie behind the middle and 0.6-1.2 m under the cab's roof, the top of the collision box
+    static const int kPickups[] = {422, 478, 495, 543, 554, 600, 605};
+    bool pickup = std::find(std::begin(kPickups), std::end(kPickups), v->ModelIndex()) != std::end(kPickups);
+    NetVehicle* nv = pickup && v->Status() != 5 /* wrecked */ ? Vehicles::Instance().Find(v) : nullptr;
+    CMatrix* m = v->Matrix();
+    void* col = nv ? CallMethod<0x535300, void*>(v) : nullptr;  // CEntity::GetColModel
+    if (!nv || !m || !col) return false;
+    CVector d = me->GetPosition() - m->pos;  // where he stands, in its axes
+    CVector o{d.Dot(m->right), d.Dot(m->forward), d.Dot(m->up)};
+    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, 0x14) - 0.35f) return false;  // his feet; CColModel's box top
+    int gun = me->ActiveWeapon().type;
+    int weapon = gun >= 22 && gun <= 34 ? gun : 0;  // the pistols to the rifles, as on a boat
+    int h = GetPedRef(me);
+    Cmd(0x0464).I(h).I(nv->handle).F(o.x).F(o.y).F(o.z).I(0).F(360.0f).I(weapon).Run();  // ATTACH_CHAR_TO_CAR
+    if (!me->AttachedTo()) return false;
+    g_ride = {true, nv->netId, false, false, o, weapon, 0, 0, false, false, o, o};
+    g_ride.standing = true;
+    g_behindMs = 0;
+    ShareAboard(true, nv->handle, o.x, o.y, o.z, 0, 360.0f, weapon, false, 0);
+    ui::TheChat().AddSystem(TR("Вы держитесь за машину. Клавиша посадки в машину отпустит вас. Клавиша смены камеры меняет вид.",
+                               "You hold on to the vehicle. The enter key lets go. The camera change key changes the view."));
+    LOGI("On vehicle %04X (model %d) where he stands: %.2f,%.2f,%.2f", nv->netId, nv->model, o.x, o.y, o.z);
+    return true;
+}
+
 class Aboard : public Module {
 public:
     const char* Name() const override { return "Aboard"; }
     void OnInstallHooks() override {
         Players::Instance().onNoSeat = &Board;
         Players::Instance().onHostMove = &MovedByHost;
+        Players::Instance().onStandingOn = &StandOn;
     }
 
     void OnPostProcess() override {
@@ -448,8 +521,10 @@ public:
         CVehicle* v = nv && Vehicles::Alive(*nv) ? nv->veh : nullptr;
         const CPad* pad = GetPad(0);
         bool leave = pad->NewState.ButtonTriangle && !pad->OldState.ButtonTriangle;  // the enter key, after the game's frame
-        if (leave || !v || v->Status() == 5 || me->AttachedTo() != (CPhysical*)v || me->Health() <= 0.0f || CutsceneOn() ||
-            !Net().Online()) {
+        // on a car: off when it lies on its side or roof, or goes under water
+        bool thrown = g_ride.standing && v && ((v->Matrix() && v->Matrix()->up.z < 0.3f) || (v->PhysicalFlags() & 0x100));
+        if (leave || thrown || !v || v->Status() == 5 || me->AttachedTo() != (CPhysical*)v || me->Health() <= 0.0f ||
+            CutsceneOn() || !Net().Online()) {
             Off(me, v);
             return;
         }
@@ -460,6 +535,12 @@ public:
             LOGI("Aboard: the view %s", g_view == View::Behind ? "from behind" : g_ride.air ? "from the cabin" : "of the gun");
         }
         ApplyView(me, v, nv->handle);
+        // the weapon keys in the gun's view (SwitchGun); CPad's own tests keep a script's hold on them
+        if (!g_ride.air && !g_ride.hidden && !g_ride.seated && g_view == View::Own && !MenuActive()) {
+            CPad* keys = GetPad(0);
+            int dir = CallMethod<0x540640, bool>(keys) ? 1 : CallMethod<0x540610, bool>(keys) ? -1 : 0;  // CycleWeaponRight/LeftJustDown
+            if (dir) SwitchGun(me, nv->handle, dir);
+        }
     }
     // the copies of the other games' vehicles go with the session, and one of them under our CJ held him in the air
     void OnSessionEnd() override {

@@ -41,6 +41,12 @@ public:
     // the last connect by an invite code could not reach its channel (ntfy.sh): the host never heard of us
     bool SignalFailed() const;
     bool ViaCode() const;  // the last connection went by an invite code
+    // the last join by code: the host said our probes came, and no answer of it came here (its way to us is shut)
+    bool HeardByHost() const;
+    // the last join by code: the host has a ZeroTier node, and the way through it was tried as well
+    bool ZtTried() const;
+    bool ViaSteam() const;  // the last join went through Steam: no port or VPN of the code's way matters to it
+    uint32_t ByeData() const { return m_byeData.load(); }  // the data of the server's disconnect (proto::kByeServerStops)
 
 private:
     void ThreadMain(std::string host, uint16_t port);
@@ -52,6 +58,7 @@ private:
     std::atomic<bool> m_disconnectEvent{false};
     std::atomic<bool> m_connectEvent{false};
     std::atomic<uint64_t> m_bytesIn{0}, m_bytesOut{0};
+    std::atomic<uint32_t> m_byeData{0};
 
     std::mutex m_outMutex;
     std::vector<Packet> m_out;

@@ -26,7 +26,9 @@ std::string StatusText();          // human readable status for the UI
 const std::string& LastError();
 
 void Host(int slot, uint16_t port, const std::string& password);  // slot 0 = current game (in-game hosting)
-void Join(const std::string& host, uint16_t port, const std::string& password);
+// steamHost: through Steam to that player's game (a Steam invite, features/steam-join); 0: by the code's or the address's own
+// ways
+void Join(const std::string& host, uint16_t port, const std::string& password, uint64_t steamHost = 0);
 void Leave();
 void SaveConnectSettings();  // the menu's choices (nickname, mode, address, language, the host's options, keys) to coop.ini
 
@@ -38,6 +40,10 @@ void OnGameShutdown();
 // loads at the next mission's start point; else it is another world than ours (the host loaded a save) and loads as soon
 // as it can
 void OnWorldReceived(const std::vector<uint8_t>& data, bool progress);
+// The game's own load of a save starts (CGenericGameStorage::GenericLoad): false when it is a host's world that does not
+// fit this game. A world that came while the game had none of its own (the main menu before the first game: no models,
+// no pools, no tags yet) is checked here, where the game has them.
+bool LoadMayStart();
 // the game closes: the host's server stops as on a disconnect
 void OnGameExit();
 void RequestFreshWorld();  // host: the server asked for a fresh snapshot

@@ -76,11 +76,11 @@ class Cheats : public Module {
 public:
     const char* Name() const override { return "Cheats"; }
 
-    // The host turned its partners' cheat codes off (#118): the keys typed here are forgotten every frame before
-    // CPad::DoCheats (CGame::Process) adds the new ones, and CCheat::AddToCheatString looks for a code only in 6 keys or
-    // more. The world cheats the host types still come here (G_CHEAT).
+    // The host turned cheat codes off (#118), since 0.3.6 its own too (#185): the keys typed here are forgotten every
+    // frame before CPad::DoCheats (CGame::Process) adds the new ones, and CCheat::AddToCheatString looks for a code only
+    // in 6 keys or more. The host's world cheats are still taken (G_CHEAT): a 0.3.5 or phone host bans only partners.
     void OnPreProcess() override {
-        if (Net().Online() && !Net().IsHost() && !Net().PartnerCheats()) memset((void*)kCheatString, 0, 30);
+        if (Net().Online() && !Net().PartnerCheats()) memset((void*)kCheatString, 0, 30);
     }
 
     void OnInstallHooks() override {

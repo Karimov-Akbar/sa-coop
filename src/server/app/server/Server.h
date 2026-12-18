@@ -1,4 +1,5 @@
 #pragma once
+#include "common/api/net/Kex.h"
 #include <enet/enet.h>
 
 #include <array>
@@ -56,6 +57,11 @@ struct Player {
     // resets the peer before it tells of the end): the last acknowledgement on ENet's clock, the round trip, the
     // throttle (of 32), the loss, the reliable bytes not yet acknowledged
     uint64_t lastPacketMs = 0;
+    // the connection's key exchange (api/net/Kex.h, protocol 68): done (`secure`), every packet both ways goes through
+    // `channel`; before it only the exchange's hello is read
+    bool secure = false;
+    crypto::Channel channel;
+    uint32_t unopened = 0;  // its sealed packets that did not open (changed on the way, or not this connection's)
     uint32_t ackTime = 0, rtt = 0, throttle = 0, loss = 0, inTransit = 0;
 };
 
@@ -74,7 +80,12 @@ private:
     void OnDisconnect(ENetPeer* peer, bool timeout);
     void OnPacket(ENetPeer* peer, uint8_t channel, const uint8_t* data, size_t size, uint32_t flags);
 
+    void HandleKex(Player& p, Reader& r);
     void HandleHello(Player& p, Reader& r);
+    // to a player: sealed once its key exchange is done (plain before: only a refusal goes then)
+    void Send(Player& p, uint8_t channel, const Writer& w);
+    // a refusal at the door: the reason in both languages, the slot freed at once
+    void Refuse(Player& p, const std::string& name, const std::string& why, const std::string& en);
     void Join(Player& p, const proto::Hello& h, const std::string& name);  // the hello passed: in the game
     void HandleChat(Player& p, const std::string& text);
     void HandleCommand(Player* p, const std::string& text);  // p == nullptr for the console

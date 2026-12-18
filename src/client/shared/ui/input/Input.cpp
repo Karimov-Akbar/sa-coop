@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "common/api/lobby/Lobby.h"
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
 #include "shared/config/Config.h"
@@ -41,7 +42,7 @@ static void __cdecl HookFocusMenu() {
 }
 
 static LRESULT CALLBACK CoopWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (In().OnMessage(msg, wp, lp)) return 0;
+    if (In().OnMessage(msg, wp, lp)) return msg == WM_COPYDATA;  // the launcher asks whether its link was taken
     return CallWindowProcW(g_origProc, hwnd, msg, wp, lp);
 }
 
@@ -51,6 +52,7 @@ void Input::Install(void* hwnd) {
     g_origProc = (WNDPROC)SetWindowLongPtrW((HWND)hwnd, GWLP_WNDPROC, (LONG_PTR)&CoopWndProc);
     LOGI("Window procedure subclassed (hwnd %p)", hwnd);
     g_focusMenuHooked = mem::RedirectCallFn(0x748063, &HookFocusMenu, &g_origFocusMenu);
+    ChangeWindowMessageFilterEx((HWND)hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);  // a game run as administrator, the launcher not
 }
 
 void Input::ClearGameKeys() {
@@ -186,6 +188,11 @@ bool Input::OnMessage(unsigned msg, uintptr_t wParam, intptr_t lParam) {
                 return true;
             }
             return false;
+        case WM_COPYDATA: {  // any program of this user can send one: the text is read as a link or not at all
+            auto* c = (const COPYDATASTRUCT*)lParam;
+            return c && c->dwData == lobby::kLinkMessage && c->lpData && c->cbData <= 1024 &&
+                   core::OnInviteLink(std::string((const char*)c->lpData, c->cbData));
+        }
         case WM_SETCURSOR:
             if (m_mouseCapture && LOWORD(lParam) == HTCLIENT) {
                 SetCursor(nullptr);  // we draw our own cursor

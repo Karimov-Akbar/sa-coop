@@ -395,7 +395,7 @@ void Answer(bool yes) {
     // (01.11)
     const RemotePlayer* caller = Players::Instance().Get(from);
     CPlayerPed* me = FindPlayerPed(0);
-    bool there = caller && caller->ped && me && me->AreaCode() == caller->ped->AreaCode() &&
+    bool there = caller && caller->ped && me && game::PlayerArea(me) == caller->ped->AreaCode() &&
                  (me->GetPosition() - caller->ped->GetPosition()).Length() < 25.0f;
     if ((g_c.kind == DANCE || g_c.kind == BASKET) && g_run.kind != g_c.kind && !there)
         if (const RemotePlayer* rp = caller; rp && rp->ped && rp->hasState) {

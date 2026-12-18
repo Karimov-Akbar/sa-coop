@@ -5,6 +5,7 @@
 #include "features/weapon-gift/WeaponGift.h"
 
 #include <algorithm>
+#include <set>
 
 #include "common/api/protocol/Protocol.h"
 #include "common/lib/log/Log.h"
@@ -39,8 +40,12 @@ std::vector<Gift> g_incoming;  // come while our world was loading
 // the weapons the profile takes away (and the giver had its answer by then)
 bool Ready() { return core::IsPlayerReady() && flow::InSharedWorld() && !flow::HostWorldLoading() && ProfileApplied(); }
 
-// eWeaponType has no 19-21 (rockets, the bomb), and the detonator goes with the satchels already thrown
-bool Giftable(int type) { return type >= 1 && type <= 46 && (type < 19 || type > 21) && type != 40; }
+// eWeaponType has no 19-21 (rockets, the bomb), and the detonator goes with the satchels already thrown. A mod's weapon
+// past the parachute (in a limit adjuster's table, #143) goes too when this game has that weapon (#180).
+bool Giftable(int type) {
+    if (type >= 1 && type <= 46) return (type < 19 || type > 21) && type != 40;
+    return type > 46 && type <= 0xFFFF && WeaponInTable(type);
+}
 void* Info(int type) { return Call<0x743C60, void*>(type, (uint8_t)1); }  // CWeaponInfo::GetWeaponInfo, standard skill
 int SlotOf(int type) {
     void* info = Info(type);
@@ -56,8 +61,9 @@ void Send(uint8_t op, uint8_t to, int type, int ammo) {
     Writer w(proto::G_WEAPON_GIFT);
     w.U8(op);
     w.U8(to);
-    w.U8((uint8_t)type);
+    w.U8(type <= 0xFF ? (uint8_t)type : 0);  // all 0.3.5 and the phone read: a mod's number past 255 is no weapon there
     w.I32(ammo);
+    w.U16((uint16_t)type);  // the whole number at the end (#180), where those stop reading
     Net().Send(proto::CH_RELIABLE, w);
 }
 
@@ -105,7 +111,17 @@ void Handle(uint8_t from, Reader& r) {
     uint8_t op = r.U8(), to = r.U8();
     int type = r.U8();
     int32_t ammo = r.I32();
-    if (!r.Ok() || from == Net().MyId() || to != Net().MyId() || !Giftable(type) || ammo <= 0 || ammo > kMaxAmmo) return;
+    if (r.Ok() && r.Remaining() >= 2) type = r.U16();  // 0.3.6 and later: the whole number (#180)
+    if (!r.Ok() || from == Net().MyId() || to != Net().MyId() || type <= 0 || ammo <= 0 || ammo > kMaxAmmo) return;
+    if (op == OP_GIVE && type > 46 && !Giftable(type)) {  // a mod's weapon this game has not: back, not lost on the way
+        Send(OP_BACK, from, type, ammo);
+        ui::TheChat().AddSystem(Format(TR("%s хочет передать вам оружие из мода (номер %d), но в вашей игре его нет. Оружие вернулось к игроку.",
+                                          "%s wants to give you a weapon from a mod (number %d), but your game does not have it. The weapon went back."),
+                                       Net().PeerName(from).c_str(), type));
+        LOGI("Weapon %d x%d from player %d: no such weapon here, sent back", type, ammo, from);
+        return;
+    }
+    if (!Giftable(type)) return;
     if (op == OP_GIVE) {
         Gift g{from, type, ammo, false};
         if (Ready()) Take(g);
@@ -208,8 +224,12 @@ const char* Name(int type) {
         case 44: return TR("Очки ночного видения", "Night-vision goggles");
         case 45: return TR("Тепловизор", "Thermal goggles");
         case 46: return TR("Парашют", "Parachute");
-        default: return TR("Оружие", "Weapon");
+        default: break;
     }
+    if (type <= 46) return TR("Оружие", "Weapon");
+    // a mod's weapon has no name of ours: its number. Kept in a set, its pointer lasts (two names in one line of the chat)
+    static std::set<std::string> names;
+    return names.insert(Format(TR("Оружие из мода (номер %d)", "Weapon from a mod (number %d)"), type)).first->c_str();
 }
 
 bool Give(uint8_t to, int type, int ammo, std::string& error) {

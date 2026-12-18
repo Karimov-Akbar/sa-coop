@@ -113,7 +113,7 @@ void Handle(uint8_t from, Reader& r) {
 void Draw(RemotePlayer& rp, const Bullet& b) {
     CVector from{b.from.x, b.from.y, b.from.z}, to{b.to.x, b.to.y, b.to.z};
     CPlayerPed* me = FindPlayerPed(0);
-    if (!rp.ped || !me || rp.ped->AreaCode() != me->AreaCode() || (rp.ped->GetPosition() - me->GetPosition()).Length() > kDrawRange)
+    if (!rp.ped || !me || rp.ped->AreaCode() != game::PlayerArea(me) || (rp.ped->GetPosition() - me->GetPosition()).Length() > kDrawRange)
         return;
     CVector dir = to - from;
     float len = dir.Length();

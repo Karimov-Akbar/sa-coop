@@ -44,6 +44,21 @@ AttachFn g_origAttachPed = nullptr, g_origAttachObject = nullptr, g_origAttachPh
 
 void* Engine() { return (void*)kAudioEngine; }
 
+// A line that plays on and on: the scripts wait for its end (HAS_MISSION_AUDIO_FINISHED) and the mission stands with its
+// subtitle on the screen ("CAT_3" 14.12, a game under Proton, its log from the next start). The game ends a line when its
+// sound stops (CAEScriptAudioEntity::IsMissionAudioSampleFinished): a sound that never stops is an audio device's matter.
+// Said once a line, with the line.
+int32_t g_sample[kSlots] = {-1, -1, -1, -1};
+uint64_t g_playedMs[kSlots] = {};
+void TellEndlessLines() {
+    for (uint8_t i = 0; i < kSlots; ++i) {
+        if (!g_playedMs[i] || NowMs() - g_playedMs[i] < 30000) continue;
+        if (!CallMethod<0x5072C0, bool>(Engine(), i))  // CAudioEngine::IsMissionAudioSampleFinished
+            LOGW("Mission audio slot %d: line %d still plays 30 s after it began (the script waits for its end)", i, g_sample[i]);
+        g_playedMs[i] = 0;
+    }
+}
+
 // a script of the host's story mission (or a thread it started: AUDIOL says the lines of "Cesar Vialpando"'s scenes), or
 // a story phone call between missions (main.scm's MOB_LA1, MOB_SF and the others raise the mission flag, no mission runs:
 // the partner heard nothing of the call, 28.10; MOB_RAN's are side calls, not replicated), with a partner to
@@ -78,6 +93,7 @@ void SendAttach(uint8_t slot, CEntity* e) {
 
 void __fastcall HookPreload(void* ae, void* edx, uint8_t slot, int32_t sample) {
     g_origPreload(ae, edx, slot, sample);
+    if (slot < kSlots) g_sample[slot] = sample, g_playedMs[slot] = 0;
     skin::StoryLineFrom(slot, false);  // a script of this game: its CJ is our own player (a skin's voice, StoryVoice)
     if (!Sharing() || slot >= kSlots) return;
     Writer w = Begin(OP_LOAD, slot);
@@ -105,6 +121,7 @@ void __fastcall HookPosition(void* ae, void* edx, uint8_t slot, CVector* pos) {
 }
 void __fastcall HookPlay(void* ae, void* edx, uint8_t slot) {
     g_origPlay(ae, edx, slot);
+    if (slot < kSlots) g_playedMs[slot] = NowMs();
     if (Sharing() && slot < kSlots) Net().Send(proto::CH_RELIABLE, Begin(OP_PLAY, slot));
 }
 void __fastcall HookClear(void* ae, void* edx, uint8_t slot) {
@@ -124,7 +141,7 @@ Slot g_slots[kSlots];
 bool NearHost() {
     const RemotePlayer* host = Players::Instance().Get(Net().HostId());
     CPlayerPed* me = FindPlayerPed(0);
-    return host && host->hasState && me && host->state.area == me->AreaCode() &&
+    return host && host->hasState && me && host->state.area == game::PlayerArea(me) &&
            (host->state.pos - me->GetPosition()).Length2D() < kNearHost;
 }
 
@@ -238,6 +255,7 @@ public:
         Net().SetHandler(proto::G_MISSION_AUDIO, &Handle);
     }
     void OnPreProcess() override {
+        TellEndlessLines();
         if (Net().Online() && !Net().IsHost() && core::IsPlayerReady()) PlayLoaded();
     }
     void OnSessionEnd() override { Reset(); }

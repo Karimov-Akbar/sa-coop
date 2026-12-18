@@ -9,6 +9,7 @@
 
 #include "app/crash-handler/CrashHandler.h"
 #include "app/patches/Patches.h"
+#include "common/config/coop-ini/DefaultIni.h"
 #include "common/config/version/Version.h"
 #include "common/lib/ini/Ini.h"
 #include "common/lib/log/Log.h"
@@ -16,9 +17,11 @@
 #include "entities/player/Players.h"
 #include "entities/profile/Profile.h"
 #include "entities/session/Flow.h"
+#include "features/steam-join/SteamJoin.h"
 #include "features/anims/Emotes.h"
 #include "features/story/contest/Contest.h"
 #include "features/story/missions/Missions.h"
+#include "features/lobby/Lobby.h"
 #include "features/teleport/Teleport.h"
 #include "pages/anims-menu/AnimsMenu.h"
 #include "pages/connect-menu/ConnectMenu.h"
@@ -77,17 +80,66 @@ void CommonFrame();
 // with where its time went: our modules before or after the game's own process, the game's process (its streaming,
 // its scripts), or neither (drawing, a world load)
 uint64_t g_lastFrameMs = 0;  // when the last frame (or the menu's) began
+
+// The frames' time over half a minute online, in the log: a host's frame rate halved while a partner played and came back
+// during a story mission (chat of 07.12), and the log said nothing of where the time went. Our modules by name, our
+// drawing, the game's own process (its scripts, streaming and world, with our hooks in it) and the rest (the game's
+// drawing, other plugins, the wait for the screen).
+struct FrameTime {
+    uint64_t since = 0;
+    uint32_t frames = 0;
+    double gap = 0, ours = 0, game = 0, draw = 0;  // ms
+    std::vector<double> modules;                   // ms, in Modules() order
+} g_frameTime;
+
 void RunModules(bool pre, const char*& slowest, uint64_t& slowestMs) {
+    std::vector<double>& spent = g_frameTime.modules;
+    if (spent.size() != Modules().size()) spent.assign(Modules().size(), 0.0);
+    size_t i = 0;
     for (auto* m : Modules()) {
-        uint64_t a = NowMs();
+        double a = NowSeconds();
         if (pre) m->OnPreProcess();
         else m->OnPostProcess();
-        if (uint64_t d = NowMs() - a; d > slowestMs) slowestMs = d, slowest = m->Name();
+        double d = (NowSeconds() - a) * 1000.0;
+        spent[i++] += d;
+        if (d > (double)slowestMs) slowestMs = (uint64_t)d, slowest = m->Name();
     }
+}
+
+void NoteFrameTime(double gap, double ours, double game) {
+    FrameTime& f = g_frameTime;
+    uint64_t now = NowMs();
+    if (!Net().Online() || gap <= 0.0 || gap > 1000.0) {  // offline, or a pause, a load: not a frame's time
+        if (!Net().Online()) f.since = 0;
+        return;
+    }
+    if (!f.since) {
+        std::vector<double> keep = std::move(f.modules);
+        f = {}, f.since = now, f.modules = std::move(keep);
+        std::fill(f.modules.begin(), f.modules.end(), 0.0);
+        return;
+    }
+    ++f.frames, f.gap += gap, f.ours += ours, f.game += game;
+    if (now - f.since < 30000) return;
+    std::string top;
+    std::vector<size_t> order(f.modules.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return f.modules[a] > f.modules[b]; });
+    for (size_t i = 0; i < order.size() && i < 3; ++i)
+        top += Format("%s%s %.2f", i ? ", " : "", Modules()[order[i]]->Name(), f.modules[order[i]] / f.frames);
+    double n = f.frames;
+    LOGI("Frames over %.0f s: %.0f fps, %.1f ms each: ours %.2f (%s) and %.2f drawing, the game's process %.2f, the rest %.2f; "
+         "%u other players%s",
+         (now - f.since) / 1000.0, n * 1000.0 / f.gap, f.gap / n, f.ours / n, top.c_str(), f.draw / n, f.game / n,
+         std::max(0.0, (f.gap - f.ours - f.draw - f.game) / n), (unsigned)Net().Peers().size(), IsOnMission() ? ", a mission on" : "");
+    f.since = 0;
 }
 
 void __cdecl HookGameProcess() {
     ++g_frameNo;
+    static double lastStart = 0.0;
+    double s0 = NowSeconds(), frameGap = lastStart > 0.0 ? (s0 - lastStart) * 1000.0 : 0.0;
+    lastStart = s0;
     uint64_t t0 = NowMs(), gap = g_lastFrameMs ? t0 - g_lastFrameMs : 0;
     g_lastFrameMs = t0;
     const char* slowest = "-";
@@ -95,12 +147,15 @@ void __cdecl HookGameProcess() {
     CommonFrame();
     RunModules(true, slowest, slowestMs);
     uint64_t t1 = NowMs();
+    double s1 = NowSeconds();
     g_origGameProcess();
+    double s2 = NowSeconds();
     uint64_t t2 = NowMs();
     // The frame a new game's player is made in (MAIN's CREATE_PLAYER): the game starts for the modules next frame
     // (OnGameStarted, G_RESYNC), and what they announced in this one was forgotten here and made twice there.
     if (g_gameStarted || !IsPlayerReady()) RunModules(false, slowest, slowestMs);
     uint64_t t3 = NowMs();
+    if (IsPlayerReady()) NoteFrameTime(frameGap, (s1 - s0 + NowSeconds() - s2) * 1000.0, (s2 - s1) * 1000.0);
     if (IsPlayerReady() && (t3 - t0 > 500 || gap > 700))
         LOGW("Long frame: %u ms from the last one, %u ms its process: ours %u before the game's and %u after (slowest %s %u), "
              "the game's %u",
@@ -134,8 +189,11 @@ void RenderOverlay() {
     bool clean = Cfg().cleanScreen;
     g.SetHidden(clean || g_interfaceHidden);
     ui::In().UpdateMouse(g.Width(), g.Height());
-    if (IsPlayerReady())
+    if (IsPlayerReady()) {
+        double a = NowSeconds();
         for (auto* m : Modules()) m->OnRender();
+        g_frameTime.draw += (NowSeconds() - a) * 1000.0;
+    }
     g.SetHidden(clean || (g_interfaceHidden && !ui::TheChat().IsOpen()));  // typed into after T: seen
     ui::TheChat().Render();
     g.SetHidden(clean || g_interfaceHidden);
@@ -227,6 +285,7 @@ void __cdecl HookShutDownForRestart() {
 void LeaveOnExit() {
     static bool done = false;
     if (std::exchange(done, true)) return;
+    lobbyhost::Leave();
     if (Net().Online()) {
         if (IsPlayerReady()) SaveProfileNow();
         Net().Close();
@@ -273,6 +332,18 @@ using RadioNameFn = void(__fastcall*)(void* self, void* edx);
 RadioNameFn g_origRadioName = nullptr;
 void __fastcall HookRadioName(void* self, void* edx) {  // only draws (a name set meanwhile shows when F7 is let go)
     if (!g_interfaceHidden) g_origRadioName(self, edx);
+}
+
+// CGenericGameStorage::GenericLoad: a host's world that came before the game had its own world is checked here
+// (flow::LoadMayStart); a refused one fails as an unreadable save does ("load failed", then a new game)
+using GenericLoadFn = bool(__cdecl*)(bool*);
+GenericLoadFn g_origGenericLoad = nullptr;
+bool __cdecl HookGenericLoad(bool* variablesLoaded) {
+    if (!flow::LoadMayStart()) {
+        *variablesLoaded = false;
+        return false;
+    }
+    return g_origGenericLoad(variablesLoaded);
 }
 
 void __cdecl HookInitialiseWhenRestarting() {
@@ -370,6 +441,7 @@ void CommonFrame() {
 
     Net().Update();
     flow::Update();
+    steamjoin::Frame();
 
     ui::TheChat().ProcessInput();
     ui::ProcessConnectMenu();
@@ -381,77 +453,6 @@ std::wstring CoopDirFromModule(void* hModule) {
     CharLowerBuffW(lower.data(), (DWORD)lower.size());
     if (lower.size() >= 6 && lower.compare(lower.size() - 6, 6, L"\\coop\\") == 0) return dir;
     return dir + L"coop\\";
-}
-
-void WriteDefaultConfig(const std::wstring& path) {
-    bool ru = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;  // a new install speaks the language of Windows
-    std::string text =
-        std::string("; Настройки SA:COOP (файл в кодировке UTF-8). Ник, адрес и пароль проще менять в игре, в окне F9.\r\n"
-                    "\r\n"
-                    "[player]\r\n"
-                    "; Ник: до 20 символов (буквы, цифры, знаки _-.[])\r\n") +
-        (ru ? "name = Игрок\r\n" : "name = Player\r\n") +
-        "; Язык окна F9, чата и подсказок: ru или en. Переключается и в окне F9.\r\n"
-        "language = " + (ru ? "ru" : "en") + "\r\n"
-        "\r\n"
-        "[connect]\r\n"
-        "; Поставьте 1, чтобы подключаться сразу при запуске игры, без окна F9.\r\n"
-        "auto_connect = 0\r\n"
-        "; Режим: join (подключиться к другу) или host (создать свой сервер)\r\n"
-        "mode = join\r\n"
-        "; Адрес друга (IP или имя компьютера) или код приглашения вида XXXX-XXXX-XXXX\r\n"
-        "host = 127.0.0.1\r\n"
-        "port = 7788\r\n"
-        "password =\r\n"
-        "; Для хоста: номер сохранения (1–8), которое загрузится при автозапуске. Если 0, сохранение выбирается в меню.\r\n"
-        "load_slot = 0\r\n"
-        "; Для хоста: поставьте 1, чтобы игроки могли ранить и убивать друг друга. Это галочка в окне F9.\r\n"
-        "friendly_fire = 0\r\n"
-        "; Для хоста: поставьте 0, чтобы напарники не могли перемещаться командами /tp и /tphere. Это галочка в окне F9.\r\n"
-        "partner_teleport = 1\r\n"
-        "; Для хоста: поставьте 1, чтобы гибель напарника проваливала сюжетную миссию хоста. Это галочка в окне F9.\r\n"
-        "shared_life = 0\r\n"
-        "; Для хоста: поставьте 0, чтобы у напарников не работали чит-коды. Это галочка в окне F9.\r\n"
-        "partner_cheats = 1\r\n"
-        "\r\n"
-        "[game]\r\n"
-        "; Поставьте 1, чтобы играть в окне.\r\n"
-        "windowed = 0\r\n"
-        "; Игра не встаёт на паузу, когда окно не в фокусе. Для совместной игры это нужно.\r\n"
-        "run_in_background = 1\r\n"
-        "; Меню паузы не останавливает мир, чтобы напарник мог играть дальше.\r\n"
-        "no_pause_menu = 1\r\n"
-        "skip_intro = 1\r\n"
-        "; Поставьте 0, чтобы радар в машине не рисовал путь до метки и цели миссии (например, с модом на радар).\r\n"
-        "gps = 1\r\n"
-        "\r\n"
-        "[voice]\r\n"
-        "enabled = 1\r\n"
-        "; Клавиша голосовой связи (код клавиши Windows, 66 = B)\r\n"
-        "push_to_talk_key = 66\r\n"
-        "; Поставьте 1, чтобы микрофон работал всегда, без клавиши.\r\n"
-        "always_on = 0\r\n"
-        "; Поставьте 1, чтобы нажатие клавиши включало микрофон, а следующее выключало.\r\n"
-        "toggle = 0\r\n"
-        "; Громкость напарника и усиление микрофона. Значение 1.0 оставляет их без изменений.\r\n"
-        "volume = 1.0\r\n"
-        "mic_gain = 1.0\r\n"
-        "; 1: чем дальше напарник, тем тише его слышно, но совсем он не пропадает. 2: дальше 60 м\r\n"
-        "; и в другом помещении его не слышно. 0: громкость не зависит от расстояния.\r\n"
-        "proximity = 1\r\n"
-        "\r\n"
-        "[keys]\r\n"
-        "; Коды клавиш Windows: чат (84 = T), сесть пассажиром (71 = G), список игроков (113 = F2). Их проще\r\n"
-        "; поменять в окне F9, кнопка «Клавиши».\r\n"
-        "chat = 84\r\n"
-        "enter_as_passenger = 71\r\n"
-        "player_list = 113\r\n"
-        "\r\n"
-        "[debug]\r\n"
-        "; Отладочная информация на экране и подробный лог. Включайте, если вас попросили прислать лог.\r\n"
-        "overlay = 0\r\n"
-        "verbose_log = 0\r\n";
-    WriteFileBytes(path, text.data(), text.size());
 }
 
 }  // namespace
@@ -537,7 +538,18 @@ bool StartsCodeWithU(int vk) {
 }
 
 // Y or N to the call in the middle of the screen, in the order the overlay shows them (Overlay.cpp)
-bool AnswerCall(bool yes) { return contest::Key(yes ? 'Y' : 'N') || teleport::Key(yes) || anims::Key(yes) || SideCallKey(yes); }
+bool AnswerCall(bool yes) {
+    return contest::Key(yes ? 'Y' : 'N') || teleport::Key(yes) || anims::Key(yes) || SideCallKey(yes) || lobbyhost::Key(yes);
+}
+
+bool OnInviteLink(const std::string& text) {
+    if (ui::Gfx().Failed()) return false;
+    // these take the mouse and the keys too, and give them back as they close
+    ui::SetPlayersMenuVisible(false);
+    ui::SetAnimsMenuVisible(false);
+    ui::SetSkinsMenuVisible(false);
+    return ui::OpenInviteLink(text);
+}
 
 // Right and left on a pad's D-pad answer it too (10.11: a partner who played on a pad had the keyboard across the room).
 // They are the game's own yes and no to people in the street (CONVERSATION_YES and NO), which Y and N set as well: a Y
@@ -578,6 +590,7 @@ bool OnKeyDown(int vk, bool repeat) {
         return true;  // the menu owns the keyboard while open
     }
     if (ui::IsPlayersMenuVisible()) {
+        if (vk == VK_ESCAPE && !repeat && ui::ClosePlayersMenuStrip()) return true;  // a player's voice strip first
         if ((vk == VK_ESCAPE || vk == cfg.playerListKey) && !repeat) ui::SetPlayersMenuVisible(false);
         return true;  // its amount box takes the keys while it is open
     }
@@ -820,7 +833,7 @@ void Init(void* hModule) {
     auto& cfg = Cfg();
     std::wstring coopDir = CoopDirFromModule(hModule);
     EnsureDirectory(coopDir);
-    if (!FileExists(coopDir + L"coop.ini")) WriteDefaultConfig(coopDir + L"coop.ini");
+    if (!FileExists(coopDir + L"coop.ini")) coopini::WriteDefault(coopDir + L"coop.ini");
     cfg.Load(coopDir);  // reads -coopcfg; does not log
     std::wstring logPath = cfg.iniPath.substr(0, cfg.iniPath.size() - 4) + L".log";
     log::Open(logPath);
@@ -855,9 +868,6 @@ void Init(void* hModule) {
         return;
     }
     InstallCrashHandler(coopDir);
-    // for everyone, not only with verbose_log: the reports of a game frozen on a black screen (#86, #87) came without the
-    // place it stood, and the main thread's stack 15 s into a freeze goes to crash.log
-    StartHangDetector(15);
 
     // only gta_sa.exe 1.0 US is supported: every address in this mod is version specific
     wchar_t exePath[MAX_PATH];
@@ -883,6 +893,12 @@ void Init(void* hModule) {
 
     if (!mem::Init()) return;
 
+    // for everyone, not only with verbose_log: the reports of a game frozen on a black screen (#86, #87) came without the
+    // place it stood, and the main thread's stack 15 s into a freeze goes to crash.log. Only with the mod on: in another
+    // version of the game no hook of ours beats, and each start wrote a freeze that was not there (12.12, 1.01), reading
+    // 1.0 US addresses meanwhile.
+    StartHangDetector(15);
+
     patches::Apply();
 
     // frame hooks (call-site redirections; chain to whatever was there before)
@@ -897,6 +913,7 @@ void Init(void* hModule) {
     mem::HookFn(0x6190A0, &HookGenerateGameFilename, &g_origGenerateGameFilename, "C_PcSave::GenerateGameFilename");
     mem::HookFn(0x53C550, &HookShutDownForRestart, &g_origShutDownForRestart, "CGame::ShutDownForRestart");
     mem::HookFn(0x53C680, &HookInitialiseWhenRestarting, &g_origInitWhenRestarting, "CGame::InitialiseWhenRestarting");
+    mem::HookFn(0x5D17B0, &HookGenericLoad, &g_origGenericLoad, "CGenericGameStorage::GenericLoad");
     mem::HookFn(0x53BB80, &HookShutdownRenderWare, &g_origShutdownRenderWare, "CGame::ShutdownRenderWare");  // RwTerminate only
     mem::RedirectCallFn(0x748E6B, &HookGameShutdown, &g_origGameShutdown);  // WinMain -> CGame::Shutdown
     mem::RedirectCallFn(0x748E9C, &HookTerminateEvent, &g_origTerminateEvent);  // WinMain -> RsEventHandler(rsTERMINATE)

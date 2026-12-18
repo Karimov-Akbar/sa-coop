@@ -74,7 +74,11 @@ bool Ini::GetBool(const std::string& section, const std::string& key, bool def) 
     return v == "1" || v == "true" || v == "yes" || v == "on";
 }
 
-void Ini::Set(const std::string& section, const std::string& key, const std::string& value) {
+void Ini::Set(const std::string& section, const std::string& key, const std::string& raw) {
+    // one line per key: a line break in a value (a password from a stranger's answer, 09.12) would add keys and sections
+    std::string value;
+    for (char c : raw)
+        if ((uint8_t)c >= 32 || c == '\t') value += c;
     std::string mk = MakeKey(section, key);
     bool exists = m_values.count(mk) != 0;
     m_values[mk] = value;

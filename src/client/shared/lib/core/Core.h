@@ -35,6 +35,8 @@ void PeerResynced(uint8_t id);  // dispatches Module::OnPeerResync
 
 // Hotkey routing from the window procedure. Returns true if the key must not reach the game.
 bool OnKeyDown(int vk, bool repeat);
+// An invite link the launcher gives to the running game (WM_COPYDATA). Returns true if the F9 window took it.
+bool OnInviteLink(const std::string& text);
 // Right and left on a pad's D-pad as Y and N to a call in the middle of the screen: the pads just read (CPad::UpdatePads)
 void PadAnswers();
 bool IsInCoopSession();

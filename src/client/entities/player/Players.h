@@ -108,6 +108,9 @@ public:
     // mission put the host, Missions), else the nearest
     bool TryEnterAsPassenger();
     bool (*onNoSeat)(game::CVehicle* only) = nullptr;
+    // features/aboard: standing on a car's bed or roof, G ties our player on it there (#183). True: done, no seat is
+    // looked for
+    bool (*onStandingOn)() = nullptr;
     // The host's mission moved the host and takes our player along (Missions, CS_FOLLOW), `indoors`: into an interior,
     // `onFoot`: to a start point where the host started now (StartNow), off any vehicle.
     // features/aboard, when he rides a vehicle with no seat for him. True: he stays on it, it brings him (as a seat does);

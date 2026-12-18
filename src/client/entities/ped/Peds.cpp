@@ -357,10 +357,15 @@ int8_t AreaOf(CPed* ped) {
     int8_t area = TrueArea(ped);
     if (area != 0) return area;
     CVector p = ped->GetPosition();
+    CPlayerPed* me = FindPlayerPed(0);
+    // A script that shows an interior by SET_AREA_VISIBLE alone leaves its people in area 0 as it leaves our CJ (HEIST2's
+    // dam hall, at street level): near us they are in the interior we tell the others (PlayerArea). Counted as outside,
+    // the dam's guards never went to the partner moved into the hall (07.12).
+    if (int8_t shown = me ? PlayerArea(me) : 0; shown != 0 && me->AreaCode() == 0 && (p - me->GetPosition()).Length() < 150.0f)
+        return shown;
     // interiors lie high above the map; a few stand at street level (the Atrium, the Lil' Probe Inn), and the people of
     // the street around them counted as inside and vanished for the player outside
     if (p.z < 500.0f) return 0;
-    CPlayerPed* me = FindPlayerPed(0);
     if (me && me->AreaCode() != 0 && (p - me->GetPosition()).Length() < 80.0f) return me->AreaCode();
     for (auto& [id, rp] : Players::Instance().All())
         if (rp.hasState && rp.state.area != 0 && (p - rp.state.pos).Length() < 80.0f) return rp.state.area;
@@ -621,7 +626,7 @@ void Peds::ScanOwned() {
     CVector chasedAt;
     if (me && OurWantedLevel() == 0)
         for (auto& [id, rp] : Players::Instance().All())
-            if (rp.hasState && rp.state.wanted > 1 && !(rp.state.flags & OnFootState::F_DEAD) && rp.state.area == me->AreaCode())
+            if (rp.hasState && rp.state.wanted > 1 && !(rp.state.flags & OnFootState::F_DEAD) && rp.state.area == PlayerArea(me))
                 chased = true, chasedBy = id, chasedAt = rp.state.pos;
 
     for (int i = 0; i < pool->size; ++i) {

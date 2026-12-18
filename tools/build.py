@@ -28,6 +28,14 @@ BUILD = ROOT / "build"
 
 CC = TC / "i686-w64-mingw32-clang.exe"
 CXX = TC / "i686-w64-mingw32-clang++.exe"
+# The exes' imports come from System32 alone (DependentLoadFlags = LOAD_LIBRARY_SEARCH_SYSTEM32, Windows 10 1607 and newer):
+# a version.dll put beside SA-COOP.exe in Downloads loaded into it (the security check of 09.12.2026). Not for coop.asi:
+# mods put their own DLLs in the game's folder on purpose.
+DLLS_FROM_SYSTEM32 = "-Wl,--dependent-load-flag=0x800"
+# coop/steam_api.dll of the package (the Steam way, src/client/shared/lib/steam): Valve's file as Valve signed it
+STEAMWORKS_NOTE = ("coop\\steam_api.dll is the Steam Client API of Valve Corporation (Steamworks SDK), as Valve ships and\n"
+                   "signs it. It is not part of SA:COOP and not under its license. SA:COOP loads it to invite and join\n"
+                   "friends through Steam (as Valve's test application Spacewar, AppID 480).\n")
 WINDRES = TC / "i686-w64-mingw32-windres.exe"
 
 COMMON_DEFS = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-D_WIN32_WINNT=0x0601", "-D_CRT_SECURE_NO_WARNINGS"]
@@ -53,8 +61,20 @@ ENET = lib("enet", [f"third_party/enet/{f}.c" for f in
 MINHOOK = lib("minhook", ["third_party/minhook/src/buffer.c", "third_party/minhook/src/hook.c",
                           "third_party/minhook/src/trampoline.c", "third_party/minhook/src/hde/hde32.c"],
               includes=["third_party/minhook/include"], cflags=["-w"])
+# The core of ZeroTier One 1.16.2 (node/, MPL 2.0): the joiner's way to a host whose packets its network keeps out
+# (common/api/nat-traversal/ZtLink.h). Changed here: osdep/Phy.hpp includes Metrics.hpp on Windows too, and
+# prometheus' text_serializer.h includes <cmath>. No ZT_SDK (08.12): with it a peer counts as silent after 30 s
+# (ZT_PEER_ACTIVITY_TIMEOUT) while the roots are pinged once a minute, so the node took every root for lost half the time
+# ("lost the roots" in server.log) and picked its relay among them blind (Peer::relayQuality); without it 500 s, as the
+# ZeroTier One service has. It changes nothing else here (Binder.hpp's use is for other systems).
+ZT = "third_party/zerotier"
+ZEROTIER = lib("zerotier", glob(f"{ZT}/node", "*.cpp") + [f"{ZT}/osdep/OSUtils.cpp"],
+               includes=[f"{ZT}/ext/prometheus-cpp-lite-1.0/core/include", f"{ZT}/ext/prometheus-cpp-lite-1.0/simpleapi/include",
+                         f"{ZT}/ext"],
+               cflags=["-w"])
 
-COMMON_INC = ["src", "third_party/enet/include"]  # src/common: code of all three binaries
+# src/common: code of all four binaries; the core's own headers for the protection of the game (common/lib/crypto)
+COMMON_INC = ["src", "third_party/enet/include", f"{ZT}/include", ZT]
 
 
 def targets(extra=()):
@@ -65,9 +85,9 @@ def targets(extra=()):
         "rc": glob("src/client", "*.rc"),
         "includes": COMMON_INC + ["src/client", "third_party/minhook/include"],
         "defines": ["-DCOOP_CLIENT"], "cflags": [],
-        "deps": [common, ENET, MINHOOK],
+        "deps": [common, ENET, MINHOOK, ZEROTIER],
         "libs": ["-lws2_32", "-lwinmm", "-lgdi32", "-luser32", "-lkernel32", "-lole32", "-loleaut32", "-lshell32", "-luuid",
-                 "-ldbghelp", "-lwinhttp"],
+                 "-ldbghelp", "-lwinhttp", "-liphlpapi"],
     }
     server = {
         "name": "server", "kind": "exe", "out": "coop-server.exe",
@@ -75,9 +95,10 @@ def targets(extra=()):
         "rc": glob("src/server", "*.rc"),
         "includes": COMMON_INC + ["src/server"],
         "defines": ["-DCOOP_SERVER"], "cflags": [],
-        "deps": [common, ENET],
-        "libs": ["-lws2_32", "-lwinmm", "-lwinhttp", "-lbcrypt"],
-        "ldflags": ["-municode"],
+        "deps": [common, ENET, ZEROTIER],
+        # oleaut32 and uuid: common/lib/firewall (every object of common is linked; the server never calls it)
+        "libs": ["-lws2_32", "-lwinmm", "-lwinhttp", "-lbcrypt", "-liphlpapi", "-lshell32", "-lole32", "-loleaut32", "-luuid"],
+        "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
     }
     # vorbisFile.dll: ASI loader for a game that has none (installed by "install.bat" of the package)
     loader = {
@@ -88,7 +109,21 @@ def targets(extra=()):
         "libs": ["-lkernel32", "-luser32"],
         "ldflags": [str(ROOT / "src" / "loader" / "app" / "entry" / "vorbisFile.def")],
     }
-    return {"client": client, "server": server, "loader": loader}
+    # SA-COOP.exe: the launcher (installs and updates the mod, starts the game). The network core as the server has it:
+    # the connection check and the list of open games use common/api.
+    launcher = {
+        "name": "launcher", "kind": "exe", "out": "SA-COOP.exe", "gui": True,
+        "sources": glob("src/launcher", "**/*.cpp"),
+        "rc": glob("src/launcher", "*.rc"),
+        "includes": COMMON_INC + ["src/launcher", f"{ZT}/ext"],
+        "defines": ["-DCOOP_LAUNCHER"], "cflags": [],
+        "deps": [common, ENET, ZEROTIER],
+        "libs": ["-lgdiplus", "-lgdi32", "-luser32", "-lkernel32", "-lole32", "-loleaut32", "-lshell32", "-luuid",
+                 "-lshlwapi", "-ldwmapi", "-lwinmm", "-lwinhttp", "-lws2_32", "-lbcrypt", "-liphlpapi", "-lversion",
+                 "-lwevtapi"],
+        "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
+    }
+    return {"client": client, "server": server, "loader": loader, "launcher": launcher}
 
 
 def parse_depfile(text: str):
@@ -117,8 +152,13 @@ def parse_depfile(text: str):
     return files
 
 
-def needs_rebuild(obj: Path, dep: Path, src: Path) -> bool:
+def needs_rebuild(obj: Path, dep: Path, src: Path, flags: list) -> bool:
     if not obj.exists() or not dep.exists():
+        return True
+    # the flags of its last compile: a changed define is a new object too (12.12: -DZT_SDK, dropped on 08.12, stayed in
+    # the zerotier objects for 17 test builds, since neither their sources nor their headers changed)
+    stamp = obj.with_suffix(".flags")
+    if not stamp.exists() or stamp.read_text(encoding="utf-8") != " ".join(flags):
         return True
     t = obj.stat().st_mtime
     if src.stat().st_mtime > t:
@@ -139,7 +179,11 @@ def compile_one(src, obj, flags, is_c):
     obj.parent.mkdir(parents=True, exist_ok=True)
     dep = obj.with_suffix(".d")
     cmd = [str(CC if is_c else CXX)] + flags + ["-MMD", "-MF", str(dep), "-c", str(ROOT / src), "-o", str(obj)]
+    stamp = obj.with_suffix(".flags")
+    stamp.unlink(missing_ok=True)
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    if r.returncode == 0:
+        stamp.write_text(" ".join(flags), encoding="utf-8")
     return src, r.returncode, (r.stdout + r.stderr).strip(), cmd
 
 
@@ -152,7 +196,7 @@ def build_flags(t, debug):
 
 def compile_target(t, debug, pool, compdb):
     flags_c = build_flags(t, debug) + ["-std=c11"] + (["-w"] if "-w" in t.get("cflags", []) else WARN)
-    flags_cpp = build_flags(t, debug) + ["-std=c++20"] + WARN
+    flags_cpp = build_flags(t, debug) + ["-std=c++20"] + ([] if "-w" in t.get("cflags", []) else WARN)
     objdir = BUILD / ("debug" if debug else "release") / "obj" / t["name"]
     jobs, objs = [], []
     for src in t["sources"]:
@@ -162,7 +206,7 @@ def compile_target(t, debug, pool, compdb):
         flags = flags_c if is_c else flags_cpp
         compdb.append({"directory": str(ROOT), "file": str(ROOT / src),
                        "arguments": [str(CC if is_c else CXX)] + flags + ["-c", str(ROOT / src)]})
-        if needs_rebuild(obj, obj.with_suffix(".d"), ROOT / src):
+        if needs_rebuild(obj, obj.with_suffix(".d"), ROOT / src, flags):
             jobs.append(pool.submit(compile_one, src, obj, flags, is_c))
     ok = True
     for j in jobs:
@@ -249,6 +293,9 @@ def assemble_dist(debug):
             shutil.copy2(src / name, dist / "coop" / name)
     (dist / "coop" / "loader").mkdir()
     shutil.copy2(src / "vorbisFile.dll", dist / "coop" / "loader" / "vorbisFile.dll")  # install.bat puts it in place
+    # the launcher: in the archive it updates itself with the mod, beside it it is the first install's download
+    shutil.copy2(src / "SA-COOP.exe", dist / "SA-COOP.exe")
+    shutil.copy2(src / "SA-COOP.exe", ROOT / "dist" / "SA-COOP.exe")
     for f in (ROOT / "package").rglob("*"):
         if f.is_file():
             dst = dist / f.relative_to(ROOT / "package")
@@ -260,6 +307,15 @@ def assemble_dist(debug):
     shutil.copy2(ROOT / "third_party" / "enet" / "LICENSE", licenses / "ENet.txt")
     shutil.copy2(ROOT / "third_party" / "minhook" / "LICENSE.txt", licenses / "MinHook.txt")
     shutil.copy2(ROOT / "third_party" / "fontawesome" / "LICENSE.txt", licenses / "FontAwesome.txt")  # the microphone icon
+    (licenses / "Steamworks.txt").write_text(STEAMWORKS_NOTE, encoding="utf-8")
+    # MPL 2.0 asks to tell where the source of the binaries' ZeroTier is
+    zt = ROOT / "third_party" / "zerotier"
+    (licenses / "ZeroTier.txt").write_text(
+        "coop.asi, coop-server.exe and SA-COOP.exe carry the core of ZeroTier One 1.16.2 (c) ZeroTier, Inc., under the Mozilla Public "
+        "License 2.0. Its source: third_party/zerotier of https://github.com/Karimov-Akbar/sa-coop\n\n" +
+        (zt / "LICENSE-MPL.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    shutil.copy2(zt / "ext" / "prometheus-cpp-lite-1.0" / "LICENSE", licenses / "prometheus-cpp-lite.txt")
+    shutil.copy2(zt / "ext" / "nlohmann" / "LICENSE.MIT", licenses / "nlohmann-json.txt")
     archive = shutil.make_archive(str(ROOT / "dist" / "SA-COOP"), "zip", dist)
     print(f"dist assembled in {dist.relative_to(ROOT)} and {Path(archive).relative_to(ROOT)}")
 

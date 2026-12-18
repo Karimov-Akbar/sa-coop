@@ -52,6 +52,11 @@ bool ClientConfig::Load(const std::wstring& coopDirectory) {
     sharedLife = ini.GetBool("connect", "shared_life", sharedLife);
     partnerCheats = ini.GetBool("connect", "partner_cheats", partnerCheats);
     maxPlayers = std::clamp(ini.GetInt("connect", "max_players", maxPlayers), 2, proto::kMaxPlayers);
+    lastHost = ini.Get("connect", "last_host", "");
+    lastJoin = ini.Get("connect", "last_join", "");
+    lastPassword = ini.Get("connect", "last_password", "");
+    lastPort = ini.GetInt("connect", "last_port", kDefaultPort);
+    lobbyPublic = ini.GetBool("lobby", "public", lobbyPublic);
 
     windowed = ini.GetBool("game", "windowed", windowed);
     windowedStrict = ini.GetBool("game", "windowed_strict", windowedStrict);
@@ -83,6 +88,9 @@ bool ClientConfig::Load(const std::wstring& coopDirectory) {
     if (!ini.Get("voice", "proximity", "").empty())
         voiceProximity = ini.GetBool("voice", "proximity", false) ? 1 : std::clamp(ini.GetInt("voice", "proximity", 0), 0, 2);
     micDevice = ini.GetInt("voice", "mic_device", micDevice);
+    discordStatus = ini.GetBool("discord", "enabled", discordStatus);
+    steamWay = ini.GetBool("steam", "enabled", steamWay);
+    steamOverlay = ini.GetBool("steam", "overlay", steamOverlay);
     speakerDevice = ini.GetInt("voice", "speaker_device", speakerDevice);
 
     chatKey = ini.GetInt("keys", "chat", chatKey);

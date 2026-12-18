@@ -9,6 +9,7 @@
 #include "features/anims/Emotes.h"
 #include "features/story/contest/Contest.h"
 #include "features/story/missions/Missions.h"
+#include "features/lobby/Lobby.h"
 #include "features/teleport/Teleport.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/config/Config.h"
@@ -99,12 +100,15 @@ void RenderOverlay() {
     // flow status in the centre while something is going on and the menu is closed (under the contest's board)
     auto phase = flow::GetPhase();
     std::string st, hint;
+    bool request = false;  // a stranger's request from the list of open games: after every other question (09.12)
     if (phase == flow::Phase::WaitingWorld || phase == flow::Phase::StartingServer || phase == flow::Phase::Connecting)
         st = flow::StatusText();
     else if (!frontend && (st = CutsceneSkipText(hint)).empty() && (st = contest::Text(hint)).empty() &&
-             (st = teleport::Text(hint)).empty() && (st = anims::Text(hint)).empty() && (st = SideCallText(hint)).empty())
-        st = MissionWaitText(hint);
+             (st = teleport::Text(hint)).empty() && (st = anims::Text(hint)).empty() && (st = SideCallText(hint)).empty() &&
+             (st = MissionWaitText(hint)).empty())
+        request = !(st = lobbyhost::Text(hint)).empty();
     if (!core::ConnectMenuVisible() && !st.empty()) {
+        if (request) lobbyhost::Shown();
         float w = std::max(g.TextWidth(FONT_MENU, st), hint.empty() ? 0.0f : g.TextWidth(FONT_SMALL, hint)) + 48 * s;
         float h = g.LineHeight(FONT_MENU) + 24 * s + (hint.empty() ? 0.0f : g.LineHeight(FONT_SMALL) + 6 * s);
         float x = (g.Width() - w) * 0.5f, y = std::max(g.Height() * 0.18f, boardBottom + 10 * s);

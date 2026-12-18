@@ -67,7 +67,7 @@ void UpdateSuppression() {
             CVector ours = me->GetPosition(), theirs = src->state.pos;
             if (CVehicle* toy = PlayerInfos()[0].remoteVehicle) ours = toy->GetPosition();
             if (CVehicle* t = RemoteToy(*src)) theirs = t->GetPosition();
-            return src->state.area == me->AreaCode() && (theirs - ours).Length2D() < limit;
+            return src->state.area == game::PlayerArea(me) && (theirs - ours).Length2D() < limit;
         };
         const RemotePlayer* host = Players::Instance().Get(source);
         covered = covers(host);
@@ -394,7 +394,10 @@ public:
         Net().SetHandler(proto::G_INTERIOR_POP, &HandleInteriorPop);
         mem::HookFn(0x616650, &HookPopulationUpdate, &g_origPopUpdate, "CPopulation::Update");
         mem::HookFn(0x4341C0, &HookGenerateRandomCars, &g_origGenerateRandomCars, "CCarCtrl::GenerateRandomCars");
-        mem::HookFn(0x6F3F40, &HookCarGeneratorsProcess, &g_origCarGenerators, "CTheCarGenerators::Process");
+        // at its only call (CGame::Process) and not at its first bytes: a game with many plugins fell twice right at its
+        // start into freed memory with the same low 16 bits, the way a plugin's own hook there copying our jump without
+        // fixing its offset would end (crash.log of 08.12, a guess); with ours on the call, its first bytes stay the game's
+        mem::RedirectCallFn(0x53C06A, &HookCarGeneratorsProcess, &g_origCarGenerators);  // CTheCarGenerators::Process
         mem::HookFn(0x6F32E0, &HookCarGenBlockage, &g_origCarGenBlockage, "CCarGenerator::CheckForBlockage");
         mem::HookFn(0x611FC0, &HookManagePed, &g_origManagePed, "CPopulation::ManagePed");
         mem::HookFn(0x424F80, &HookPossiblyRemoveVehicle, &g_origPossiblyRemove, "CCarCtrl::PossiblyRemoveVehicle");

@@ -616,7 +616,7 @@ void RangeJoined(bool on) {
     if (RangeWaits(RunningMission())) Global(kRangeArea) = -1;  // it ends as when its player walks out
     // the owner's gun while we are in its range's room: pistol, shotgun, Uzi, AK-47 by its level
     const RemotePlayer* rp = Players::Instance().Get(SideLeader());
-    bool there = rp && rp->hasState && rp->state.area && me->AreaCode() == rp->state.area;
+    bool there = rp && rp->hasState && rp->state.area && game::PlayerArea(me) == rp->state.area;
     int gun = there ? rp->state.weapon : 0;
     if (!there) RangeGun(me, 0);
     else if (gun == 22 || gun == 25 || gun == 28 || gun == 30) RangeGun(me, gun);

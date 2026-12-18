@@ -1,6 +1,7 @@
 #pragma once
 // What the host's story mission asks about its own player that any player may do (see MissionRules.cpp).
 #include <cstdint>
+#include <string>
 
 namespace coop::rules {
 
@@ -14,6 +15,10 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip);
 
 // After a command of the host's story mission: what it did to its own game that the partners' need as well.
 void AfterCommand(uint16_t op, const uint8_t* ip);
+
+// host: its story mission is named: a script other than the game's own has none of the lines a partner is asked about, said
+// once in the log
+void CheckLines(const std::string& mission);
 
 // partner: the host's mission is over, what it changed here goes back
 void MissionOver();

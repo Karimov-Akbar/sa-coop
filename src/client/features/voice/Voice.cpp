@@ -18,6 +18,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -55,6 +56,62 @@ WAVEFORMATEX Format16k() {
     f.nBlockAlign = 2;
     f.nAvgBytesPerSec = kRate * 2;
     return f;
+}
+
+// ---- each player's own volume (Voice.h), the game's thread's: the F2 window sets it, Handle reads it
+struct Mixer {
+    std::map<std::string, int> volumes;  // the ones not at 100 %
+    std::set<std::string> muted;
+    bool loaded = false, dirty = false;
+    uint64_t changedMs = 0;
+} g_mixer;
+
+// a nickname as the server lets one in (SanitizeNickname): no comma, colon or space, so the ini's lists need no escaping
+bool NickOk(const std::string& nick) { return !nick.empty() && SanitizeNickname(nick) == nick; }
+
+void LoadMixer() {
+    if (g_mixer.loaded) return;
+    g_mixer.loaded = true;
+    Ini ini;
+    ini.Load(Cfg().iniPath);
+    for (const std::string& item : Split(ini.Get("voice", "volumes", ""), ',')) {
+        size_t colon = item.rfind(':');
+        if (colon == std::string::npos) continue;
+        std::string nick = Trim(std::string_view(item).substr(0, colon)), digits = Trim(std::string_view(item).substr(colon + 1));
+        if (!NickOk(nick) || digits.empty() || digits.size() > 3 ||
+            !std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
+            continue;
+        int percent = atoi(digits.c_str());
+        if (percent <= kVoiceVolumeMax && percent != 100) g_mixer.volumes[nick] = percent;
+    }
+    for (const std::string& item : Split(ini.Get("voice", "muted", ""), ','))
+        if (std::string nick = Trim(item); NickOk(nick)) g_mixer.muted.insert(nick);
+}
+
+// a second after the last change: the slider's drag changes it every frame
+void SaveMixer() {
+    std::string volumes, muted;
+    for (auto& [nick, percent] : g_mixer.volumes) volumes += (volumes.empty() ? "" : ",") + nick + ":" + std::to_string(percent);
+    for (const std::string& nick : g_mixer.muted) muted += (muted.empty() ? "" : ",") + nick;
+    Ini ini;
+    ini.Load(Cfg().iniPath);
+    ini.Set("voice", "volumes", volumes);
+    ini.Set("voice", "muted", muted);
+    if (!ini.Save(Cfg().iniPath)) LOGW("Voice: the players' volumes could not be saved in coop.ini");
+    else LOGI("Voice: the players' volumes [%s], muted [%s]", volumes.c_str(), muted.c_str());
+    g_mixer.dirty = false;
+}
+
+void MixerChanged() { g_mixer.dirty = true, g_mixer.changedMs = NowMs(); }
+
+// Louder than the player sent it: up to 0.6 of full scale as it is, then bent towards full scale. The clamp below 100 %
+// never cuts (the sender's samples are in range), above it a hard cut crackled.
+int16_t Limited(float v) {
+    constexpr float kKnee = 0.6f * 32767.0f, kRoom = 32767.0f - kKnee;
+    float a = std::fabs(v);
+    if (a <= kKnee) return (int16_t)v;
+    float out = kKnee + kRoom * std::tanh((a - kKnee) / kRoom);
+    return (int16_t)(v < 0.0f ? -out : out);
 }
 
 // a remote player's playback device: the audio thread's alone
@@ -128,7 +185,12 @@ public:
         if (auto it = m_incoming.find(id); it != m_incoming.end()) it->second.gone = true;
     }
 
+    void OnGameExit() override {
+        if (g_mixer.dirty) SaveMixer();
+    }
+
     void OnPostProcess() override {
+        if (g_mixer.dirty && NowMs() - g_mixer.changedMs > 1000) SaveMixer();
         if (!Net().Online()) return;
         if (bool want = Cfg().voiceEnabled && !m_testTone; want != m_wantMic) {  // switched on the F9 window's keys page
             m_wantMic = want;
@@ -455,9 +517,13 @@ private:
         h.hasSeq = true;
         h.lastHeardMs = NowMs();
         if (RemotePlayer* rp = Players::Instance().Get(from)) rp->heardMs = h.lastHeardMs;  // its name tag
-        float vol = Cfg().voiceVolume * Proximity(from);
+        // our own volume of that player (the F2 window): muted, it is heard (its talking mark shows) but not played
+        std::string nick = Net().PeerName(from);
+        if (VoiceMutedOf(nick)) return;
+        float vol = Cfg().voiceVolume * Proximity(from) * (float)VoiceVolumeOf(nick) / 100.0f;
         Frame f;
-        for (int k = 0; k < kFrame; ++k) f[k] = (int16_t)std::clamp(pcm[k] * vol, -32768.0f, 32767.0f);
+        for (int k = 0; k < kFrame; ++k)
+            f[k] = vol > 1.0f ? Limited(pcm[k] * vol) : (int16_t)std::clamp(pcm[k] * vol, -32768.0f, 32767.0f);
         StartAudioThread();  // a player who only listens (no microphone of ours wanted)
         std::lock_guard<std::mutex> lock(m_mx);
         Incoming& in = m_incoming[from];
@@ -475,7 +541,7 @@ private:
         if (!rp || !rp->hasState) return mode == 2 ? 0.0f : 1.0f;
         game::CPed* me = game::FindPlayerPed(0);
         float d = (rp->state.pos - me->GetPosition()).Length();
-        if (mode == 2) return rp->state.area != me->AreaCode() ? 0.0f : std::clamp(1.0f - (d - 15.0f) / 45.0f, 0.0f, 1.0f);
+        if (mode == 2) return rp->state.area != game::PlayerArea(me) ? 0.0f : std::clamp(1.0f - (d - 15.0f) / 45.0f, 0.0f, 1.0f);
         return std::clamp(1.0f - (d - 15.0f) / 65.0f, 0.35f, 1.0f);
     }
 
@@ -521,5 +587,34 @@ struct Reg {
 
 bool VoiceIsSpeaking(uint8_t id) { return Voice::Instance().Speaking(id); }
 bool VoiceIsTransmitting() { return Voice::Instance().Transmitting(); }
+
+int VoiceVolumeOf(const std::string& nick) {
+    LoadMixer();
+    auto it = g_mixer.volumes.find(nick);
+    return it == g_mixer.volumes.end() ? 100 : it->second;
+}
+
+bool VoiceMutedOf(const std::string& nick) {
+    LoadMixer();
+    return g_mixer.muted.count(nick) != 0;
+}
+
+void SetVoiceVolumeOf(const std::string& nick, int percent) {
+    LoadMixer();
+    percent = std::clamp(percent, 0, kVoiceVolumeMax);
+    if (!NickOk(nick) || VoiceVolumeOf(nick) == percent) return;
+    if (percent == 100) g_mixer.volumes.erase(nick);
+    else g_mixer.volumes[nick] = percent;
+    MixerChanged();
+}
+
+void SetVoiceMutedOf(const std::string& nick, bool muted) {
+    LoadMixer();
+    if (!NickOk(nick) || VoiceMutedOf(nick) == muted) return;
+    if (muted) g_mixer.muted.insert(nick);
+    else g_mixer.muted.erase(nick);
+    MixerChanged();
+    LOGI("Voice: %s %s", nick.c_str(), muted ? "muted" : "heard again");
+}
 
 }  // namespace coop

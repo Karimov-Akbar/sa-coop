@@ -23,7 +23,7 @@
 namespace coop::ui {
 
 namespace {
-using w::kSaBlue, w::kSaMuted, w::kSaGreen, w::kSaRed, w::kSaLine;
+using w::kSaBlue, w::kSaMuted, w::kSaGreen, w::kSaRed, w::kSaLine, w::kSaSlate;
 constexpr uint32_t kText = 0xFFE6E9EF;
 
 bool g_visible = false;
@@ -31,6 +31,7 @@ uint8_t g_giveTo = 0xFF;  // the player whose gift is being typed
 bool g_giveGun = false;   // a weapon of ours, not money
 int g_gun = 0;            // which one
 std::wstring g_amount;
+uint8_t g_mixFor = 0xFF;  // the player whose voice strip is open under its row (one at a time)
 std::string g_note;  // what the last action did, shown a while
 bool g_noteError = false;
 uint64_t g_noteUntil = 0;
@@ -94,6 +95,69 @@ bool GoButton(float x, float y, float size, bool enabled, bool left) {
     return hover && In().State().lmbPressed;
 }
 
+// a speaker on a small square, with its sound or crossed out (muted): true when clicked
+bool SpeakerButton(float x, float y, float size, bool muted, bool open) {
+    auto& g = Gfx();
+    bool hover = Hovered(x, y, size, size);
+    g.Rect(x, y, size, size, hover || open ? 0xFF16202A : 0xFF0C1117);
+    g.RectOutline(x, y, size, size, hover || open ? kSaBlue : kSaLine, std::max(1.0f, g.Scale()));
+    uint32_t c = hover ? 0xFFFFFFFF : 0xFFC8D0DA;
+    float u = size / 16.0f;
+    auto bar = [&](float bx, float by, float bw, float bh, uint32_t col) { g.Rect(x + bx * u, y + by * u, bw * u, bh * u, col); };
+    bar(2, 6, 3, 4, c);  // the box, then the cone widening
+    bar(5, 5, 1, 6, c);
+    bar(6, 4, 1, 8, c);
+    bar(7, 3, 1.5f, 10, c);
+    if (muted) {
+        for (int i = 0; i < 5; ++i) {  // an X
+            bar(9.5f + i, 5.5f + i, 1.5f, 1.5f, kSaRed);
+            bar(13.5f - i, 5.5f + i, 1.5f, 1.5f, kSaRed);
+        }
+    } else {
+        bar(10, 6, 1.3f, 4, c);  // its sound
+        bar(12.5f, 4.5f, 1.3f, 7, c);
+    }
+    return hover && In().State().lmbPressed;
+}
+
+// The voice of one player as we hear it (features/voice), in a strip under its row the width of the window: a slider of
+// 0-200 % that changes it while it is dragged, its number, mute and back to 100 %. The wheel and the arrows move it while
+// the cursor is over the strip.
+float StripHeight() {
+    auto& g = Gfx();
+    float s = g.Scale(), rowH = g.LineHeight(FONT_NORMAL) + 16 * s;
+    return 14 * s + g.LineHeight(FONT_NORMAL) + 8 * s + rowH + 8 * s + rowH + 14 * s;
+}
+
+void VoiceStrip(uint8_t id, const std::string& name, float x, float y, float w) {
+    auto& g = Gfx();
+    float s = g.Scale(), lh = g.LineHeight(FONT_NORMAL), mh = g.LineHeight(FONT_MENU), rowH = lh + 16 * s, pad = 14 * s,
+          room = mh * 1.6f, h = StripHeight();
+    g.Rect(x, y, w, h, 0xFF0C1117);
+    g.RectOutline(x, y, w, h, kSaLine, std::max(1.0f, s));
+    float cx = x + pad, cw = w - 2 * pad, cy = y + pad;
+    bool muted = VoiceMutedOf(name);
+    int volume = VoiceVolumeOf(name);
+    std::string title = (VoiceIsSpeaking(id) ? TalkingMark() : std::string()) + Format(TR("Голос игрока %s", "%s's voice"), name.c_str());
+    g.Text(FONT_NORMAL, cx, cy, title, kText, TEXT_SHADOW);
+    cy += lh + 8 * s;
+    float numW = g.TextWidth(FONT_MENU, "200%");
+    if (w::Slider("voice", cx, cy, cw - numW - 24 * s, rowH, volume, 0, kVoiceVolumeMax, 5, Hovered(x, y, w, h), 100, muted)) {
+        SetVoiceVolumeOf(name, volume);
+        SetVoiceMutedOf(name, false);  // a volume set is one to hear
+        muted = false;
+    }
+    g.Text(FONT_MENU, cx + cw, cy + (rowH - mh) * 0.5f, Format("%d%%", volume), muted ? kSaSlate : kSaBlue, TEXT_RIGHT | TEXT_SHADOW);
+    cy += rowH + 8 * s;
+    const char* mute = TR("Без звука", "Mute");
+    const char* close = TR("Готово", "Done");  // not "Close": the window's own is right under it
+    float muteW = g.TextWidth(FONT_MENU, mute) + 2 * room, resetW = g.TextWidth(FONT_MENU, "100%") + 2 * room,
+          closeW = g.TextWidth(FONT_MENU, close) + 2 * room;
+    if (w::Button("mute", cx - room, cy, muteW, rowH, mute, true, muted)) SetVoiceMutedOf(name, !muted);
+    if (w::Button("reset", cx - room + muteW, cy, resetW, rowH, "100%", volume != 100)) SetVoiceVolumeOf(name, 100);
+    if (w::Button("strip-close", cx + cw + room - closeW, cy, closeW, rowH, close)) g_mixFor = 0xFF;
+}
+
 std::wstring Rounds(int ammo) { return std::to_wstring(std::max(ammo, 0)); }
 
 void Submit() {
@@ -120,6 +184,7 @@ void SetPlayersMenuVisible(bool visible) {
     g_giveTo = 0xFF;
     g_giveGun = false;
     g_amount.clear();
+    g_mixFor = 0xFF;
     g_noteUntil = 0;
     if (visible && TheChat().IsOpen()) TheChat().Close();
     if (!visible && core::ConnectMenuVisible()) return;  // F9 opened over it keeps the mouse and the keys
@@ -129,9 +194,22 @@ void SetPlayersMenuVisible(bool visible) {
 
 bool IsPlayersMenuVisible() { return g_visible; }
 
+bool ClosePlayersMenuStrip() {
+    if (!g_visible || g_mixFor == 0xFF) return false;
+    g_mixFor = 0xFF;
+    return true;
+}
+
 void TestGift(uint8_t to, const std::wstring& amount) {
     if (!g_visible) TogglePlayersMenu();
     if (g_visible) g_giveTo = to, g_giveGun = false, g_amount = amount;
+}
+
+void TestVoiceStrip(uint8_t of, int percent) {
+    if (!g_visible) TogglePlayersMenu();
+    if (!g_visible || !Net().Peers().count(of)) return;
+    g_mixFor = of, g_giveTo = 0xFF;
+    if (percent >= 0) SetVoiceVolumeOf(Net().PeerName(of), percent);
 }
 
 void TogglePlayersMenu() {
@@ -144,6 +222,7 @@ void RenderPlayersMenu() {
     auto& net = Net();
     if (!net.Online() || !core::IsPlayerReady() || game::MenuActive() || core::ConnectMenuVisible()) return SetPlayersMenuVisible(false);
     if (g_giveTo != 0xFF && !net.Peers().count(g_giveTo)) g_giveTo = 0xFF;
+    if (g_mixFor != 0xFF && !net.Peers().count(g_mixFor)) g_mixFor = 0xFF;
     auto& g = Gfx();
     float s = g.Scale();
     float lh = g.LineHeight(FONT_NORMAL), sh = g.LineHeight(FONT_SMALL), ch = g.LineHeight(FONT_MENU_SMALL),
@@ -157,7 +236,9 @@ void RenderPlayersMenu() {
     // hold. With several the rows show the numbers those commands take.
     bool many = net.Peers().size() > 1, tp = many && (net.IsHost() || net.PartnerTeleport());
     auto label = [many](uint8_t id, const std::string& name) { return many ? Format("[%d] %s", id, name.c_str()) : name; };
-    float actW = (tp ? 4 : 2) * bs + (tp ? 3 : 1) * bgap;
+    // and the speaker last, its volume beside it when it is not 100 % (a changed one is easily forgotten)
+    float pctW = g.TextWidth(FONT_SMALL, "200%") + 6 * s;
+    float actW = (tp ? 5 : 3) * bs + (tp ? 4 : 2) * bgap + pctW;
     float pingW = std::max(g.TextWidth(FONT_SMALL, TR("999 мс", "999 ms")), g.TextWidth(FONT_MENU_SMALL, TR("Пинг", "Ping")));
     float moneyW = std::max(g.TextWidth(FONT_NORMAL, MoneyText(-99999999)), g.TextWidth(FONT_MENU_SMALL, TR("Деньги", "Money")));
     float roleW = std::max({g.TextWidth(FONT_MENU_SMALL, TR("напарник", "partner")), g.TextWidth(FONT_MENU_SMALL, TR("хост", "host")),
@@ -168,7 +249,8 @@ void RenderPlayersMenu() {
     float W = std::min(std::max(820 * s, need + 2 * pad), g.Width() - 32 * s), cw = W - 2 * pad;
     std::vector<weapon_gift::Owned> guns = g_giveTo != 0xFF && g_giveGun ? weapon_gift::Ours() : std::vector<weapon_gift::Owned>{};
     float giftH = g_giveTo == 0xFF ? 0.0f : 12 * s + sh + 8 * s + rowH + (guns.empty() ? 0.0f : 8 * s + rowH);
-    float H = 24 * s + mh + 18 * s + ch + 8 * s + rows * (rowH + gap) + giftH + 14 * s + sh + 14 * s + rowH + 20 * s;
+    float stripH = g_mixFor == 0xFF ? 0.0f : StripHeight() + gap;
+    float H = 24 * s + mh + 18 * s + ch + 8 * s + rows * (rowH + gap) + stripH + giftH + 14 * s + sh + 14 * s + rowH + 20 * s;
     float x = (g.Width() - W) * 0.5f, y = std::max(16 * s, (g.Height() - H) * 0.45f);  // under the contest's board on top
     float cx = x + pad, cy = y + 24 * s;
     w::BeginFrame();
@@ -204,15 +286,26 @@ void RenderPlayersMenu() {
             bool gun = GunButton(colAct, by, bs, inGame), cash = MoneyButton(colAct + bs + bgap, by, bs, inGame);
             if (tp && GoButton(colAct + 2 * (bs + bgap), by, bs, inGame, false)) teleport::Command("tp", {std::to_string(id)});
             if (tp && GoButton(colAct + 3 * (bs + bgap), by, bs, inGame, true)) teleport::Command("tphere", {std::to_string(id)});
+            float sx = colAct + (tp ? 4 : 2) * (bs + bgap);
+            bool muted = VoiceMutedOf(name);
+            int volume = VoiceVolumeOf(name);
+            if (SpeakerButton(sx, by, bs, muted, g_mixFor == id)) g_mixFor = g_mixFor == id ? 0xFF : id, g_giveTo = 0xFF;
+            if (!muted && volume != 100)
+                g.Text(FONT_SMALL, sx + bs + 6 * s, cy + (rowH - sh) * 0.5f, Format("%d%%", volume), kSaMuted, TEXT_SHADOW);
             if (gun || cash) {
                 g_giveTo = g_giveTo == id && g_giveGun == gun ? 0xFF : id;
                 g_giveGun = gun;
                 g_amount.clear();
+                g_mixFor = 0xFF;
                 if (auto ours = weapon_gift::Ours(); gun && !ours.empty()) g_gun = ours[0].type, g_amount = Rounds(ours[0].ammo);
                 if (g_giveTo != 0xFF) w::SetFocus("amount");
             }
         }
         cy += rowH + gap;
+        if (!me && g_mixFor == id) {
+            VoiceStrip(id, name, cx, cy, cw);
+            cy += StripHeight() + gap;
+        }
     };
     row(net.MyId(), Cfg().nickname, net.IsHost(), net.Rtt(), true);
     for (auto& [id, p] : net.Peers()) row(id, p.name, p.isHost, p.ping, false);

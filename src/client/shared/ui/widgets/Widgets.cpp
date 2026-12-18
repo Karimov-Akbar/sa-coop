@@ -182,8 +182,10 @@ bool TextBox(const char* id, float x, float y, float w, float h, std::wstring& v
         cut += g.TextWidthW(FONT_NORMAL, visible.substr(0, 1));
         visible.erase(0, 1);
     }
+    g.Clip(x, y, w - pad * 0.5f, h);  // an invite link is longer than any box
     if (value.empty() && !focused && placeholder) g.Text(FONT_NORMAL, x + pad, ty, placeholder, kSaSlate, 0);
     else g.TextW(FONT_NORMAL, x + pad, ty, visible, 0xFFFFFFFF, 0);
+    g.ClipEnd();
     if (focused && ((NowMs() - g_caretTime) / 500) % 2 == 0)
         g.Rect(x + pad + caretX - cut, ty + 2 * s, 2 * s, g.LineHeight(FONT_NORMAL) - 4 * s, kSaBlue);
     return enter;
@@ -224,6 +226,40 @@ bool Checkbox(const char* id, float x, float y, const std::string& label, bool& 
         return true;
     }
     return false;
+}
+
+bool Slider(const char* id, float x, float y, float w, float h, int& value, int min, int max, int step, bool keys, int mark,
+            bool dim) {
+    static std::string dragging;  // the slider the button went down on, while it is held
+    auto& g = Gfx();
+    auto& st = In().State();
+    float s = g.Scale();
+    float kw = h * 0.5f, lo = x + kw * 0.5f, span = std::max(1.0f, w - kw);  // the knob's middle runs lo .. lo + span
+    auto place = [&](int v) { return lo + span * (float)(v - min) / (float)std::max(1, max - min); };
+    int was = value;
+    bool hover = Hover(x, y, w, h);
+    if (hover && st.lmbPressed) dragging = id;
+    if (dragging == id) {
+        if (!st.lmb) dragging.clear();
+        else {
+            float t = std::clamp((st.mouseX - lo) / span, 0.0f, 1.0f);
+            value = min + (int)std::lround(t * (float)(max - min) / (float)step) * step;
+        }
+    }
+    if (keys && dragging.empty() && !AnyTextFocused()) {
+        for (int vk : st.keyDowns)
+            if (vk == VK_LEFT || vk == VK_RIGHT) value += vk == VK_LEFT ? -step : step;
+        value += st.wheel * step;
+    }
+    value = std::clamp(value, min, max);
+    bool lit = !dim && (hover || dragging == id);
+    float th = std::max(2.0f, h * 0.16f), ty = y + (h - th) * 0.5f, at = place(value);
+    g.Rect(lo, ty, span, th, kSaLine);                                          // the track
+    g.Rect(lo, ty, at - lo, th, dim ? kSaSlate : kSaBlue);                      // up to the knob
+    if (mark >= min && mark <= max) g.Rect(place(mark) - s, y + h * 0.2f, 2 * s, h * 0.6f, kSaMuted);
+    g.Rect(at - kw * 0.5f, y + h * 0.1f, kw, h * 0.8f, dim ? 0xFF3A4450 : lit ? kSaBlue : 0xFFC8D0DA);  // the knob
+    g.RectOutline(at - kw * 0.5f, y + h * 0.1f, kw, h * 0.8f, 0xFF000000, std::max(1.0f, s));
+    return value != was;
 }
 
 void DrawCursor() {

@@ -9,6 +9,7 @@
 // only accessed through pointers obtained from the game. Field accessors use explicit offsets.
 #include <cstdint>
 
+#include "common/lib/save/SaveCheck.h"
 #include "shared/game/Types.h"
 
 namespace game {
@@ -282,6 +283,7 @@ struct CPhysical : CEntity {
         PF_MELEE_PROOF = 1u << 21,
         PF_INVULNERABLE = 1u << 22,
         PF_EXPLOSION_PROOF = 1u << 23,
+        PF_CARRIED_BY_ROPE = 1u << 31,  // a rope's hook holds it (CRope::Update's pick up)
     };
     void SetProofs(bool bullet, bool fire, bool explosion, bool collision, bool melee) {
         uint32_t& f = PhysicalFlags();
@@ -516,6 +518,9 @@ uintptr_t AnimBlocksTable();   // CAnimManager::ms_aAnimBlocks (0x20 bytes each)
 uintptr_t AnimationsTable();   // CAnimManager::ms_aAnimations (0x18 bytes each)
 bool LoadModelNow(int model);  // request + blocking load
 int8_t TrueArea(CEntity* e);   // its area, with a door's fade seen through
+// our player's area as the other games are told it and as theirs is compared with it: CJ's own, or outside a cutscene the
+// interior a script shows while CJ's own stays 0 (HEIST2's dam hall)
+int8_t PlayerArea(CEntity* me);
 void MarkModelNotNeeded(int model);
 bool IsValidModel(int model);
 bool IsVehicleModel(int model);
@@ -523,6 +528,12 @@ bool IsPedModel(int model);
 bool IsObjectModel(int model);  // known here and neither a ped nor a vehicle: what CREATE_OBJECT and pickups can use
 // A weapon type this game has: its own (up to the parachute, 46), or past them one of a limit adjuster's weapon table.
 bool WeaponInTable(int type);
+// What this game's save loader can hold: its pools and the loops of its block loaders where its code has them (a limit
+// adjuster corrects them in place), for save::Check of a world from another game
+coop::save::Room SaveRoom();
+// Bytes of the loaded main.scm's global variables (its first GOTO's target), 0 before one is loaded. Past them is its
+// code: an offset from the network or a world goes no further.
+uint32_t ScriptVariables();
 // A person's skinned clump rigged as CJ's models are: bones 301 and 302 at the upper arms, the helpers
 // CPed::ShoulderBoneRotation turns (the game does it to CJ's models alone). Others have them on the chest.
 bool ShoulderHelpers(void* clump);

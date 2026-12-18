@@ -9,3 +9,6 @@ __pycache__/
 # local data that is not part of the project: the game's own files and the reverse engineering notes
 /game_files/
 /re/
+
+# the built-in relay's login and password (src/server/features/internet/BuiltInRelay.h): written by the release build
+src/server/features/internet/TurnSpec.inc

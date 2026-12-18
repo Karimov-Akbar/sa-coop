@@ -27,6 +27,7 @@
 
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
+#include "entities/skin/SkinWeights.h"
 #include "shared/config/Config.h"
 #include "shared/game/Game.h"
 
@@ -218,6 +219,9 @@ std::string ChunkTrouble(const std::vector<uint8_t>& b) {
     bool whole = walk(0, b.size(), [&](uint32_t type, size_t from, size_t to) {
         if (type != 0x10) return true;  // rwID_CLUMP: the first is read
         trouble.clear();
+        // its own struct is read as its 12 bytes whatever its size says (RpClumpStreamRead, 0x74B493): a skin of 14.12
+        // with 0x0100000C there, which the game reads well, was "broken" here
+        if (to - from >= 24 && at32(from) == 1) from += 24;  // rwID_STRUCT
         bool inside = walk(from, to, [&](uint32_t t, size_t f, size_t e) {
             bool ok = t != 3 || walk(f, e, [&](uint32_t et, size_t, size_t) {  // rwID_EXTENSION
                 if (et == 0x253F2FA) trouble = "collision";              // rwID_COLLISIONPLUGIN
@@ -312,6 +316,8 @@ bool Load(const std::string& name, Own& o, std::string& why) {
         LOGW("Own skin %s: not a person's (%s)", name.c_str(), trouble.c_str());
         return why = TR("Это не скин персонажа.", "This is not a person's skin."), false;
     }
+    if (int mended = MendWeights(dff))  // spikes out of an arm otherwise (11.12)
+        LOGI("Own skin %s: %d vertices whose weights did not add up to 1 mended", name.c_str(), mended);
     if (o.model < 0 && (o.model = FreeModel()) < 0) return why = TR("В игре нет свободных номеров моделей.", "The game has no free model numbers."), false;
     if (o.txd < 0) {
         if (!TxdRoom()) return why = TR("В игре нет места для текстур.", "The game has no room for textures."), false;
@@ -432,7 +438,13 @@ void LetUnusedGo(const std::string& keep, const std::string& shown) {
 // RwEngineStop destroyed it after the skin plugin had closed (the closing game's crash at 0x801D58, 13.11)
 void LetAllGo() {
     for (auto& [name, o] : g_own)
-        if (o.loaded && InfoSlot(o.model) == o.info) Unload(name, o);
+        if (o.loaded && InfoSlot(o.model) == o.info) {
+            // CGame::Shutdown has freed the pools by now (CPools::ShutDown), the CColModel pool among them: deleting the
+            // hit model there read freed memory (~CColModel at gta_sa.exe+F703, a crash statistic of 30.11: about 60
+            // players a week closing a game with an own skin loaded, since 0.3.4). The process ends: it is left as it is.
+            Field<void*>(o.info, 0x34) = nullptr;  // CPedModelInfo::m_pHitColModel
+            Unload(name, o);
+        }
 }
 
 }  // namespace coop::skin

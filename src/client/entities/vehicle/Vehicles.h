@@ -45,6 +45,7 @@ struct NetVehicle {
     bool crashProofHere = false;  // made collision-proof here as a mirror (taken off when it is this game's again)
     bool apart = false;           // mirror: not here for our player's school (SetApart)
     bool noCollision = false;     // mirror: its collision is off in its owner's game (F_NO_COLLISION)
+    bool nosForced = false;       // mirror: given nitro (bNosInst) here only while its owner's burns, no bottle in it
     uint64_t bumpMs = 0;           // mirror: our player's car last touched it then
     // mirror: its owner handed it to another player (not ours) and that game announces it under a number of its own in a
     // moment: kept until then for that announcement (CreateMirror takes it over as it stands), else it goes then

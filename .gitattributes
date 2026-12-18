@@ -13,3 +13,5 @@ package/** text eol=crlf
 # and the skins' voices (coop/voices: Ogg Vorbis and the lines' packs)
 *.ogg binary
 *.pak binary
+# Valve's steam_api.dll (the Steam way): whole bytes
+*.dll binary
