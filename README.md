@@ -409,15 +409,30 @@ The log of the previous run is kept as `coop\coop.old.log`: send it if the game 
 
 ## Building from source
 
-You need Windows, Python 3.10 or newer and PowerShell. A script downloads the compiler (llvm-mingw) into the
-`toolchain` folder:
+You need Python 3.10 or newer. On Windows, PowerShell downloads llvm-mingw into `toolchain`; on Linux, use the
+Linux-hosted llvm-mingw cross-compiler:
 
+Windows:
 ```
 powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1
 python tools/build.py          # coop.dll, coop-server.exe and vorbisFile.dll in build/release/bin
 python tools/build.py dist     # the same plus the ready archive dist/SA-COOP.zip
-python tools/fsd_check.py      # checks the dependencies between the layers
-python tools/i18n_check.py     # checks that every text of the game has its English one
+```
+
+Linux:
+```
+./tools/get-toolchain.sh
+python3 tools/build.py dist
+```
+
+To install and run on Linux, pass the game folder to `tools/install-linux.sh`, then start the game there with
+`wine gta_sa.exe`. GTA San Andreas and SA:COOP are Windows programs; Wine with 32-bit Windows support is required.
+When it installs its own ASI loader, the script preserves the game's original `vorbisFile.dll` as `vorbisHooked.dll`.
+
+The project checks can be run on either platform (`python` on Windows, `python3` on Linux):
+```
+python3 tools/fsd_check.py     # checks the dependencies between the layers
+python3 tools/i18n_check.py    # checks that every text of the game has its English one
 ```
 
 GitHub Actions builds every push and keeps the archive in the build artifacts. A tag like `v0.2.0` publishes a
