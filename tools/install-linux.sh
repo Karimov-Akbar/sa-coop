@@ -19,10 +19,13 @@ for path in "$game/gta_sa.exe" "$game/models/gta3.img" "$game/vorbisFile.dll" \
 done
 
 exe_size="$(stat -c '%s' "$game/gta_sa.exe")"
-if [[ "$exe_size" != 14383616 ]]; then
-    printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 bytes)\n' "$exe_size" >&2
-    exit 1
-fi
+case "$exe_size" in
+    14383616|5189632) ;;
+    *)
+        printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 or 5189632 bytes)\n' "$exe_size" >&2
+        exit 1
+        ;;
+esac
 
 if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
    grep -aFq 'vorbisfile.dll' "$game/vorbisFile.dll" &&
@@ -31,7 +34,7 @@ if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
     exit 1
 fi
 
-cp -an "$package/." "$game/"
+cp -a "$package/." "$game/"
 
 if cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll"; then
     printf 'SA:COOP ASI loader is already installed.\n'
