@@ -18,14 +18,11 @@ for path in "$game/gta_sa.exe" "$game/models/gta3.img" "$game/vorbisFile.dll" \
     fi
 done
 
-exe_size="$(stat -c '%s' "$game/gta_sa.exe")"
-case "$exe_size" in
-    14383616|5189632) ;;
-    *)
-        printf 'unsupported gta_sa.exe size %s; SA:COOP requires GTA SA 1.0 US (14383616 or 5189632 bytes)\n' "$exe_size" >&2
-        exit 1
-        ;;
-esac
+signature="$(od -An -tx1 -j $((0x42397C)) -N4 "$game/gta_sa.exe" | tr -d '[:space:]')"
+if [[ "$signature" != bf940000 ]]; then
+    printf 'unsupported gta_sa.exe; SA:COOP requires GTA SA 1.0 US (signature mismatch)\n' >&2
+    exit 1
+fi
 
 if ! cmp -s "$game/vorbisFile.dll" "$game/coop/loader/vorbisFile.dll" &&
    grep -aFq 'vorbisfile.dll' "$game/vorbisFile.dll" &&
