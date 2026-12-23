@@ -9,7 +9,7 @@ SA:COOP build script (llvm-mingw, i686).
     python tools/build.py dist         build everything and assemble dist/ (ready-to-play package)
     python tools/build.py --with DIR   also compile the .cpp files of DIR into coop.dll (the test bot)
 
-The toolchain is expected in toolchain/llvm-mingw (see tools/get-toolchain.ps1).
+The toolchain is expected in toolchain/llvm-mingw (see tools/get-toolchain.ps1 or .sh).
 """
 import argparse
 import concurrent.futures as futures
@@ -26,8 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 TC = ROOT / "toolchain" / "llvm-mingw" / "bin"
 BUILD = ROOT / "build"
 
-CC = TC / "i686-w64-mingw32-clang.exe"
-CXX = TC / "i686-w64-mingw32-clang++.exe"
+EXE_SUFFIX = ".exe" if os.name == "nt" else ""
+CC = TC / f"i686-w64-mingw32-clang{EXE_SUFFIX}"
+CXX = TC / f"i686-w64-mingw32-clang++{EXE_SUFFIX}"
 # The exes' imports come from System32 alone (DependentLoadFlags = LOAD_LIBRARY_SEARCH_SYSTEM32, Windows 10 1607 and newer):
 # a version.dll put beside SA-COOP.exe in Downloads loaded into it (the security check of 09.12.2026). Not for coop.asi:
 # mods put their own DLLs in the game's folder on purpose.
@@ -36,7 +37,7 @@ DLLS_FROM_SYSTEM32 = "-Wl,--dependent-load-flag=0x800"
 STEAMWORKS_NOTE = ("coop\\steam_api.dll is the Steam Client API of Valve Corporation (Steamworks SDK), as Valve ships and\n"
                    "signs it. It is not part of SA:COOP and not under its license. SA:COOP loads it to invite and join\n"
                    "friends through Steam (as Valve's test application Spacewar, AppID 480).\n")
-WINDRES = TC / "i686-w64-mingw32-windres.exe"
+WINDRES = TC / f"i686-w64-mingw32-windres{EXE_SUFFIX}"
 
 COMMON_DEFS = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-D_WIN32_WINNT=0x0601", "-D_CRT_SECURE_NO_WARNINGS"]
 WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initializers",
@@ -333,7 +334,9 @@ def main():
         print("cleaned")
         return 0
     if not CXX.exists():
-        print(f"toolchain not found: {CXX}\nrun: powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1")
+        setup = ("powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1"
+                 if os.name == "nt" else "./tools/get-toolchain.sh")
+        print(f"toolchain not found: {CXX}\nrun: {setup}")
         return 1
     extra = [str(p.resolve()) for d in args.extra for p in sorted(Path(d).glob("**/*.cpp"))]
     all_t = targets(extra)
