@@ -165,6 +165,16 @@ VehicleState VehicleState::Capture(game::CVehicle* v) {
         s.extras |= X_LIGHT;
         s.lightTarget = game::Field<CVector>(v, 0x9F4);
         s.lightPower = game::Field<float>(v, 0xA00);
+    } else if (type == game::VEHICLE_TYPE_HELI) {
+        // a script's (CREATE_SEARCHLIGHT_ON_VEHICLE, the police helicopter of "Reuniting the Families"): not the
+        // helicopter's own, so the other games showed none (23.12)
+        for (uintptr_t l = 0xA94D68; l < 0xA94D68 + 8 * 0x7C; l += 0x7C) {  // CTheScripts::ScriptSearchLightArray
+            if (!game::Ref<uint8_t>(l) || game::Ref<void*>(l + 0x44) != v) continue;  // m_bUsed, m_AttachedEntity
+            s.extras |= X_LIGHT;
+            s.lightTarget = game::Ref<CVector>(l + 0x14);  // m_Target
+            s.lightPower = kScriptLight;
+            break;
+        }
     }
     return s;
 }

@@ -9,6 +9,7 @@
 
 - Бильярд вдвоём: второй игрок видит замах кия и точку удара. На ответ о ставке дано три минуты. Если игру свернуть, удары к игроку вернутся.
 - В «Reuniting the Families» и при розыске в четыре звезды спецназ у напарника спускается с вертолёта по канатам, а не падает.
+- В «Reuniting the Families» напарник видит разговор в машине и луч полицейского вертолёта. Для этого 0.3.6.1 нужна хосту.
 - В «End of the Line» Свит держится на лестнице пожарной машины, обломки машин отлетают и от машины напарника, а финальные титры видят все.
 - В названии сохранения напарника стоит последняя пройденная миссия.
 - Мир хоста больше не получает отказ из-за старого сохранения или нового товара в магазинах (#218).
@@ -48,6 +49,7 @@ A mod for GTA San Andreas 1.0 US that lets two, three or four players go through
 
 - Pool for two: the second player sees the cue's backswing and the spot it hits. There are three minutes to answer a bet. After the game was minimized, the player gets their shots back.
 - In "Reuniting the Families" and at four stars the partner sees the SWAT men come down the helicopter's ropes instead of falling.
+- In "Reuniting the Families" the partner sees the talk in the car and the police helicopter's searchlight. The host needs 0.3.6.1 for it.
 - In "End of the Line" Sweet holds on to the fire truck's ladder, car wrecks fly off the partner's car too, and everyone sees the final credits.
 - The name of the partner's save shows the last mission passed.
 - The host's world is no longer refused over an old save or new goods in the shops (#218).

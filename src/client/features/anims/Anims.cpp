@@ -133,9 +133,13 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     // a go-to task walks it (a shop door's walk-in): the copy walks by a stick of its own (Players), and the arm's push of
     // the door (Walk_DoorPartial) goes as an activity that does not hold it
     bool walked = TaskWalks(ped);
+    // in a car only a script's, laid over the seat (the talk in "Reuniting the Families"): the copy sits by itself, and
+    // one that held it would take it out of the car (ApplyActivities)
+    bool seated = ped->InVehicle();
     void* best = nullptr;
     for (void* a = anim::First(ped->RwObject()); a; a = anim::Next(a)) {
         int block, idx;
+        if (seated && (a != script || !(anim::Flags(a) & anim::F_PARTIAL))) continue;
         // one blending in counts at once: a slow cross-fade's gap went out as an end (the copy blended its idle in the air)
         if (anim::BlendDelta(a) < 0.0f || (anim::BlendDelta(a) == 0.0f && anim::BlendAmount(a) < 0.3f) ||
             !anim::Locate(anim::Hierarchy(a), block, idx))
@@ -160,7 +164,7 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     out.flags = anim::Flags(best);
     out.time = anim::CurrentTime(best);
     out.speed = Field<float>(best, 0x24);
-    out.held = (ActivePrimaryTaskType(ped) != 0 && !walked) || out.roll;  // CTaskSimplePlayerOnFoot is type 0
+    out.held = !seated && ((ActivePrimaryTaskType(ped) != 0 && !walked) || out.roll);  // CTaskSimplePlayerOnFoot is type 0
     return true;
 }
 
@@ -406,7 +410,7 @@ private:
 
     void SendActivity(CPlayerPed* me) {
         Activity now;
-        bool on = !me->InVehicle() && CurrentActivity(me, now);
+        bool on = CurrentActivity(me, now);
         // the same one again shows up as its time going back (a looped one going back is its next lap)
         bool same = on && now.block == m_sent.block && now.key == m_sent.key && now.held == m_sent.held;
         // a new pace goes out at most four times a second (the gym bike's changes with every tap)
@@ -469,11 +473,15 @@ private:
             if (w.seq == w.appliedSeq) continue;
             RemotePlayer* rp = Players::Instance().Get(id);
             // in a script person's place its animations are that one's (Players' FollowAvatar): its owner's wait
-            if (!rp || !rp->ped || rp->mode != RemotePlayer::Mode::OnFoot || !rp->ped->RwObject() || rp->avatar >= 0) continue;
+            if (!rp || !rp->ped || !rp->ped->RwObject() || rp->avatar >= 0) continue;
+            bool inCar = rp->mode != RemotePlayer::Mode::OnFoot;
+            // in a car: one laid over the seat, and the end of such a one
+            if (inCar && !(rp->ped->InVehicle() && !w.a.held && (!w.applied || w.overWalk) && (w.a.block >= 0 ? (w.a.flags & anim::F_PARTIAL) != 0 : w.overWalk)))
+                continue;
             void* clump = rp->ped->RwObject();
             void* h = nullptr;
             if (w.a.block >= 0 && !(h = anim::Find(w.a.block, w.a.key))) continue;  // its IFP is being loaded
-            if (rp->ped->InVehicle()) {
+            if (!inCar && rp->ped->InVehicle()) {
                 // thrown off its bike or out of its car in its game: the fall plays at its place now, not after the wait
                 // for an exit animation (Players warps it out standing 4 s later)
                 if (!h || !w.a.held) continue;

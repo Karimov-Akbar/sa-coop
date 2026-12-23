@@ -222,6 +222,24 @@ void CaptureAnim(CPed* ped, PedSyncState& s) {
     s.animTime = anim::CurrentTime(best);
 }
 
+// A script's animation of one in a car (the talk in "Reuniting the Families", CAR_CHAT), blended by name with no group:
+// the seat's own, the door's and the steering's come from groups, and the copy's seat plays those itself (23.12).
+void CaptureSeatAnim(CPed* ped, PedSyncState& s) {
+    if (!FindTask(ped, 401)) return;  // TASK_SIMPLE_NAMED_ANIM: a script's TASK_PLAY_ANIM
+    for (void* a = anim::First(ped->RwObject()); a; a = anim::Next(a)) {
+        uint16_t f = anim::Flags(a);
+        int block, idx;
+        if (!(f & anim::F_PARTIAL) || (f & (anim::F_SECONDARY | anim::F_INDESTRUCTIBLE)) || anim::Group(a) >= 0 ||
+            anim::BlendDelta(a) < 0.0f || !anim::Locate(anim::Hierarchy(a), block, idx))
+            continue;
+        s.animBlock = (uint16_t)block;
+        s.animKey = anim::NameKey(anim::Hierarchy(a));
+        s.animFlags = f;
+        s.animTime = anim::CurrentTime(a);
+        return;
+    }
+}
+
 void* FindPlaying(CPed* ped, int block, uint32_t key) {
     int b, i;
     for (void* a = anim::First(ped->RwObject()); a; a = anim::Next(a))
@@ -529,6 +547,7 @@ PedSyncState Peds::Capture(NetPed& np) {
                 auto* target = Field<CEntity*>(db, 0x34);
                 aimAt(target, target ? target->GetPosition() : Field<CVector>(db, 0x38));
             }
+            if (!(s.flags & (PedSyncState::F_LEAVING | PedSyncState::F_AIMING))) CaptureSeatAnim(ped, s);
         }
         return s;
     }
@@ -1133,6 +1152,31 @@ static bool GoDownRope(NetPed& np, const CVector& target) {
     return true;
 }
 
+// the script's animation its owner plays in the car (CaptureSeatAnim), over the copy's seat: kept apart from those on foot,
+// whose full-body ones a seat must not lose
+static void PlaySeatAnim(NetPed& np, bool seated) {
+    const PedSyncState& st = np.state;
+    bool want = seated && st.animBlock != kNoAnim && (st.animFlags & anim::F_PARTIAL);
+    bool same = want && st.animBlock == np.seatBlock && st.animKey == np.seatKey;
+    if (np.seatBlock != kNoAnim && !same)
+        if (void* a = FindPlaying(np.ped, np.seatBlock, np.seatKey)) anim::FadeOut(a);
+    np.seatBlock = kNoAnim;
+    if (!want) return;
+    bool looped = (st.animFlags & anim::F_LOOPED) != 0;
+    bool again = same && !looped && st.animTime + 0.25f < np.seatTime;
+    void* h = anim::Find(st.animBlock, st.animKey);
+    if (!h) return;  // its IFP is being loaded
+    float total = anim::TotalTime(h), t = st.animTime + std::min(0.5f, (float)(NowMs() - np.recvMs) / 1000.0f);
+    if (void* a = FindPlaying(np.ped, st.animBlock, st.animKey); !a || again) {
+        if (!looped && t >= total - 0.2f && !a) return;  // over here already, its owner's end is on the way
+        if (!(a = anim::Blend(np.ped->RwObject(), h, st.animFlags, 4.0f))) return;
+        anim::SetCurrentTime(a, looped && total > 0 ? std::fmod(t, total) : std::min(t, total));
+        LOGD("Mirror %04X plays %s/%08X in its seat at %.2f of %.2f s", np.netId, (const char*)anim::Block(st.animBlock),
+             st.animKey, t, total);
+    }
+    np.seatBlock = st.animBlock, np.seatKey = st.animKey, np.seatTime = st.animTime;
+}
+
 void Peds::ApplyMirror(NetPed& np) {
     const PedSyncState& st = np.state;
     uint64_t now = NowMs();
@@ -1278,6 +1322,7 @@ void Peds::ApplyMirror(NetPed& np) {
             np.leaveTaskMs = now;
         }
         int seat = inside ? PassengerSeatOf(nv->veh, ped) : -2;
+        PlaySeatAnim(np, seat == st.seat && !np.leaveTaskMs && !(st.flags & (PedSyncState::F_LEAVING | PedSyncState::F_AIMING)));
         if (seat == st.seat) {
             if (np.leaveTaskMs) return;  // getting out: TASK_LEAVE_CAR ends a drive-by by itself
             // a drive-by: the game's gang drive-by task leans out, aims and fires at the owner's target; its shots hurt
@@ -1323,6 +1368,7 @@ void Peds::ApplyMirror(NetPed& np) {
         }
         return;
     }
+    if (np.seatBlock != kNoAnim) PlaySeatAnim(np, false);
     if (ped->InVehicle()) {
         // in before its owner, who still walks up to this car (a mission's people walk, the copy's task runs): it stays.
         // Taken for "out with no leave task", it was warped out, stood by the door and was warped in again when its owner

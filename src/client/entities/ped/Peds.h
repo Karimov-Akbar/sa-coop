@@ -91,6 +91,9 @@ struct NetPed {
     float ropeTop = 0;     // the height that rope hangs from
     uint16_t animBlock = 0xFFFF, baseBlock = 0xFFFF;  // action animation replayed on the mirror, the full-body one under it
     uint32_t animKey = 0, baseKey = 0;                // (a fight stance under punches), by block and name
+    uint16_t seatBlock = 0xFFFF;                // a script's animation its owner plays in a car, laid over the seat's here
+    uint32_t seatKey = 0;
+    float seatTime = 0;
     float animTime = 0;                         // owner's time of it in the latest state (restarts go back)
     bool animFull = false;                      // it is not partial: locomotion tasks must wait
     // mirror: its owner handed it to another player (not ours) and that game announces it under a number of its own in a
