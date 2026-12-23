@@ -86,7 +86,9 @@ struct NetPed {
     uint64_t enterTaskMs = 0, leaveTaskMs = 0;
     uint64_t jackWaitMs = 0;  // out of its car in its game while a player gets in here: since then the jack here pulls it out
     uint64_t duckMs = 0;  // its crouch last set as the owner's
-    bool hanging = false;  // its owner is in the air there (a rope, a fall): the copy is held where it is
+    bool hanging = false;  // its owner is in the air there (a fall): the copy is held where it is
+    int ropeHandle = -1;   // the copy (its script handle) that went down a SWAT rope of its own, until both are down
+    float ropeTop = 0;     // the height that rope hangs from
     uint16_t animBlock = 0xFFFF, baseBlock = 0xFFFF;  // action animation replayed on the mirror, the full-body one under it
     uint32_t animKey = 0, baseKey = 0;                // (a fight stance under punches), by block and name
     float animTime = 0;                         // owner's time of it in the latest state (restarts go back)

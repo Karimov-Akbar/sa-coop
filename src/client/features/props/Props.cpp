@@ -573,6 +573,25 @@ void Animate(Copy& c) {
     LOGD("Player %d's prop animation %s/%08X", c.from, c.p.animBlock >= 0 ? (const char*)anim::Block(c.p.animBlock) : "-", c.p.animKey);
 }
 
+// A pool cue goes with the arms of the one who holds it: POOL2 gives its animation (POOL_MED_SHOT_O with POOL_MED_SHOT)
+// its player's time every frame. By itself the copy's cue ran through the strike in a second while its owner still pulled
+// it back (22.12)
+void FollowArms(Copy& c, CPed* holder) {
+    void* clump = c.obj->RwObject();
+    if (c.p.hang != HANG_HELD || !c.animApplied || !clump || clump != c.animClump || !holder->RwObject()) return;
+    int block, idx;
+    if (!anim::Locate(c.animApplied, block, idx) || _stricmp((const char*)anim::Block(block), "POOL")) return;
+    void *cue = nullptr, *body = nullptr;
+    for (void* a = anim::First(clump); a; a = anim::Next(a))
+        if (anim::Hierarchy(a) == c.animApplied && anim::BlendDelta(a) >= 0.0f) cue = a;
+    for (void* a = anim::First(holder->RwObject()); a; a = anim::Next(a))  // CKeyGen::AppendStringToKey: the name's key and "_O"
+        if (anim::BlendDelta(a) >= 0.0f && Call<0x53CF70, uint32_t>(anim::NameKey(anim::Hierarchy(a)), "_O") == anim::NameKey(c.animApplied))
+            body = a;
+    if (!cue) return;
+    Field<float>(cue, 0x24) = body ? 0.0f : 1.0f;  // CAnimBlendAssociation::m_fSpeed
+    if (body) anim::SetCurrentTime(cue, std::min(anim::CurrentTime(body), anim::TotalTime(c.animApplied)));
+}
+
 void Apply(Copy& c) {
     CPed* holder = c.p.hang == HANG_LOOSE ? nullptr : HolderOf(c);
     if (c.p.hang != HANG_LOOSE && !holder) {  // its person is not here (out of range, not made yet): nor is the thing
@@ -619,6 +638,7 @@ void Apply(Copy& c) {
     }
     Field<float>(o, 0x15C) = c.p.scale;  // CObject::m_fScale (CObject::PreRender scales it)
     Animate(c);
+    if (holder) FollowArms(c, holder);
 }
 
 void Handle(uint8_t from, Reader& r) {
@@ -715,6 +735,12 @@ struct Reg {
     Reg() { core::RegisterModule(&Props::Instance()); }
 } g_reg;
 }  // namespace
+
+void* HeldPropCopy(uint8_t player) {
+    for (auto& [k, c] : g_copies)
+        if (c.from == player && c.p.by == BY_PLAYER && c.p.hang == HANG_HELD && Alive(c.obj, c.handle)) return c.obj;
+    return nullptr;
+}
 
 bool PropCopyHit(void* object, void* damager, float damage, int weapon) {
     for (auto& [k, c] : g_copies) {

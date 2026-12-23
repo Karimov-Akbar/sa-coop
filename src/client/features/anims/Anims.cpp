@@ -272,6 +272,7 @@ public:
             SendHit(me);
             SendActivity(me);
             ApplyActivities();
+            FollowHeld();
         }
         // after the activities came: decided before, the frame they came in let the copy's own fall in the air start
         // (CEventInAir), and its FALL_fall faded the owner's skydive out at once
@@ -299,7 +300,8 @@ public:
                 w.a.speed = r.F32();
                 // an IFP this game has not (a player's own file): the copy cannot show it and stands as it is
                 if (r.Ok() && w.a.block < 0) LOGD("Remote player %d plays an animation of a file not here (%08X)", from, block);
-                if (!r.Ok() || w.a.block < 0 || !(w.a.speed >= 0.0f && w.a.speed <= 10.0f)) w.a = Activity{};
+                if (!r.Ok() || w.a.block < 0 || !(w.a.speed >= 0.0f && w.a.speed <= 10.0f) || !std::isfinite(w.a.time)) w.a = Activity{};
+                else w.timed.Take(w.a.block, w.a.key, w.a.time, w.a.speed);
             }
             w.recvMs = NowMs();
             ++w.seq;
@@ -351,6 +353,7 @@ private:
         Activity a;
         uint64_t recvMs = 0;
         uint32_t seq = 0, appliedSeq = 0;
+        anim::Timed timed;
         void* applied = nullptr;  // the hierarchy blended on the copy
         bool overWalk = false;    // it was laid over the copy's own walk (partial, not holding it: a door's push)
     };
@@ -409,7 +412,11 @@ private:
         // a new pace goes out at most four times a second (the gym bike's changes with every tap)
         bool paced = same && std::fabs(now.speed - m_sent.speed) > 0.1f && NowMs() - m_pacedMs > 250;
         if (paced) same = false, m_pacedMs = NowMs();
-        bool restarted = same && !(now.flags & anim::F_LOOPED) && now.time + 0.25f < m_lastTime;
+        // Held by its script, which sets its time itself (POOL2's backswing is the time of a strike standing at speed 0):
+        // the time goes out as it moves, or the copy stood through the whole pull (22.12)
+        bool pulled = same && now.speed < 0.01f && std::fabs(now.time - m_sent.time) > 0.003f && NowMs() - m_pulledMs >= 50;
+        if (pulled) same = false, m_pulledMs = NowMs();
+        bool restarted = same && now.speed >= 0.01f && !(now.flags & anim::F_LOOPED) && now.time + 0.25f < m_lastTime;
         m_lastTime = on ? now.time : 0.0f;
         if (on ? same && !restarted : m_sent.block < 0) return;
         Writer w(proto::G_PLAYER_ANIM);
@@ -422,8 +429,8 @@ private:
             w.U8(now.held);
             w.F32(now.speed);
             if (paced) LOGD("Activity animation %s/%08X at speed %.2f", (const char*)anim::Block(now.block), now.key, now.speed);
-            else LOGI("Activity animation %s/%08X (%s)", (const char*)anim::Block(now.block), now.key, restarted ? "again" : "started");
-            if (!paced) m_startMs = NowMs(), m_scripted = FindTask(me, TASK_SIMPLE_NAMED_ANIM) != nullptr;
+            else if (!pulled) LOGI("Activity animation %s/%08X (%s)", (const char*)anim::Block(now.block), now.key, restarted ? "again" : "started");
+            if (!paced && !pulled) m_startMs = NowMs(), m_scripted = FindTask(me, TASK_SIMPLE_NAMED_ANIM) != nullptr;
         } else {
             w.U8(OP_ACTIVITY_END);
             LOGI("Activity animation ended");
@@ -520,11 +527,22 @@ private:
         }
     }
 
+    // an activity its owner's script holds stands at the time that script gives it, which comes 20 times a second
+    void FollowHeld() {
+        for (auto& [id, w] : m_remote) {
+            RemotePlayer* rp = w.applied && w.seq == w.appliedSeq && w.timed.Held() ? Players::Instance().Get(id) : nullptr;
+            if (!rp || !rp->ped || rp->avatar >= 0) continue;
+            for (void* a = anim::First(rp->ped->RwObject()); a; a = anim::Next(a))
+                if (anim::Hierarchy(a) == w.applied && anim::BlendDelta(a) >= 0.0f)
+                    w.timed.Put(a, anim::TotalTime(w.applied), (w.a.flags & anim::F_LOOPED) != 0, 0.0f);
+        }
+    }
+
     int m_lastGroup = -1, m_lastId = -1;
     void* m_lastHit = nullptr;  // the flinch last sent (its association while it plays)
     Activity m_sent;
     float m_lastTime = 0.0f;
-    uint64_t m_pacedMs = 0;
+    uint64_t m_pacedMs = 0, m_pulledMs = 0;
     uint64_t m_startMs = 0;    // the activity sent last began then
     bool m_scripted = false;  // ... as a script's TASK_PLAY_ANIM
 

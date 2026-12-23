@@ -28,11 +28,13 @@ public:
     bool Busy() const override { return netcheck::Running(); }
 
     void Frame(ui::Ui& ui) override {
-        widgets::Screen(ui, TR(L"Проверка связи", L"Network check"), Pic::Back3, TR(L"Enter или щелчок - выбрать", L"Return or click - select"));
+        widgets::Screen(ui, TR(L"Проверка связи",
+                               L"Connection check"), Pic::Back3, TR(L"Enter или щелчок - выбрать",
+                                                            L"Enter or click - select"));
         netcheck::Result r = netcheck::Get();
         const netcheck::Item* items[] = {&r.internet, &r.upnp, &r.firewall, &r.outer, &r.tools, &r.zerotier};
-        const std::wstring labels[] = {TR(L"Интернет", L"Internet"),         TR(L"Порт через UPnP", L"Port by UPnP"),
-                                       TR(L"Брандмауэр", L"Firewall"),       TR(L"Внешний IP", L"Outside IP"),
+        const std::wstring labels[] = {TR(L"Интернет", L"Internet"),         TR(L"Порт через UPnP", L"Port through UPnP"),
+                                       TR(L"Брандмауэр", L"Firewall"),       TR(L"Внешний IP", L"External IP"),
                                        TR(L"VPN и zapret", L"VPN and zapret"), TR(L"Узел ZeroTier", L"ZeroTier node")};
         std::vector<std::pair<std::wstring, std::wstring>> list;
         for (int i = 0; i < 6; ++i) list.push_back({labels[i], items[i]->mark == netcheck::Mark::Wait ? L"..." : items[i]->value});
@@ -46,11 +48,13 @@ public:
             if (r.canAllow && ui.Link(TR(L"Разрешить в брандмауэре", L"Allow in the firewall"), nx, ny)) {
                 if (netcheck::AllowServer()) m_asked = true;
             }
-            if (m_asked) ui.g.Wrapped(style::kBody, nx, ny + 30, nw, TR(L"Подтвердите в окне Windows, потом проверьте снова.", L"Confirm in the Windows window, then check again."), colour::kDim);
+            if (m_asked) ui.g.Wrapped(style::kBody, nx, ny + 30, nw, TR(L"Подтвердите запрос Windows, потом проверьте ещё раз.",
+                                                            L"Confirm the Windows prompt, then check again."), colour::kDim);
         } else {
-            ui.g.Wrapped(style::kBody, nx, ny, nw, TR(L"Проверяем. Это займёт до 20 секунд.", L"Checking. It takes up to 20 seconds."), colour::kDim);
+            ui.g.Wrapped(style::kBody, nx, ny, nw, TR(L"Проверяем. Это займёт до 20 секунд.",
+                                                      L"Checking. This takes up to 20 seconds."), colour::kDim);
         }
-        if (ui.Item(TR(L"Проверить снова", L"Check again"), 30, ui.H - 160, !netcheck::Running())) {
+        if (ui.Item(TR(L"Проверить ещё раз", L"Check again"), 30, ui.H - 160, !netcheck::Running())) {
             m_asked = false;
             netcheck::Run();
         }

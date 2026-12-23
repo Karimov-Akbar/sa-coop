@@ -377,9 +377,9 @@ const char* GroupName(Group g) {
         case MEN: return TR("Мужчины", "Men");
         case WOMEN: return TR("Женщины", "Women");
         case GANGS: return TR("Банды", "Gangs");
-        case SERVICE: return TR("Служба", "Service");
+        case SERVICE: return TR("Службы", "Services");
         case PACKS: return TR("Паки", "Packs");
-        case OWN: return TR("Свои", "Own");
+        case OWN: return TR("Свои", "My own");
         default: return "";
     }
 }
@@ -414,10 +414,11 @@ void LetUnusedGo(const Skin* shown) { skin::LetUnusedGo(OwnChosen(), shown ? sho
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
     if (!me) return TR("Игра ещё не началась.", "The game has not started yet.");
-    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is on.");
-    if (GetPad(0)->DisablePlayerControls) return TR("Сейчас CJ управляет игра.", "The game controls CJ right now.");
+    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is playing.");
+    if (GetPad(0)->DisablePlayerControls) return TR("Сейчас игра сама управляет CJ.", "The game is controlling CJ right now.");
     if (me->InVehicle() || me->AttachedTo()) return TR("Сначала выйдите из транспорта.", "Get out of the vehicle first.");
-    if (me->Health() <= 0.0f || !(me->PedFlags() & 1)) return TR("CJ должен стоять на земле.", "CJ must stand on the ground.");  // bIsStanding
+    if (me->Health() <= 0.0f || !(me->PedFlags() & 1)) return TR("CJ должен стоять на земле.",
+                                                            "CJ has to stand on the ground.");  // bIsStanding
     return "";
 }
 

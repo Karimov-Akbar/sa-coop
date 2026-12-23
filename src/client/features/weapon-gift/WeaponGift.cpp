@@ -84,7 +84,7 @@ void Take(const Gift& g) {
     std::string from = Net().PeerName(g.peer);
     if (g.back) {
         GiveUs(g.type, g.ammo);
-        ui::TheChat().AddSystem(Format(TR("%s вернулось к вам.", "%s came back to you."), Name(g.type)));
+        ui::TheChat().AddSystem(Format(TR("К вам вернулось оружие: %s.", "Your weapon came back to you: %s."), Name(g.type)));
         LOGI("Weapon %d x%d given to player %d came back", g.type, g.ammo, g.peer);
         return;
     }
@@ -93,8 +93,10 @@ void Take(const Gift& g) {
     if (!had || (had->type != 0 && had->type != g.type)) {
         Send(OP_BACK, g.peer, g.type, g.ammo);
         if (had)
-            ui::TheChat().AddSystem(Format(TR("%s хочет передать вам %s, но на этом месте у вас %s. Оружие вернулось к игроку.",
-                                              "%s wants to give you %s, but you carry %s in its place. The weapon went back."),
+            ui::TheChat().AddSystem(Format(TR("%s хочет передать вам оружие (%s), но это место занято (%s). Оружие "
+                                              "вернулось к игроку.",
+                                              "%s wants to give you a weapon (%s), but its slot is taken (%s). The "
+                                              "weapon went back."),
                                            from.c_str(), Name(g.type), Name(had->type)));
         LOGI("Weapon %d x%d from player %d: slot %d holds weapon %d, sent back", g.type, g.ammo, g.peer, slot,
              had ? had->type : -1);
@@ -102,7 +104,7 @@ void Take(const Gift& g) {
     }
     GiveUs(g.type, g.ammo);
     Send(OP_GOT, g.peer, g.type, g.ammo);
-    ui::TheChat().AddSystem(Format(TR("%s передаёт вам %s.", "%s gives you %s."), from.c_str(),
+    ui::TheChat().AddSystem(Format(TR("%s передаёт вам: %s.", "%s gives you: %s."), from.c_str(),
                                    WithAmmo(g.type, g.ammo, Whole(g.type, g.ammo)).c_str()));
     LOGI("Weapon %d x%d from player %d", g.type, g.ammo, g.peer);
 }
@@ -115,8 +117,10 @@ void Handle(uint8_t from, Reader& r) {
     if (!r.Ok() || from == Net().MyId() || to != Net().MyId() || type <= 0 || ammo <= 0 || ammo > kMaxAmmo) return;
     if (op == OP_GIVE && type > 46 && !Giftable(type)) {  // a mod's weapon this game has not: back, not lost on the way
         Send(OP_BACK, from, type, ammo);
-        ui::TheChat().AddSystem(Format(TR("%s хочет передать вам оружие из мода (номер %d), но в вашей игре его нет. Оружие вернулось к игроку.",
-                                          "%s wants to give you a weapon from a mod (number %d), but your game does not have it. The weapon went back."),
+        ui::TheChat().AddSystem(Format(TR("%s хочет передать вам оружие из мода (номер %d), но в вашей игре его нет. "
+                                          "Оружие вернулось к игроку.",
+                                          "%s wants to give you a modded weapon (number %d), but your game does not "
+                                          "have it. The weapon went back."),
                                        Net().PeerName(from).c_str(), type));
         LOGI("Weapon %d x%d from player %d: no such weapon here, sent back", type, ammo, from);
         return;
@@ -229,7 +233,7 @@ const char* Name(int type) {
     if (type <= 46) return TR("Оружие", "Weapon");
     // a mod's weapon has no name of ours: its number. Kept in a set, its pointer lasts (two names in one line of the chat)
     static std::set<std::string> names;
-    return names.insert(Format(TR("Оружие из мода (номер %d)", "Weapon from a mod (number %d)"), type)).first->c_str();
+    return names.insert(Format(TR("Оружие из мода (номер %d)", "Modded weapon (number %d)"), type)).first->c_str();
 }
 
 bool Give(uint8_t to, int type, int ammo, std::string& error) {
@@ -237,18 +241,19 @@ bool Give(uint8_t to, int type, int ammo, std::string& error) {
     int slot = Giftable(type) ? SlotOf(type) : -1;
     CWeapon* w = me && slot >= 0 ? &me->Weapons()[slot] : nullptr;
     if (!Net().Online() || !Net().Peers().count(to)) {
-        error = TR("Этого игрока уже нет в игре.", "That player has left.");
+        error = TR("Этот игрок уже вышел из игры.", "This player has already left.");
     } else if (!me || !flow::InSharedWorld()) {
-        error = TR("Передать оружие можно, когда вы в игре.", "You can give a weapon once you are in the game.");
+        error = TR("Оружие можно передавать только во время игры.", "You can only give weapons while you are in the game.");
     } else if (!w || w->type != type) {
-        error = TR("Этого оружия у вас уже нет.", "You no longer have that weapon.");
+        error = TR("У вас уже нет этого оружия.", "You no longer have this weapon.");
     } else {
         bool whole = Whole(type, w->ammoTotal);
         if (whole) ammo = std::max(w->ammoTotal, 1);
         if (ammo <= 0) {
-            error = TR("Введите число патронов.", "Enter the number of rounds.");
+            error = TR("Введите число патронов.", "Enter the amount of ammo.");
         } else if (!whole && ammo > w->ammoTotal) {
-            error = Format(TR("Столько патронов у вас нет: есть %d.", "You do not have that many rounds: %d."), w->ammoTotal);
+            error = Format(TR("У вас нет столько патронов. Всего их %d.",
+                              "You do not have that much ammo. You have %d."), w->ammoTotal);
         } else {
             if (whole || ammo >= w->ammoTotal) {
                 Cmd(0x0555).I(GetPedRef(me)).I(type).Run();  // REMOVE_WEAPON_FROM_CHAR
@@ -258,7 +263,8 @@ bool Give(uint8_t to, int type, int ammo, std::string& error) {
             }
             g_unsure.push_back({to, type, ammo, false});
             Send(OP_GIVE, to, type, ammo);
-            ui::TheChat().AddSystem(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s."), WithAmmo(type, ammo, whole).c_str(),
+            ui::TheChat().AddSystem(Format(TR("Вы передали оружие (%s) игроку %s.",
+                                              "You gave a weapon (%s) to %s."), WithAmmo(type, ammo, whole).c_str(),
                                            Net().PeerName(to).c_str()));
             LOGI("Weapon %d x%d to player %d", type, ammo, to);
             if (!Net().IsHost()) SaveProfileNow();

@@ -952,7 +952,7 @@ public:
             Instance().SaveNow(true);
             Instance().KeepWeaponsOfSave();
             ui::TheChat().AddSystem(TR("Хост сохранил игру. Ваши деньги, навыки и внешность тоже сохранены.",
-                                       "The host saved the game. Your money, skills and look are saved too."));
+                                       "The host has saved the game. Your money, skills and appearance are saved too."));
         });
     }
 
@@ -1057,16 +1057,20 @@ public:
                     LOGI("First visit: the gym's workout of the host's world (%d.%d) is not ours, the machines are free",
                          Global(5347), Global(5348));
                 Global(5347) = Global(5348) = Global(5349) = 0;
-                ui::TheChat().AddSystem(fresh ? TR("Хост начал новую игру. Деньги, оружие, навыки и внешность у вас тоже начинаются заново.",
-                                                   "The host started a new game. Your money, weapons, skills and look start over too.")
-                                              : TR("Вы здесь впервые. Дальше деньги, навыки и внешность у вас будут свои.",
-                                                   "You are here for the first time. From now on your money, skills and look "
-                                                   "are your own."));
+                ui::TheChat().AddSystem(fresh ? TR("Хост начал новую игру. Ваши деньги, оружие, навыки и внешность "
+                                                   "тоже начинаются с нуля.",
+                                                   "The host has started a new game. Your money, weapons, skills and "
+                                                   "appearance start from scratch too.")
+                                              : TR("Вы здесь впервые. Теперь у вас будут свои деньги, навыки и "
+                                                   "внешность.",
+                                                   "This is your first time here. From now on you have your own "
+                                                   "money, skills and appearance."));
                 m_reset = false;
             } else if (ApplyProfile(m_profile, own, boughtOwn)) {
                 LOGI("Profile applied (%zu bytes)", m_profile.size());
                 m_quietUntil = now + 5000;
-                ui::TheChat().AddSystem(TR("Загружены ваши деньги, навыки и внешность.", "Your money, skills and look are loaded."));
+                ui::TheChat().AddSystem(TR("Ваши деньги, навыки и внешность загружены.",
+                                           "Your money, skills and appearance have been loaded."));
             } else {
                 // A profile of a newer mod than this one (its version is past ours: the players went back to an older
                 // build) cannot be read here. It stays on the server as it is: the world's state played from now went
@@ -1076,10 +1080,11 @@ public:
                 LOGW("Profile rejected (%s), starting from the world's state", m_newer ? "a newer mod's: it is kept, nothing is saved"
                                                                                        : "bad format");
                 if (m_newer)
-                    ui::TheChat().AddError(TR("Ваш профиль у хоста сохранён более новой версией мода. Он останется как есть, а "
-                                              "прогресс этой игры не сохранится. Обновите мод.",
-                                              "Your profile on the host's side was saved by a newer version of the mod. It "
-                                              "stays as it is, and this game's progress will not be saved. Update the mod."));
+                    ui::TheChat().AddError(TR("Ваш профиль у хоста сохранён более новой версией мода. Он останется "
+                                              "без изменений, а прогресс этой игры не сохранится. Обновите мод.",
+                                              "Your profile on the host's side was saved by a newer version of the "
+                                              "mod. It will stay as it is, and progress from this game will not be "
+                                              "saved. Please update the mod."));
             }
             g_lookOwn = own || (!fresh && WearOwnLook(m_profile.empty()));
             if (!g_lookOwn) memcpy(g_givenKeys, me->ClothesDesc(), sizeof g_givenKeys);
@@ -1223,8 +1228,8 @@ public:
         WriteFileBytes(path, &s, sizeof s);
         GiveWeapons(GetPedRef(FindPlayerPed(0)), s.slots);
         SaveNow(true);
-        ui::TheChat().AddSystem(TR("Хост загрузил игру. Ваше оружие снова как при его сохранении.",
-                                   "The host loaded a game. Your weapons are back as they were at that save."));
+        ui::TheChat().AddSystem(TR("Хост загрузил игру. У вас снова то оружие, которое было при этом сохранении.",
+                                   "The host has loaded a save. You have the weapons you had when it was made."));
     }
 
     void SaveNow(bool always = false) {
@@ -1269,7 +1274,7 @@ void PartnerSaved() {
     if (!flow::InHostWorld() || flow::PhoneHost() || Progress::Instance().Kept()) return;
     Progress::Instance().SaveNow(true);
     ui::TheChat().AddSystem(TR("Ваши деньги, навыки и внешность сохранены и у хоста.",
-                               "Your money, skills and look are saved on the host's side too."));
+                               "Your money, skills and appearance are now saved on the host's side too."));
 }
 
 struct Reg {

@@ -55,7 +55,8 @@ void Send(uint8_t op, uint8_t to, int32_t amount) {
 void Take(const Incoming& in) {
     Mine() = (int32_t)std::min<int64_t>((int64_t)Mine() + in.amount, kMaxMoney);
     if (!in.back.empty()) {
-        ui::TheChat().AddSystem(Format(TR("Деньги не дошли до игрока %s: $%d вернулись к вам.", "The money did not reach %s: $%d came back to you."),
+        ui::TheChat().AddSystem(Format(TR("Игрок %s не получил деньги. Вам вернулись $%d.",
+                                          "%s did not get the money. $%d came back to you."),
                                        in.back.c_str(), in.amount));
         LOGI("Gift of $%d to player %d never came: given back", in.amount, in.from);
     } else if (in.share) {
@@ -138,15 +139,16 @@ bool Of(uint8_t id, int32_t& money) {
 bool Give(uint8_t to, int32_t amount, std::string& error) {
     int32_t theirs = 0;
     if (!Net().Online() || !Net().Peers().count(to)) {
-        error = TR("Этого игрока уже нет в игре.", "That player has left.");
+        error = TR("Этот игрок уже вышел из игры.", "This player has already left.");
     } else if (!core::IsPlayerReady() || !flow::InSharedWorld()) {
-        error = TR("Передать деньги можно, когда вы в игре.", "You can give money once you are in the game.");
+        error = TR("Деньги можно передавать только во время игры.", "You can only give money while you are in the game.");
     } else if (amount <= 0) {
         error = TR("Введите сумму.", "Enter an amount.");
     } else if (amount > Mine()) {
-        error = Format(TR("У вас только $%d.", "You have only $%d."), std::max(Mine(), 0));
+        error = Format(TR("У вас всего $%d.", "You only have $%d."), std::max(Mine(), 0));
     } else if (Of(to, theirs) && (int64_t)theirs + amount > kMaxMoney) {
-        error = Format(TR("У игрока %s не поместится столько: больше $%d не бывает.", "%s cannot hold that much: $%d is the most."),
+        error = Format(TR("Игрок %s не сможет взять столько: больше $%d иметь нельзя.",
+                          "%s cannot hold that much: the limit is $%d."),
                        Net().PeerName(to).c_str(), kMaxMoney);
     } else {
         Mine() -= amount;

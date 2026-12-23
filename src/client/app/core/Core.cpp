@@ -379,7 +379,8 @@ void HandleChatSubmit(const std::string& text) {
             }
             const anims::Emote* e = anims::Find((uint16_t)std::clamp(atoi(args[0].c_str()), 0, 65535));
             std::string why;
-            if (!e) ui::TheChat().AddError(Format(TR("Анимации с номером %s нет.", "There is no animation number %s."), args[0].c_str()));
+            if (!e) ui::TheChat().AddError(Format(TR("Анимации с номером %s нет.",
+                                                     "There is no animation with number %s."), args[0].c_str()));
             else if (!anims::Play(*e, why)) ui::TheChat().AddError(why);
             return;
         }
@@ -390,7 +391,7 @@ void HandleChatSubmit(const std::string& text) {
         return;
     }
     if (Net().Online()) Net().SendChat(text), anims::ChatGesture();
-    else ui::TheChat().AddError(TR("Вы не подключены. Окно SA:COOP открывается клавишей F9.",
+    else ui::TheChat().AddError(TR("Вы не подключены. Нажмите F9, чтобы открыть окно SA:COOP.",
                                    "You are not connected. Press F9 to open the SA:COOP window."));
 }
 
@@ -855,14 +856,12 @@ void Init(void* hModule) {
         LOGE("SA:COOP lies in the modloader folder (%s): modloader takes its files for the game's. The game is closed.",
              WideToUtf8(coopDir).c_str());
         MessageBoxW(nullptr,
-                    TR(L"SA:COOP лежит в папке modloader. Так игра вылетает при загрузке: modloader принимает файлы мода "
-                       L"за файлы игры.\n\n"
-                       L"Перенесите coop.asi и папку coop в папку игры, рядом с gta_sa.exe.\n\n"
-                       L"Игра сейчас закроется.",
-                       L"SA:COOP is inside the modloader folder. The game crashes on loading this way: modloader takes "
-                       L"the mod's files for the game's own.\n\n"
-                       L"Move coop.asi and the coop folder into the game folder, next to gta_sa.exe.\n\n"
-                       L"The game will close now."),
+                    TR(L"SA:COOP лежит в папке modloader. Оттуда он не работает: modloader принимает файлы мода за "
+                       L"файлы игры, и она вылетает при загрузке.\n\nПеренесите coop.asi и папку coop в папку игры, "
+                       L"рядом с gta_sa.exe.\n\nИгра сейчас закроется.",
+                       L"SA:COOP is in the modloader folder. It cannot run from there: modloader takes the mod's "
+                       L"files for the game's own, and the game crashes while loading.\n\nMove coop.asi and the coop "
+                       L"folder to the game folder, next to gta_sa.exe.\n\nThe game will now close."),
                     L"SA:COOP", MB_ICONWARNING);
         TerminateProcess(GetCurrentProcess(), 0);
         return;
@@ -879,14 +878,11 @@ void Init(void* hModule) {
     if (*(uint32_t*)0x82457C != 0x94BF) {
         LOGE("Unsupported gta_sa.exe (size %u). SA:COOP requires GTA SA 1.0 US.", (unsigned)fad.nFileSizeLow);
         MessageBoxW(nullptr,
-                    TR(L"SA:COOP работает только с GTA San Andreas версии 1.0 US.\n"
-                       L"Если игра из Steam или Rockstar Games Launcher, откатите её до 1.0 US\n"
-                       L"программой GTA SA Downgrader.\n\n"
-                       L"Пока мод выключен.",
-                       L"SA:COOP works only with GTA San Andreas 1.0 US.\n"
-                       L"If your game comes from Steam or the Rockstar Games Launcher, downgrade it to 1.0 US\n"
-                       L"with GTA SA Downgrader.\n\n"
-                       L"The mod stays off for now."),
+                    TR(L"SA:COOP работает только с GTA San Andreas версии 1.0 US.\nЕсли у вас игра из Steam или "
+                       L"Rockstar Games Launcher, откатите её до 1.0 US\nпрограммой GTA SA Downgrader.\n\nСейчас мод "
+                       L"выключен.",
+                       L"SA:COOP only works with GTA San Andreas 1.0 US.\nIf your game is from Steam or the Rockstar "
+                       L"Games Launcher, downgrade it to 1.0 US\nwith GTA SA Downgrader.\n\nThe mod is off for now."),
                     L"SA:COOP", MB_ICONWARNING);
         return;
     }
@@ -957,7 +953,8 @@ void Init(void* hModule) {
     // and the name of its signalling channel. A stream shows the chat as well.
     net.onInvite = [](const std::string&) {
         if (Net().IsHost())
-            ui::TheChat().AddSystem(TR("Код для друга готов. Он в окне F9.", "The code for your friend is ready. It is in the F9 window."));
+            ui::TheChat().AddSystem(TR("Код для друга готов. Откройте окно F9, чтобы скопировать его.",
+                                       "The code for your friend is ready. Press F9 to copy it."));
     };
 
     // auto-connect (launcher / test setups) is performed on the first main-menu frame:

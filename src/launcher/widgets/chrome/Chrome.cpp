@@ -64,8 +64,8 @@ float RowWidth(ui::Ui& ui, std::wstring_view label, std::wstring_view value) {
 }  // namespace
 
 namespace {
-// a list at x=30 ends its values before the screen's picture (384 wide in the top right corner): Ui::Row cuts a value
-// that does not fit then
+// a list at x=30 ends its values before the screen's picture (384 wide in the top right corner): Ui::Row draws a
+// value that does not fit then smaller
 float Capped(ui::Ui& ui, float w) { return std::ceil(std::min(w, ui.W - 384 - 16 - 30 + 60)); }
 }  // namespace
 
@@ -86,12 +86,6 @@ void NoteBeside(ui::Ui& ui, float listX, float listW, float listBottom, std::wst
     float x = listX + listW + 40, room = ui.W - 40 - x;
     if (room >= 240) Note(ui, x, 420, std::min(470.0f, room), title, text);
     else Note(ui, 90, listBottom + 24, 640, title, text);
-}
-
-float ValueRoom(ui::Ui& ui, float x, std::wstring_view label) {
-    // the screen's picture is 384 wide in the top right corner; the value ends where the row's label, value and gaps
-    // (RowWidth: 60 before the label, kRowGap and 60 after the value) put it
-    return ui.W - 384 - 16 - x - ui.g.Width(style::kItem, label) - 60 - kRowGap;
 }
 
 }  // namespace coop::launcher::widgets

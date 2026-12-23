@@ -338,6 +338,7 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     CPad* pad = GetPad(0);
     CPad keep = *pad;
     pad->NewState = rp->padNew, pad->OldState = rp->padOld, pad->DisablePlayerControls = 0;
+    Field<uint16_t>(pad, 0x10A) = 0;  // CPad::Mode: its buttons come in the game's own control set (Players: OwnPad)
     uint8_t& status = Field<uint8_t>(train, 0x36);  // CEntity::m_nStatus in the high 5 bits: STATUS_PLAYER is 0
     uint8_t was = status;
     status &= 7;

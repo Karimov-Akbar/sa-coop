@@ -61,8 +61,10 @@ void Apply() {
          g_waiting.size(), held);
     if (!g_told) {
         g_told = true;
-        ui::TheChat().AddSystem(TR("Сюжет хоста: у вас его прогресс. Ваше сохранение пишется с вашим, и он вернётся после игры.",
-                                   "The host's story: its progress is yours now. Your saves keep your own, and it comes back after the game."));
+        ui::TheChat().AddSystem(TR("Сейчас у вас прогресс сюжета хоста. В ваших сохранениях остаётся ваш "
+                                   "собственный, и после игры он вернётся.",
+                                   "You now have the host's story progress. Your saves keep your own, and it comes "
+                                   "back after the game."));
     }
 }
 

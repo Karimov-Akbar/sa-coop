@@ -88,7 +88,7 @@ public:
         if (m_nameDir != game::CurrentDir()) ReadName();
         widgets::Screen(ui, TR(L"Настройки", L"Options"), Pic::Back5,
                         Capturing()                    ? TR(L"Нажмите клавишу, Esc - отмена", L"Press a key, Esc - cancel")
-                        : m_section == Section::Keys ? TR(L"Enter - назначить клавишу", L"Return - set the key")
+                        : m_section == Section::Keys ? TR(L"Enter - назначить клавишу", L"Enter - set the key")
                                                      : TR(L"Стрелки влево и вправо - изменить", L"Left and right arrows - change"));
         bool consumed = Capturing() && ui.In().key;  // the key just set must not start another capture (Enter)
         if (Capturing()) Capture(ui);
@@ -134,6 +134,9 @@ public:
     }
 
 private:
+    // [game] name_tags: 0 nothing over the players' heads, 1 the name and the bars, 2 the bars alone
+    static int Tags() { return coopcfg::Get("game", "name_tags") == "2" ? 2 : coopcfg::GetBool("game", "name_tags", true) ? 1 : 0; }
+
     void ReadName() {
         m_nameDir = game::CurrentDir();
         m_name = m_nameWritten = Utf8ToWide(coopcfg::Get("player", "name", "Player"));
@@ -147,27 +150,34 @@ private:
         switch (m_section) {
         case Section::Game: {
             out.push_back({TR(L"Ник", L"Nickname"), m_name, Kind::Field});
-            row(TR(L"Язык", L"Language"), coopcfg::Get("player", "language", "ru") == "en" ? L"English" : TR(L"Русский", L"Russian"));
+            row(TR(L"Язык", L"Language"), Utf8ToWide(i18n::Name(i18n::Current())));
             bool windowed = coopcfg::GetBool("game", "windowed", false), borderless = coopcfg::GetBool("game", "borderless", false);
             row(TR(L"Экран", L"Screen"), !windowed ? TR(L"Полный экран", L"Full screen") : borderless ? TR(L"Без рамки", L"Borderless") : TR(L"В окне", L"Windowed"));
             int sw = coopcfg::GetInt("game", "width", 0), sh = coopcfg::GetInt("game", "height", 0);
-            row(TR(L"Разрешение", L"Resolution"), sw > 0 && sh > 0 ? std::to_wstring(sw) + L"x" + std::to_wstring(sh) : TR(L"Как в игре", L"The game's"));
+            row(TR(L"Разрешение", L"Resolution"), sw > 0 && sh > 0 ? std::to_wstring(sw) + L"x" + std::to_wstring(sh) : TR(L"Как в игре",
+                                                            L"As in the game"));
             row(TR(L"Заставки", L"Intro videos"), coopcfg::GetBool("game", "skip_intro", true) ? TR(L"Пропускать", L"Skip") : TR(L"Показывать", L"Show"));
-            row(TR(L"Ники над головами", L"Names over heads"), OnOff(coopcfg::GetBool("game", "name_tags", true)));
+            row(TR(L"Над головами", L"Above players"), Tags() == 2   ? TR(L"Только здоровье", L"Health only")
+                                                    : Tags() == 1 ? TR(L"Ник и здоровье", L"Name and health")
+                                                                  : TR(L"Ничего", L"Nothing"));
             bool blip = coopcfg::GetBool("game", "partner_blip", true), arrow = coopcfg::GetBool("game", "partner_arrow", true);
-            row(TR(L"Метки игроков", L"Players' marks"), !blip ? TR(L"Нет", L"None") : arrow ? TR(L"Стрелки", L"Arrows") : TR(L"Точки", L"Dots"));
-            row(TR(L"GPS к метке", L"GPS to the target"), OnOff(coopcfg::GetBool("game", "gps", true)));
+            row(TR(L"Метки игроков",
+                   L"Player markers"), !blip ? TR(L"Нет", L"None") : arrow ? TR(L"Стрелки", L"Arrows") : TR(L"Точки", L"Dots"));
+            row(TR(L"GPS к метке", L"GPS to the marker"), OnOff(coopcfg::GetBool("game", "gps", true)));
             break;
         }
         case Section::Voice: {
             row(TR(L"Голосовой чат", L"Voice chat"), OnOff(coopcfg::GetBool("voice", "enabled", true)));
             bool always = coopcfg::GetBool("voice", "always_on", false), toggle = coopcfg::GetBool("voice", "toggle", false);
-            row(TR(L"Режим", L"Mode"), always ? TR(L"Всегда", L"Always") : toggle ? TR(L"Нажать клавишу", L"Press the key") : TR(L"Держать клавишу", L"Hold the key"));
+            row(TR(L"Режим", L"Mode"), always ? TR(L"Всегда", L"Always") : toggle ? TR(L"Нажать клавишу", L"Press the key") : TR(L"Удерживать клавишу",
+                                                            L"Hold the key"));
             int key = coopcfg::GetInt("voice", "push_to_talk_key", 'B');
             out.push_back({TR(L"Клавиша", L"Key"), KeyName(key), Kind::Key, 0, key});
-            const wchar_t* const proximity[] = {TR(L"Одна громкость", L"One volume"), TR(L"Тише вдали", L"Quieter far"), TR(L"До 60 м", L"Up to 60 m")};
+            const wchar_t* const proximity[] = {TR(L"Не меняется",
+                                                   L"Same volume"), TR(L"Тише вдали",
+                                                            L"Quieter far away"), TR(L"До 60 м", L"Up to 60 m")};
             int p = std::clamp(coopcfg::GetInt("voice", "proximity", 1), 0, 2);
-            row(TR(L"По расстоянию", L"By distance"), proximity[p]);
+            row(TR(L"Громкость вдали", L"At a distance"), proximity[p]);
             int mic = coopcfg::GetInt("voice", "mic_device", -1);
             row(TR(L"Микрофон", L"Microphone"), mic >= 0 && mic < (int)m_mics.size() ? m_mics[mic] : TR(L"По умолчанию", L"Default"));
             out.push_back({TR(L"Громкость", L"Volume"), L"", Kind::Bars, std::clamp(coopcfg::GetFloat("voice", "volume", 1) / 2, 0.0f, 1.0f)});
@@ -175,7 +185,8 @@ private:
             break;
         }
         case Section::Keys: {
-            const wchar_t* labels[] = {TR(L"Чат", L"Chat"), TR(L"Пассажиром", L"As a passenger"), TR(L"Игроки", L"Players"),
+            const wchar_t* labels[] = {TR(L"Чат", L"Chat"), TR(L"Сесть пассажиром",
+                                                            L"Enter as a passenger"), TR(L"Игроки", L"Players"),
                                        TR(L"Скины", L"Skins"), TR(L"Голос", L"Voice")};
             for (int i = 0; i < 5; ++i) {
                 int key = coopcfg::GetInt(kKeys[i].section, kKeys[i].key, kKeys[i].def);
@@ -187,13 +198,15 @@ private:
             const settings::Folder* f = settings::Current();
             const auto& s = settings::Get();
             std::wstring folder = TR(L"Папка игры", L"Game folder");
-            row(folder, f ? widgets::Fit(ui, style::kItem, f->name, widgets::ValueRoom(ui, 30, folder)) : TR(L"Не выбрана", L"Not chosen"));
-            row(TR(L"Обновлять мод", L"Update the mod"), s.autoUpdate ? TR(L"Сам", L"By itself") : TR(L"Спрашивать", L"Ask"));
-            row(TR(L"После запуска", L"After the start"), s.after == settings::After::Minimize ? TR(L"Свернуть", L"Minimize")
+            row(folder, f ? f->name.c_str() : TR(L"Не выбрана", L"Not chosen"));
+            row(TR(L"Обновлять мод", L"Update the mod"), s.autoUpdate ? TR(L"Автоматически",
+                                                            L"Automatically") : TR(L"Спрашивать",
+                                                            L"Ask first"));
+            row(TR(L"После запуска", L"After launch"), s.after == settings::After::Minimize ? TR(L"Свернуть", L"Minimize")
                                                           : s.after == settings::After::Close   ? TR(L"Закрыть", L"Close")
-                                                                                                : TR(L"Оставить", L"Stay"));
+                                                                                                : TR(L"Оставить", L"Keep open"));
             row(TR(L"Статус в Discord", L"Discord status"), OnOff(coopcfg::GetBool("discord", "enabled", true)));
-            row(TR(L"Вход через Steam", L"Joining through Steam"), OnOff(coopcfg::GetBool("steam", "enabled", true)));
+            row(TR(L"Вход через Steam", L"Join through Steam"), OnOff(coopcfg::GetBool("steam", "enabled", true)));
             row(TR(L"Звуки меню", L"Menu sounds"), OnOff(s.sounds));
             out.push_back({TR(L"Громкость", L"Volume"), L"", Kind::Bars, s.volume});
             break;
@@ -218,9 +231,8 @@ private:
         case Section::Game:
             switch (row) {
             case 2: {
-                bool en = coopcfg::Get("player", "language", "ru") != "en";
-                coopcfg::Set("player", "language", en ? "en" : "ru");
-                SetEnglish(en);  // the launcher speaks the mod's language
+                i18n::Use(i18n::Next(i18n::Current(), step));  // the launcher speaks the mod's language
+                coopcfg::Set("player", "language", i18n::Code(i18n::Current()));
                 break;
             }
             case 3: {
@@ -240,7 +252,7 @@ private:
                 break;
             }
             case 5: toggle("game", "skip_intro", true); break;
-            case 6: toggle("game", "name_tags", true); break;
+            case 6: coopcfg::SetInt("game", "name_tags", (Tags() + step + 3) % 3); break;
             case 7: {
                 bool blip = coopcfg::GetBool("game", "partner_blip", true), arrow = coopcfg::GetBool("game", "partner_arrow", true);
                 int mode = !blip ? 0 : arrow ? 2 : 1;
@@ -315,7 +327,8 @@ private:
         m_capture = -1;
         if (vk == VK_ESCAPE) return;
         if (vk == VK_F9 || vk == 'U') {
-            m_keyError = TR(L"На F9 и U уже есть окна мода. Выберите другую клавишу.", L"F9 and U open the mod's windows already. Choose another key.");
+            m_keyError = TR(L"Клавиши F9 и U уже открывают окна мода. Выберите другую.",
+                            L"F9 and U already open the mod's windows. Choose another key.");
             return;
         }
         const KeyEntry& k = m_section == Section::Voice ? kKeys[4] : kKeys[row - 1];
@@ -334,15 +347,44 @@ private:
     void Notes(ui::Ui& ui, float x, float w, float bottom, int focus, const std::vector<Line>& lines) {
         const wchar_t* text = nullptr;
         if (focus == 0) text = TR(L"Стрелки влево и вправо открывают другие разделы: голос, клавиши, лаунчер.", L"The left and right arrows open the other sections: voice, keys, launcher.");
-        else if (m_section == Section::Game && focus == 3) text = TR(L"Без рамки: игра в окне на весь экран. Из неё быстро переключаться на другие программы.", L"Borderless: the game in a window as big as the screen. Switching to other programs is quick.");
-        else if (m_section == Section::Game && focus == 4) text = TR(L"«Как в игре»: разрешение берётся из настроек самой игры.", L"«The game's»: the resolution comes from the game's own settings.");
-        else if (m_section == Section::Voice && focus == 4) text = TR(L"Чем дальше напарник, тем тише его голос. При «До 60 м» дальше 60 метров и в другом помещении его не слышно.", L"The farther a partner, the quieter the voice. With «Up to 60 m» nothing is heard farther away or in another interior.");
-        else if (m_section == Section::Voice && focus == 2) text = TR(L"«Держать клавишу»: микрофон включён, пока клавиша нажата. «Нажать клавишу»: первое нажатие включает его, второе выключает.", L"«Hold the key»: the microphone is on while the key is down. «Press the key»: the first press turns it on, the next one off.");
-        else if (m_section == Section::Keys) text = TR(L"F9 открывает окно SA:COOP, а U открывает анимации. Эти две клавиши не меняются.", L"F9 opens the SA:COOP window and U the animations. These two keys stay as they are.");
+        else if (m_section == Section::Game && focus == 3) text = TR(L"Без рамки: игра идёт в окне на весь экран. Так удобнее "
+                                                            L"переключаться на другие программы.",
+                                                            L"Borderless: the game runs in a full-screen window, so "
+                                                            L"it is easier to switch to other programs.");
+        else if (m_section == Section::Game && focus == 4) text = TR(L"«Как в игре»: разрешение берётся из настроек самой игры.",
+                                                            L"\"As in the game\": the resolution comes from the "
+                                                            L"game's own settings.");
+        else if (m_section == Section::Voice && focus == 4) text = TR(L"Чем дальше напарник, тем тише его голос. С настройкой "
+                                                            L"«До 60 м» его не слышно дальше 60 метров и из другого "
+                                                            L"помещения.",
+                                                            L"The farther away a partner is, the quieter their voice. "
+                                                            L"With \"Up to 60 m\" you do not hear them from farther "
+                                                            L"away or from another interior.");
+        else if (m_section == Section::Voice && focus == 2) text = TR(L"«Удерживать клавишу»: микрофон работает, пока клавиша "
+                                                            L"зажата. «Нажать клавишу»: первое нажатие включает "
+                                                            L"микрофон, второе выключает.",
+                                                            L"\"Hold the key\": the microphone works while the key is "
+                                                            L"held. \"Press the key\": the first press turns the "
+                                                            L"microphone on, the second one turns it off.");
+        else if (m_section == Section::Keys) text = TR(L"F9 открывает окно SA:COOP, U открывает анимации. Эти клавиши "
+                                                       L"изменить нельзя.",
+                                                       L"F9 opens the SA:COOP window, U opens the animations. These "
+                                                       L"keys cannot be changed.");
         else if (m_section == Section::Launcher && focus == 4) text = TR(L"Друзья в Discord видят, что вы играете в SA:COOP.", L"Friends in Discord see that you play SA:COOP.");
-        else if (m_section == Section::Launcher && focus == 5) text = TR(L"Хост зовёт друга приглашением Steam, и его игра входит сама. Steam при этом показывает в профиле игру «Spacewar».", L"The host invites a friend from Steam, and the friend's game joins by itself. Steam shows the game «Spacewar» in the profile meanwhile.");
-        else if (m_section == Section::Launcher && focus == 2) text = TR(L"«Сам»: новая версия ставится при запуске лаунчера, если игра закрыта. «Спрашивать»: только по кнопке «Обновить».", L"«By itself»: a new version goes in when the launcher starts and the game is closed. «Ask»: only by the «Update» button.");
-        else if (m_section != Section::Launcher) text = TR(L"Изменения заработают при следующем запуске игры.", L"Changes work from the next start of the game.");
+        else if (m_section == Section::Launcher && focus == 5) text = TR(L"Хост приглашает друга через Steam, и игра друга "
+                                                            L"подключается сама. В это время в профиле Steam видна "
+                                                            L"игра «Spacewar».",
+                                                            L"The host invites a friend through Steam, and the "
+                                                            L"friend's game joins by itself. Meanwhile the Steam "
+                                                            L"profile shows the game \"Spacewar\".");
+        else if (m_section == Section::Launcher && focus == 2) text = TR(L"«Автоматически»: новая версия ставится при запуске "
+                                                            L"лаунчера, если игра закрыта. «Спрашивать»: только после "
+                                                            L"нажатия «Обновить».",
+                                                            L"\"Automatically\": a new version is installed when the "
+                                                            L"launcher starts and the game is closed. \"Ask first\": "
+                                                            L"only after you press \"Update\".");
+        else if (m_section != Section::Launcher) text = TR(L"Изменения вступят в силу при следующем запуске игры.",
+                                                           L"Changes take effect the next time the game starts.");
         if (!text) return;
         std::wstring title = focus < (int)lines.size() ? lines[focus].label : lines[0].label;
         widgets::NoteBeside(ui, x, w, bottom + (m_keyError.empty() ? 0 : 30), title, text);

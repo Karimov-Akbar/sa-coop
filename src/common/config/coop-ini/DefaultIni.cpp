@@ -2,20 +2,21 @@
 
 #include <windows.h>
 
+#include "common/lib/i18n/I18n.h"
 #include "common/lib/util/Util.h"
 
 namespace coop::coopini {
 
 void WriteDefault(const std::wstring& path) {
-    bool ru = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;  // a new install speaks the language of Windows
+    i18n::Lang lang = i18n::OfSystem(GetUserDefaultUILanguage());  // a new install speaks the language of Windows
     std::string text =
         std::string("; Настройки SA:COOP (файл в кодировке UTF-8). Ник, адрес и пароль проще менять в игре, в окне F9.\r\n"
                     "\r\n"
                     "[player]\r\n"
                     "; Ник: до 20 символов (буквы, цифры, знаки _-.[])\r\n") +
-        (ru ? "name = Игрок\r\n" : "name = Player\r\n") +
-        "; Язык окна F9, чата и подсказок: ru или en. Переключается и в окне F9.\r\n"
-        "language = " + (ru ? "ru" : "en") + "\r\n"
+        (lang == i18n::Lang::Ru ? "name = Игрок\r\n" : "name = Player\r\n") +
+        "; Язык окна F9, чата и подсказок: ru, en, pt, es, zh, id, pl, de, uk, tr или fr. Переключается и в окне F9.\r\n"
+        "language = " + i18n::Code(lang) + "\r\n"
         "\r\n"
         "[connect]\r\n"
         "; Поставьте 1, чтобы подключаться сразу при запуске игры, без окна F9.\r\n"

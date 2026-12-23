@@ -457,8 +457,10 @@ bool Board(CVehicle* only) {
     g_behindMs = 0;
     Unseen(me, place.hidden);
     ShareAboard(true, nv->handle, o.x, o.y, o.z, side, range, weapon, place.hidden, sit ? place.pose : 0);
-    ui::TheChat().AddSystem(TR("Вы на борту. Клавиша посадки в машину высадит вас. Клавиша смены камеры меняет вид.",
-                               "You are aboard. The enter key takes you off. The camera change key changes the view."));
+    ui::TheChat().AddSystem(TR("Вы на борту. Чтобы сойти, нажмите клавишу посадки в машину. Вид меняет клавиша смены "
+                               "камеры.",
+                               "You are on board. Press the enter vehicle key to get off. The camera key changes the "
+                               "view."));
     LOGI("Aboard %04X (model %d) at %.2f,%.2f,%.2f%s%s", nv->netId, nv->model, o.x, o.y, o.z, place.hidden ? ", hidden inside" : "",
          sit ? (place.pose == 2 ? ", seated on a bench" : ", seated") : "");
     return true;
@@ -498,8 +500,10 @@ bool StandOn() {
     g_ride.standing = true;
     g_behindMs = 0;
     ShareAboard(true, nv->handle, o.x, o.y, o.z, 0, 360.0f, weapon, false, 0);
-    ui::TheChat().AddSystem(TR("Вы держитесь за машину. Клавиша посадки в машину отпустит вас. Клавиша смены камеры меняет вид.",
-                               "You hold on to the vehicle. The enter key lets go. The camera change key changes the view."));
+    ui::TheChat().AddSystem(TR("Вы держитесь за машину. Чтобы отпустить её, нажмите клавишу посадки в машину. Вид "
+                               "меняет клавиша смены камеры.",
+                               "You are holding on to the vehicle. Press the enter vehicle key to let go. The camera "
+                               "key changes the view."));
     LOGI("On vehicle %04X (model %d) where he stands: %.2f,%.2f,%.2f", nv->netId, nv->model, o.x, o.y, o.z);
     return true;
 }

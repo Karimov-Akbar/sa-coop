@@ -29,6 +29,11 @@ void Host(int slot, uint16_t port, const std::string& password);  // slot 0 = cu
 // steamHost: through Steam to that player's game (a Steam invite, features/steam-join); 0: by the code's or the address's own
 // ways
 void Join(const std::string& host, uint16_t port, const std::string& password, uint64_t steamHost = 0);
+// partner: the last join ended because the host's world did not pass the check (save::Check), and its player may take that
+// world all the same: it came by a code, an address or Steam, so the player knows the host. A host of the list of open
+// games is a stranger: no such offer. LoadAnyway joins the same way again, and that session's worlds load unchecked.
+bool CanLoadAnyway();
+void LoadAnyway();
 void Leave();
 void SaveConnectSettings();  // the menu's choices (nickname, mode, address, language, the host's options, keys) to coop.ini
 
@@ -44,6 +49,10 @@ void OnWorldReceived(const std::vector<uint8_t>& data, bool progress);
 // fit this game. A world that came while the game had none of its own (the main menu before the first game: no models,
 // no pools, no tags yet) is checked here, where the game has them.
 bool LoadMayStart();
+// partner: a garage's number in the host's game by its number here and back (the host's mods may have more of them, and the
+// numbers on the network are the host's). -1: this game has no such garage.
+int HostGarage(int own);
+int OwnGarage(int host);
 // the game closes: the host's server stops as on a disconnect
 void OnGameExit();
 void RequestFreshWorld();  // host: the server asked for a fresh snapshot

@@ -140,6 +140,30 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
     CallMethod<0x506F40>((void*)0xB6BC90, fixed ? 149 : 145, fixed ? 31 : (int)b.weapon, source);  // AudioEngine.ReportWeaponEvent
 }
 
+// A minigun's firing loop that its owner's gun does not feed any more. The gun's sound entity (CPed +0x394) stops it 0.3 s
+// after the last shot (CAEWeaponAudioEntity::UpdateParameters, 0x504CFB). Two players with the same build of mods heard it
+// go on for good, CJ standing with the barrels still, and only the pause menu silenced it (20.12). Why it goes on is not
+// known: the line in the log tells which of the two it is, shots still coming in or the entity asked no more.
+void StopStuckMinigun(CPed* ped, uint32_t& since) {
+    constexpr int kAudio = 0x394;  // CAEPedWeaponAudioEntity: the loop is on +0x7D, its state +0x7F, its last shot +0x90
+    void* intel = ped->Intelligence();
+    auto task = [intel](int type) { return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, type); };  // FindActiveTaskByType
+    if (!Field<uint8_t>(ped, kAudio + 0x7D) || ped->AttachedTo() || task(1017) || task(1022)) {  // USE_GUN, GANG_DRIVEBY
+        since = 0;
+        return;
+    }
+    uint32_t now = TimeMs();  // the game's: it stands in the pause menu, as the loop's own 0.3 s do
+    if (!since) since = now;
+    if (now - since < 1000) return;
+    LOGW("A minigun's loop went on with no shots: stopped (%s, gun %d, state %d, last fed %d ms ago)",
+         ped == (CPed*)FindPlayerPed(0) ? "ours" : "a copy", ped->ActiveWeapon().type, Field<uint8_t>(ped, kAudio + 0x7F),
+         (int)(now - Field<uint32_t>(ped, kAudio + 0x90)));
+    CallMethod<0x4EFCD0>((void*)0xB62CB0, (void*)((uint8_t*)ped + kAudio), (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
+    Field<uint8_t>(ped, kAudio + 0x7D) = 0;
+    Field<uint8_t>(ped, kAudio + 0x7F) = 3;  // stopped
+    since = 0;
+}
+
 class Shots : public Module {
 public:
     const char* Name() const override { return "Shots"; }
@@ -156,6 +180,11 @@ public:
     }
     void OnPostProcess() override {
         if (!Net().Online()) return g_ours.clear();
+        if (core::IsPlayerReady()) {
+            StopStuckMinigun(FindPlayerPed(0), m_loopSince[0xFF]);
+            for (const auto& [id, rp] : Players::Instance().All())
+                if (rp.ped) StopStuckMinigun(rp.ped, m_loopSince[id]);
+        }
         if (!g_ours.empty()) {
             Writer w(proto::G_BULLET);
             w.U8((uint8_t)g_ours.size());
@@ -181,6 +210,9 @@ public:
         static Shots s;
         return s;
     }
+
+private:
+    std::map<uint8_t, uint32_t> m_loopSince;  // since when each player's minigun sounds with no shots; 0xFF: ours
 };
 
 struct Reg {

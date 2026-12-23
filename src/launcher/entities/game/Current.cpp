@@ -49,7 +49,7 @@ void Recheck() {
     g_dir = f ? f->path : L"";
     g_check = Inspect(g_dir);
     Ini ini;
-    if (!g_dir.empty() && ini.Load(CoopDir(g_dir) + L"coop.ini")) SetEnglish(ToLower(ini.Get("player", "language", "ru")) == "en");
+    if (!g_dir.empty() && ini.Load(CoopDir(g_dir) + L"coop.ini")) i18n::Use(i18n::FromCode(ini.Get("player", "language", "ru")));
 }
 
 }  // namespace coop::launcher::game

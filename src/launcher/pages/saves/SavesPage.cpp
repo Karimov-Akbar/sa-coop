@@ -31,8 +31,9 @@ public:
     int FirstFocus() const override { return m_first; }
 
     void Frame(ui::Ui& ui) override {
-        widgets::Screen(ui, TR(L"Сохранения", L"Saves"), Pic::Back7, TR(L"Enter или щелчок - выбрать", L"Return or click - select"));
-        std::vector<std::pair<std::wstring, std::wstring>> list;
+        widgets::Screen(ui, TR(L"Сохранения", L"Saves"), Pic::Back7, TR(L"Enter или щелчок - выбрать",
+                                                            L"Enter or click - select"));
+        std::vector<std::pair<std::wstring, std::wstring>> list, sizes;
         for (int r = 0; r < kRows; ++r) {
             int slot = SlotOfRow(r);
             std::wstring label = r < 8 ? TR(L"Слот ", L"Slot ") + std::to_wstring(slot) : saves::SlotLabel(slot, m_slots);
@@ -41,10 +42,13 @@ public:
                 const saves::Slot& s = m_slots[r];
                 value = !s.exists ? TR(L"Пусто", L"Empty") : s.title.empty() ? L" " : Utf8ToWide(s.title);
             }
-            // a long title is cut, so the details beside the rows have room (they ran past the window's edge, 09.12)
-            list.push_back({label, value.empty() ? L" " : widgets::Fit(ui, style::kItem, value, 470)});
+            if (value.empty()) value = L" ";
+            // a long title does not widen the rows, so the details beside them have room (they ran past the window's edge,
+            // 09.12): the row draws it smaller
+            sizes.push_back({label, widgets::Fit(ui, style::kItem, value, 470)});
+            list.push_back({std::move(label), std::move(value)});
         }
-        const float x = 30, top = 136, w = widgets::RowsWidth(ui, list), h = ui.ItemHeight();
+        const float x = 30, top = 136, w = widgets::RowsWidth(ui, sizes), h = ui.ItemHeight();
         int current = coopcfg::GetInt("connect", "load_slot", 0);
         for (int r = 0; r < kRows; ++r) {
             int slot = SlotOfRow(r);
@@ -84,18 +88,21 @@ private:
             if (!partners.empty()) {
                 std::wstring names;
                 for (auto& p : partners) names += (names.empty() ? L"" : L", ") + p;
-                y += g.Wrapped(style::kBody, x, y, w, TR(L"Профили напарников: ", L"Partners' profiles: ") + names, colour::kGray) + 8;
+                y += g.Wrapped(style::kBody, x, y, w, TR(L"Профили напарников: ",
+                                                         L"Partner profiles: ") + names, colour::kGray) + 8;
             }
         }
         const std::vector<saves::Copy>& copies = m_versions[m_shown];
         if (copies.empty()) return;
-        g.Text(style::kLabel, x, y, TR(L"Копии перед игрой", L"Copies before a game"), colour::kSelected);
+        g.Text(style::kLabel, x, y, TR(L"Резервные копии", L"Backups"), colour::kSelected);
         y += g.LineHeight(style::kLabel) + 8;
         for (size_t i = 0; i < copies.size() && i < 3; ++i) {
-            if (ui.Link(TR(L"Вернуть: ", L"Put back: ") + saves::When(copies[i].time), x, y)) {
+            if (ui.Link(TR(L"Восстановить: ", L"Restore: ") + saves::When(copies[i].time), x, y)) {
                 bool ok = saves::Restore(copies[i], s.number, game::UserFiles(dir), dir);
-                m_message = ok ? TR(L"Слот ", L"Slot ") + std::to_wstring(s.number) + TR(L" возвращён. Прежнее сохранение тоже лежит в копиях.", L" is back. The save it had is among the copies too.")
-                               : TR(L"Не получилось вернуть копию.", L"The copy did not go back.");
+                m_message = ok ? TR(L"Слот ", L"Slot ") + std::to_wstring(s.number) + TR(L" восстановлен. Прежнее сохранение тоже есть в копиях.",
+                                                            L" is restored. The previous save is among the backups "
+                                                            L"too.")
+                               : TR(L"Не удалось восстановить копию.", L"Could not restore the backup.");
                 Read();
                 ui.Again();
                 return;

@@ -84,6 +84,10 @@ constexpr uintptr_t kVision = 0xC402B8;
 // its sniper shots shake the camera (CamShakeNoPos: TheCamera +0x12C force, +0x5C start) and every gun the pads
 constexpr uintptr_t kCamShake = addr::TheCamera + 0x12C, kCamShakeStart = addr::TheCamera + 0x5C;
 
+// CPad::Mode, the control set. The game's is 0; GInput puts its second one here (ControlsSet=2, GTA IV's: a gun fires with
+// R2 and aims with L2, R2 and L2 drive) and reads the buttons by it in the CPad functions it replaces.
+uint16_t& PadMode(CPad* pad) { return Field<uint16_t>(pad, 0x10A); }
+
 struct LocalContext {
     uint8_t stats[kStatsKeptSize];
     uint8_t showUpdateStats;
@@ -162,6 +166,7 @@ void ApplyRemote(RemotePlayer& rp) {
     CPad* p1 = GetPad(1);
     p0->NewState = p1->NewState = rp.padNew;
     p0->OldState = p1->OldState = rp.padOld;
+    PadMode(p0) = PadMode(p1) = 0;  // its buttons come as the game's own set has them (OwnPad), whichever set ours is
     // its owner's activity holds it (a fall, a parachute, a script's animation): there its pad moves nothing either. Nor in
     // a script person's place: the owner's buttons play the second player's pool there, not this ped
     if (rp.animHeld || rp.avatar >= 0) p0->NewState = p1->NewState = p0->OldState = p1->OldState = CControllerState{};
@@ -1066,6 +1071,29 @@ uint8_t WantedLevel(CPlayerPed* me) {
 // 0 only for the dead: the states of a driver and a passenger carry no flags, and their death is read from it
 uint8_t HealthByte(CPlayerPed* me) { return me->Health() > 0.0f ? std::max<uint8_t>(ClampByte(me->Health()), 1) : 0; }
 
+// Our player's buttons as the game's own control set has them. With GInput's second set they went over as they were, and
+// each game read the other player's by its own set: the copy neither aimed nor fired on foot, so one gamepad in the
+// game hid the shots of both (issue #217; from a vehicle the bullets go by G_BULLET). The game's own functions, GInput's
+// then, say what the buttons do here.
+PadState OwnPad(CPlayerPed* me) {
+    CPad* pad = GetPad(0);
+    PadState p = PadState::From(pad->NewState);
+    if (PadMode(pad) == 0) return p;
+    auto set = [&p](uint16_t button, bool down) { p.buttons = down ? p.buttons | button : p.buttons & ~button; };
+    p.buttons &= ~(PadState::B_LS1 | PadState::B_LS2 | PadState::B_RS2);
+    if (!me->InVehicle()) {
+        void* info = Call<0x743C60, void*>(me->ActiveWeapon().type, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo
+        if (info && Field<int32_t>(info, 0) != 0)  // not a melee weapon: those hit with the same button in both sets
+            set(PadState::B_CIRCLE, CallMethod<0x540180, int>(pad, (CPed*)me) != 0);  // CPad::GetWeapon
+        set(PadState::B_RS1, CallMethod<0x540670, bool>(pad));                        // CPad::GetTarget
+    } else if (me->Vehicle() && me->Vehicle()->Driver() == me) {  // a passenger leans out with R1 in both (AimFromSeat)
+        set(PadState::B_CROSS, CallMethod<0x5403F0, int16_t>(pad) != 0);   // CPad::GetAccelerate
+        set(PadState::B_SQUARE, CallMethod<0x540080, int16_t>(pad) != 0);  // CPad::GetBrake
+        set(PadState::B_RS1, CallMethod<0x540040, int16_t>(pad) != 0);     // CPad::GetHandBrake
+    }
+    return p;
+}
+
 void FillCommon(OnFootState& st, CPlayerPed* me) {
     st.health = HealthByte(me);
     st.wanted = WantedLevel(me);
@@ -1075,7 +1103,7 @@ void FillCommon(OnFootState& st, CPlayerPed* me) {
     st.ammo = (uint16_t)std::clamp(w.ammoTotal, 0, 65535);
     st.area = PlayerArea(me);
     CPad* pad = GetPad(0);
-    if (pad->DisablePlayerControls == 0 && !game::MenuActive()) st.pad = PadState::From(pad->NewState);
+    if (pad->DisablePlayerControls == 0 && !game::MenuActive()) st.pad = OwnPad(me);
     // a passenger aims out of the window with the mouse's look button, which the pad state has not: R1 (PassengerDriveBy)
     if (me->InVehicle() && me->Vehicle() && me->Vehicle()->Driver() != me && pad->NewState.m_bVehicleMouseLook)
         st.pad.buttons |= PadState::B_RS1;
@@ -1878,7 +1906,8 @@ void Players::HandleTeleport(uint8_t from, Reader& r) {
     }
     LightArea(area, pos);
     if (const RemotePlayer* rp = by) UseStreetDoor(area, pos, rp->streetPos.x != 0.0f ? rp->streetPos : was);
-    ui::TheChat().AddSystem(Format(TR("Игрок %s переместил вас к себе.", "%s brought you over."), Net().PeerName(from).c_str()));
+    ui::TheChat().AddSystem(Format(TR("Игрок %s переместил вас к себе.",
+                                      "%s teleported you over."), Net().PeerName(from).c_str()));
 }
 
 // The copy in a script person's place (RemotePlayer::avatar): where that one stands and faces, and the animation it
@@ -1901,8 +1930,10 @@ bool FollowAvatar(RemotePlayer& rp) {
         if (anim::Hierarchy(a) == h && anim::BlendDelta(a) >= 0.0f) mine = a;
     if (!mine) mine = anim::Blend(clump, h, anim::Flags(best), 8.0f);
     if (mine) {
-        Field<float>(mine, 0x24) = Field<float>(best, 0x24);  // CAnimBlendAssociation::m_fSpeed
-        if (std::fabs(anim::CurrentTime(mine) - anim::CurrentTime(best)) > 0.1f) anim::SetCurrentTime(mine, anim::CurrentTime(best));
+        float speed = Field<float>(best, 0x24), off = std::fabs(anim::CurrentTime(mine) - anim::CurrentTime(best));
+        Field<float>(mine, 0x24) = speed;  // CAnimBlendAssociation::m_fSpeed
+        // held by its script, which sets its time itself (the backswing at the pool table, 0.42 s in all): exactly there
+        if (off > (speed < 0.01f ? 0.001f : 0.1f)) anim::SetCurrentTime(mine, anim::CurrentTime(best));
     }
     rp.avatarAnim = h;
     return true;
@@ -2067,6 +2098,7 @@ void Players::ApplyState(RemotePlayer& rp) {
     if (rp.avatar >= 0 && FollowAvatar(rp)) return;
 
     ped->Health() = (float)st.health;
+    rp.armourFull = std::max(rp.armourFull, st.armour);
     ped->Armour() = (float)st.armour;
     if (st.area == 0) {
         rp.streetPos = st.pos;
@@ -2846,7 +2878,7 @@ void Players::SendLocalState() {
     st.moveState = (uint8_t)me->MoveState();
     st.wanted = WantedLevel(me);
     CPad* pad = GetPad(0);
-    if (pad->DisablePlayerControls == 0 && !game::MenuActive()) st.pad = PadState::From(pad->NewState);
+    if (pad->DisablePlayerControls == 0 && !game::MenuActive()) st.pad = OwnPad(me);
     CameraState& c = st.cam;
     c.mode = cam::Mode();
     c.weaponMode = cam::WeaponMode();
@@ -2967,7 +2999,8 @@ void Players::FollowHost() {
         if (!ModelReady(370)) return;  // the jetpack's model, in a frame or two
         m_jetpackGiven = true;
         Cmd(0x07A7).I(GetPedRef(me)).Run();  // TASK_JETPACK
-        ui::TheChat().AddSystem(TR("У вас тоже реактивный ранец. Летите за хостом.", "You have a jetpack too. Fly after the host."));
+        ui::TheChat().AddSystem(TR("Вам тоже выдан реактивный ранец. Летите за хостом.",
+                                   "You have a jetpack too. Follow the host."));
         LOGI("The host flies with a jetpack (%s): one for the partner too", mission.c_str());
         return;
     }
@@ -3013,11 +3046,16 @@ void Players::FollowHost() {
     m_bikeFor = GetVehicleRef(hv);  // once it stands: a failed try (no room, the model loading) tries again
     Cmd(0x036A).I(GetPedRef(me)).I(car).Run();  // WARP_CHAR_INTO_CAR
     Cmd(0x01C3).I(car).Run();                   // MARK_CAR_AS_NO_LONGER_NEEDED: an ordinary vehicle from now on
-    ui::TheChat().AddSystem(type == VEHICLE_TYPE_PLANE ? TR("У хоста нет места. Вот ваш самолёт.", "No seat with the host. Here is your plane.")
-                            : type == VEHICLE_TYPE_HELI ? TR("У хоста нет места. Вот ваш вертолёт.", "No seat with the host. Here is your helicopter.")
-                            : type == VEHICLE_TYPE_BMX ? TR("У хоста нет места. Вот ваш велосипед.", "No seat with the host. Here is your bicycle.")
-                            : hv->IsBike()           ? TR("У хоста нет места. Вот ваш мотоцикл.", "No seat with the host. Here is your motorbike.")
-                                                     : TR("У хоста нет места. Вот ваша машина.", "No seat with the host. Here is your vehicle."));
+    ui::TheChat().AddSystem(type == VEHICLE_TYPE_PLANE ? TR("Рядом с хостом нет места. Вот ваш самолёт.",
+                                                            "There is no room with the host. Here is your plane.")
+                            : type == VEHICLE_TYPE_HELI ? TR("Рядом с хостом нет места. Вот ваш вертолёт.",
+                                                            "There is no room with the host. Here is your helicopter.")
+                            : type == VEHICLE_TYPE_BMX ? TR("Рядом с хостом нет места. Вот ваш велосипед.",
+                                                            "There is no room with the host. Here is your bicycle.")
+                            : hv->IsBike()           ? TR("Рядом с хостом нет места. Вот ваш мотоцикл.",
+                                                          "There is no room with the host. Here is your motorbike.")
+                                                     : TR("Рядом с хостом нет места. Вот ваша машина.",
+                                                          "There is no room with the host. Here is your vehicle."));
     LOGI("The host is in a vehicle with no seat for us (model %d): one for the partner too, we sit in it", model);
 }
 
@@ -3046,7 +3084,8 @@ bool Players::SeatWithFirst(int model, int rank) {
     if (ahead >= open.size()) return false;
     int seat = open[ahead];
     Cmd(0x0430).I(GetPedRef(me)).I(nv->handle).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
-    ui::TheChat().AddSystem(Format(TR("У хоста нет места. Вы едете с игроком %s.", "No seat with the host. You ride with %s."),
+    ui::TheChat().AddSystem(Format(TR("Рядом с хостом нет места. Вы едете с игроком %s.",
+                                      "There is no room with the host. You are riding with %s."),
                                    Net().PeerName(first->id).c_str()));
     LOGI("The host is in a vehicle with no seat for us (model %d): we ride in the first partner's (seat %d)", model, seat);
     return true;
@@ -3089,6 +3128,14 @@ void Players::DrawWeaponIcons() {
     }
 }
 
+// A player's full health grows from 100 to 176 with its stat 24 (CStats::GetFatAndMuscleModifier, 0x559E07): the bar
+// over its head stood full until it fell below 100 (issue #219).
+static float FullHealth(const RemotePlayer& rp) {
+    float stat = 0.0f;
+    if (rp.stats.size() == kStatsBlockSize) memcpy(&stat, &rp.stats[0xB79380 - kStatsBlock + 24 * 4], sizeof stat);
+    return std::min(255.0f, std::max(100.0f, stat * 0.001f * Ref<float>(0x8CDE78)));  // in this order a NaN gives 100
+}
+
 void Players::DrawNameTag(RemotePlayer& rp) {
     float sx, sy, alpha;
     if (!TagAnchor(rp, sx, sy, alpha)) return;
@@ -3098,15 +3145,16 @@ void Players::DrawNameTag(RemotePlayer& rp) {
     if (NowMs() - rp.heardMs < 300) name = ui::TalkingMark() + name;  // talking right now
     uint32_t nameColor = NameColour(rp.id);
     float lh = g.LineHeight(ui::FONT_SMALL);
-    g.Text(ui::FONT_SMALL, sx, sy - lh - 8 * s, name, ui::WithAlpha(nameColor, alpha), ui::TEXT_CENTER | ui::TEXT_OUTLINE);
+    if (Cfg().nameTags != Cfg().TAGS_HEALTH)
+        g.Text(ui::FONT_SMALL, sx, sy - lh - 8 * s, name, ui::WithAlpha(nameColor, alpha), ui::TEXT_CENTER | ui::TEXT_OUTLINE);
     float bw = 64 * s, bh = 6 * s;
     float bx = sx - bw / 2, by = sy - 6 * s;
-    float hp = std::clamp(rp.ped->Health() / 100.0f, 0.0f, 1.0f);
+    float hp = std::clamp(rp.ped->Health() / FullHealth(rp), 0.0f, 1.0f);
     g.Rect(bx - 1, by - 1, bw + 2, bh + 2, ui::WithAlpha(0xFF000000, alpha));
     g.Rect(bx, by, bw, bh, ui::WithAlpha(0xFF501414, alpha));
     g.Rect(bx, by, bw * hp, bh, ui::WithAlpha(0xFFDC3232, alpha));
     if (rp.ped->Armour() > 0) {
-        float ar = std::clamp(rp.ped->Armour() / 100.0f, 0.0f, 1.0f);
+        float ar = std::clamp(rp.ped->Armour() / rp.armourFull, 0.0f, 1.0f);
         by -= bh + 3 * s;
         g.Rect(bx - 1, by - 1, bw + 2, bh + 2, ui::WithAlpha(0xFF000000, alpha));
         g.Rect(bx, by, bw, bh, ui::WithAlpha(0xFF3C3C3C, alpha));
@@ -3138,12 +3186,14 @@ bool Players::OnCommand(const std::string& cmd, const std::vector<std::string>& 
         if (colour == "default" || colour == "off") colour.clear();
         if (!colour.empty() && BlipColour(colour) < 0) {
             ui::TheChat().AddError(TR("Цвет метки: white, red, green, blue, yellow, RRGGBB или default.",
-                                      "The mark's colour: white, red, green, blue, yellow, RRGGBB or default."));
+                                      "Marker colour: white, red, green, blue, yellow, RRGGBB or default."));
             return true;
         }
         SetMarkColour(colour);
-        ui::TheChat().AddSystem(colour.empty() ? TR("Ваша метка у напарника снова обычного цвета.", "Your mark has its usual colour for your partner again.")
-                                               : Format(TR("Ваша метка у напарника теперь %s.", "Your mark is %s for your partner now."), colour.c_str()));
+        ui::TheChat().AddSystem(colour.empty() ? TR("Напарник снова видит вашу метку обычным цветом.",
+                                                    "Your partner sees your marker in its usual colour again.")
+                                               : Format(TR("Напарник теперь видит вашу метку таким цветом: %s.",
+                                                           "Your partner now sees your marker in this colour: %s."), colour.c_str()));
         return true;
     }
     return false;  // /tp and /tphere: requests (Teleport.cpp), carried out here once the other player says yes
@@ -3157,23 +3207,23 @@ bool Players::TeleportAllowed(const RemotePlayer& other, bool bring) {
     if (!bring && other.state.area != 0) {
         if (other.id != Net().HostId() || !HostMissionRecent(0)) {
             ui::TheChat().AddError(TR("Нельзя переместиться к напарнику, пока он в здании.",
-                                      "You cannot go over to your partner while they are inside a building."));
+                                      "You cannot teleport to your partner while they are inside a building."));
             return false;
         }
         if (me->InVehicle()) {
-            ui::TheChat().AddError(TR("Выйдите из машины, чтобы переместиться к напарнику в здание.",
-                                      "Get out of the vehicle to go over to your partner inside a building."));
+            ui::TheChat().AddError(TR("Чтобы переместиться к напарнику в здание, сначала выйдите из машины.",
+                                      "Get out of the vehicle first to teleport to your partner inside a building."));
             return false;
         }
     }
     if (bring && PlayerArea(me) != 0) {
-        ui::TheChat().AddError(TR("Нельзя позвать напарника к себе, пока вы в здании.",
-                                  "You cannot bring your partner over while you are inside a building."));
+        ui::TheChat().AddError(TR("Нельзя переместить напарника к себе, пока вы в здании.",
+                                  "You cannot teleport your partner to you while you are inside a building."));
         return false;
     }
     if (bring && OwnCarFrozen()) {
-        ui::TheChat().AddError(TR("Сейчас позвать напарника к себе нельзя: миссия держит вас на месте.",
-                                  "You cannot bring your partner over now: the mission holds you in place."));
+        ui::TheChat().AddError(TR("Сейчас нельзя переместить напарника к себе: миссия держит вас на месте.",
+                                  "You cannot teleport your partner to you now: the mission is holding you in place."));
         return false;
     }
     return true;
@@ -3187,7 +3237,8 @@ bool OwnCarFrozen() {
 
 void Players::GoToPlayer(const RemotePlayer& other) {
     GoTo(other, other.state.pos + CVector{1.0f, Net().Peers().size() > 1 ? (float)Net().MyId() : 0.0f, 0});  // two going at once
-    ui::TheChat().AddSystem(Format(TR("Вы переместились к %s.", "You went over to %s."), Net().PeerName(other.id).c_str()));
+    ui::TheChat().AddSystem(Format(TR("Вы переместились к игроку %s.",
+                                      "You teleported to %s."), Net().PeerName(other.id).c_str()));
 }
 
 void Players::Bring(uint8_t id) {
@@ -3200,7 +3251,7 @@ void Players::Bring(uint8_t id) {
     w.F32(p.z - 1.0f);
     w.I8(PlayerArea(me));
     Net().Send(proto::CH_RELIABLE, w);
-    ui::TheChat().AddSystem(Format(TR("Игрок %s перемещён к вам.", "%s was brought over to you."), Net().PeerName(id).c_str()));
+    ui::TheChat().AddSystem(Format(TR("Игрок %s перемещён к вам.", "%s was teleported to you."), Net().PeerName(id).c_str()));
 }
 
 void UseStreetDoor(int area, const CVector& inside, const CVector& from) {

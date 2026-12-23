@@ -188,21 +188,25 @@ void Fail(const std::wstring& error, bool admin = false) {
 }
 
 void Work(std::wstring dir, release::Release rel, bool verify) {
-    if (rel.zipUrl.empty() || rel.zipSize < 22) return Fail(TR(L"В релизе нет архива SA-COOP.zip.", L"The release has no SA-COOP.zip."));
+    if (rel.zipUrl.empty() || rel.zipSize < 22) return Fail(TR(L"В релизе нет архива SA-COOP.zip.",
+                                                            L"The release has no SA-COOP.zip file."));
     uint64_t tailLen = std::min<uint64_t>(rel.zipSize, 1 << 16), tailStart = rel.zipSize - tailLen;
     http::Result tail = http::Get(rel.zipUrl, tailStart, tailLen);
     if (tail.status != 206 || tail.body.size() != tailLen)
-        return Fail(tail.status ? TR(L"GitHub не отдал архив. Попробуйте позже.", L"GitHub did not give the archive. Try again later.")
+        return Fail(tail.status ? TR(L"Не удалось скачать архив с GitHub. Попробуйте позже.",
+                                     L"Could not download the archive from GitHub. Try again later.")
                                 : TR(L"Нет связи с GitHub.", L"No connection to GitHub."));
     uint64_t cdOffset = 0, cdSize = 0;
     std::string cd;
-    if (!zip::Locate(tail.body, rel.zipSize, cdOffset, cdSize)) return Fail(TR(L"Архив релиза повреждён.", L"The release archive is broken."));
+    if (!zip::Locate(tail.body, rel.zipSize, cdOffset, cdSize)) return Fail(TR(L"Архив релиза повреждён.",
+                                                            L"The release archive is damaged."));
     if (cdOffset >= tailStart) cd = tail.body.substr((size_t)(cdOffset - tailStart), (size_t)cdSize);
     else cd = http::Get(rel.zipUrl, cdOffset, cdSize).body;
     std::vector<zip::Entry> entries;
-    if (cd.size() != cdSize || !zip::Directory(cd, entries)) return Fail(TR(L"Архив релиза повреждён.", L"The release archive is broken."));
+    if (cd.size() != cdSize || !zip::Directory(cd, entries)) return Fail(TR(L"Архив релиза повреждён.",
+                                                            L"The release archive is damaged."));
     std::sort(entries.begin(), entries.end(), [](const zip::Entry& a, const zip::Entry& b) { return a.offset < b.offset; });
-    if (!BeforeDirectory(entries, cdOffset)) return Fail(TR(L"Архив релиза повреждён.", L"The release archive is broken."));
+    if (!BeforeDirectory(entries, cdOffset)) return Fail(TR(L"Архив релиза повреждён.", L"The release archive is damaged."));
 
     // what to fetch: whole spans of the archive, from a local header to the next one
     std::vector<size_t> need;
@@ -241,19 +245,22 @@ void Work(std::wstring dir, release::Release rel, bool verify) {
             return !g_cancel.load();
         });
         if (g_cancel) return Fail(TR(L"Отменено.", L"Cancelled."));
-        if (r.status != 206 || data.size() != len) return Fail(TR(L"Загрузка оборвалась. Попробуйте ещё раз.", L"The download broke off. Try again."));
+        if (r.status != 206 || data.size() != len) return Fail(TR(L"Загрузка прервалась. Попробуйте ещё раз.",
+                                                            L"The download was interrupted. Try again."));
         for (size_t i = first; i <= last; ++i) {
             const zip::Entry& e = entries[i];
             std::string_view at = std::string_view(data).substr((size_t)(e.offset - from));
             size_t head = zip::LocalHeaderSize(at.substr(0, 30));
-            if (!head || head + e.packed > at.size()) return Fail(TR(L"Архив релиза повреждён.", L"The release archive is broken."));
+            if (!head || head + e.packed > at.size()) return Fail(TR(L"Архив релиза повреждён.",
+                                                            L"The release archive is damaged."));
             DWORD error = 0;
             if (!WriteEntry(e, at.substr(head, (size_t)e.packed), Target(dir, e.name), error)) {
                 if (error == ERROR_ACCESS_DENIED)
-                    return Fail(TR(L"Нет прав на запись в папку игры.", L"No rights to write into the game folder."), true);
+                    return Fail(TR(L"Нет прав на запись в папку игры.",
+                                   L"There is no permission to write to the game folder."), true);
                 if (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION)
-                    return Fail(TR(L"Файл занят: закройте игру и сервер.", L"A file is in use: close the game and its server."));
-                return Fail(std::wstring(TR(L"Не записался файл ", L"Could not write ")) + Utf8ToWide(e.name));
+                    return Fail(TR(L"Файл занят. Закройте игру и сервер.", L"A file is in use. Close the game and the server."));
+                return Fail(std::wstring(TR(L"Не удалось записать файл ", L"Could not write the file ")) + Utf8ToWide(e.name));
             }
             Change([&](Status& s) { s.files++; });
         }
@@ -319,7 +326,8 @@ void Run(bool verify) {
     const release::Release* latest = release::Latest();
     if (g_working || dir.empty()) return;
     if (!latest) return Fail(TR(L"Нет связи с GitHub.", L"No connection to GitHub."));
-    if (game::Running(dir)) return Fail(TR(L"Закройте игру и сервер, потом обновите мод.", L"Close the game and its server, then update the mod."));
+    if (game::Running(dir)) return Fail(TR(L"Закройте игру и сервер, потом обновите мод.",
+                                           L"Close the game and the server, then update the mod."));
     // a test build newer than the release is the player's choice: its files would go back to the release's
     if (const std::string& have = game::Current().mod; !have.empty() && have != "?" && release::Compare(have, latest->version) > 0) {
         LOGI("Update: the mod %s is newer than the release %s: left alone", have.c_str(), latest->version.c_str());

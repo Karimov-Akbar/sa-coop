@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 
 namespace coop::launcher::ui {
@@ -93,12 +94,22 @@ int Ui::Row(std::wstring_view label, std::wstring_view value, float x, float y, 
     bool focused = idx == m_focus;
     if (focused) g.Picture(Pic::Cross, x, y, 48, 78);
     Colour c = focused ? colour::kSelected : colour::kNormal;
-    g.Text(style::kItem, x + kPad, y + kLabelY, label, c, Edge::Bold);
-    // a value that changed after the page measured its rows (a key being set, a long microphone's name) never runs
-    // onto the label (09.12): it is cut to the room right of it
-    float room = width - 2 * kPad - kValueGap - g.Width(style::kItem, label);
-    g.Text(style::kItem, x + width - kPad, y + kLabelY, g.Fit(style::kItem, std::wstring(value), room), valueColour ? valueColour : c,
-           Edge::Bold, Align::Right);
+    // A value never runs onto the label (a key being set, a long microphone's name, 09.12). One with too little room is
+    // drawn smaller, then both of them, and only what is too long even so is cut (21.12: words cut with "..." where some
+    // languages are longer).
+    const float room = width - 2 * kPad - kValueGap, labelW = g.Width(style::kItem, label), valueW = g.Width(style::kItem, value);
+    float kl = 1, kv = valueW > 0 ? std::clamp((room - labelW) / valueW, 0.7f, 1.0f) : 1;
+    if (labelW + valueW * kv > room) kl = kv = std::max(0.6f, room / (labelW + valueW));
+    auto smaller = [](float k) {
+        Style s = style::kItem;
+        s.size = k < 1 ? std::floor(s.size * k * 2) / 2 : s.size;  // half pixels: a font is kept for every size
+        return s;
+    };
+    const Style ls = smaller(kl), vs = smaller(kv);
+    const float mid = y + kLabelY + g.LineHeight(style::kItem) / 2;
+    g.Text(ls, x + kPad, mid - g.LineHeight(ls) / 2, label, c, Edge::Bold);
+    g.Text(vs, x + width - kPad, mid - g.LineHeight(vs) / 2, g.Fit(vs, std::wstring(value), room - g.Width(ls, label)),
+           valueColour ? valueColour : c, Edge::Bold, Align::Right);
     int change = 0;
     if (m_in.click && Hover(r)) change = 2;
     else if (focused && m_in.key == VK_LEFT) change = -1;

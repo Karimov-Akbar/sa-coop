@@ -91,6 +91,9 @@ public:
 
     void Clip(float x, float y, float w, float h);
     void Unclip();
+
+private:
+    void Draw(std::wstring_view text, void* font, float x, float top, Colour c, Edge edge);  // one piece of a line, in one font
 };
 
 Painter& Gfx();

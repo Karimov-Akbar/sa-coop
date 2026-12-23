@@ -14,12 +14,24 @@ namespace coop::launcher::game {
 
 namespace {
 
-constexpr uint64_t kCompactExeSize = 5189632;  // the compact 1.0 US exe some builds carry (#177)
-
 uint64_t SizeOf(const std::wstring& file) {
     WIN32_FILE_ATTRIBUTE_DATA a{};
     if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return 0;
     return ((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow;
+}
+
+// GTA SA 1.0 US by the mark the mod itself looks for in the running game (Core.cpp: 0x94BF at 0x82457C), where it lies in
+// the file. By the size the compact exe some builds carry (#177) was known in one copy of it only: another, 1 KB of
+// resources longer, was refused as a wrong version (21.12).
+bool IsUs10(const std::wstring& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    uint32_t mark = 0;
+    DWORD got = 0;
+    bool ok = SetFilePointer(h, 0x82457C - 0x401000 + 0x400, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+              ReadFile(h, &mark, sizeof mark, &got, nullptr) && got == sizeof mark && mark == 0x94BF;
+    CloseHandle(h);
+    return ok;
 }
 
 bool Contains(const std::vector<uint8_t>& data, std::string_view what) {
@@ -71,20 +83,18 @@ Check Inspect(const std::wstring& dir) {
             c.exe = name;
             break;
         }
-    if (c.exe.empty()) {  // a build with its own name for the exe: the 1.0 US one by its size
+    if (c.exe.empty()) {  // a build with its own name for the exe: the 1.0 US one
         WIN32_FIND_DATAW fd;
         HANDLE h = FindFirstFileW((dir + L"*.exe").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
             do {
-                uint64_t size = ((uint64_t)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
-                if (size == kSupportedExeSize || size == kCompactExeSize) c.exe = fd.cFileName;
+                if (IsUs10(dir + fd.cFileName)) c.exe = fd.cFileName;
             } while (c.exe.empty() && FindNextFileW(h, &fd));
             FindClose(h);
         }
     }
     if (!c.exe.empty()) {
-        uint64_t size = SizeOf(dir + c.exe);
-        c.exeKind = size == kSupportedExeSize ? Exe::Us10 : size == kCompactExeSize ? Exe::Us10Compact : Exe::Other;
+        c.exeKind = !IsUs10(dir + c.exe) ? Exe::Other : SizeOf(dir + c.exe) < kSupportedExeSize ? Exe::Us10Compact : Exe::Us10;
     }
     // install.bat's way: the game's vorbisFile.dll has its own name inside in lower case, a loader in its place has not
     std::vector<uint8_t> vorbis;

@@ -242,8 +242,10 @@ void RenderAnimsMenu() {
             g.TextW(FONT_SMALL, cx, cy, line, kSaMuted, TEXT_SHADOW), cy += sh;
     if (!n && g_kind == anims::CUSTOM)
         for (auto& line : g.Wrap(FONT_SMALL,
-                                 Widen(Format(TR("Свои анимации берутся из файлов .ifp в папке %s. Игра читает их при запуске.",
-                                                 "Own animations come from .ifp files in the %s folder. The game reads them when it starts."),
+                                 Widen(Format(TR("Свои анимации загружаются из файлов .ifp в папке %s. Игра читает "
+                                                 "их при запуске.",
+                                                 "Your own animations are loaded from .ifp files in the %s folder. "
+                                                 "The game reads them at startup."),
                                               anims::CustomFolder().c_str())),
                                  listW))
             g.TextW(FONT_SMALL, cx, cy, line, kSaMuted, TEXT_SHADOW), cy += sh;
@@ -264,7 +266,8 @@ void RenderAnimsMenu() {
     // under it: what plays it from the chat, or what the last try said
     float ny = footY - sh - 12 * s;
     if (NowMs() < g_noteUntil) g.Text(FONT_SMALL, cx, ny, Fit(FONT_SMALL, g_note, cw), g_noteError ? kSaRed : kSaBlue, TEXT_SHADOW);
-    else if (chosen) g.Text(FONT_SMALL, cx, ny, Format(TR("В чате: /anims %u", "In the chat: /anims %u"), chosen->id), kSaMuted, TEXT_SHADOW);
+    else if (chosen) g.Text(FONT_SMALL, cx, ny, Format(TR("В чате: /anims %u",
+                                                          "In chat: /anims %u"), chosen->id), kSaMuted, TEXT_SHADOW);
     const char* playText = TR("Включить", "Play");
     const char* close = TR("Закрыть", "Close");
     float closeX = cx + cw - g.TextWidth(FONT_MENU, close), playX = closeX - room - 40 * s - g.TextWidth(FONT_MENU, playText);

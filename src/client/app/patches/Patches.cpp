@@ -1,4 +1,5 @@
 #include "app/patches/Patches.h"
+#include "app/patches/MusicBuffer.h"
 
 #include <d3d9.h>
 #include <windows.h>
@@ -1180,6 +1181,44 @@ void __fastcall HookFixHandsToBars(game::CVehicle* bike, void* edx, game::CPed* 
     g_origFixHands(bike, edx, rider);
 }
 
+// Pools that the streets of two or more players outgrow, made bigger right after CPools::Initialise and not by the sizes it
+// pushes: a limit adjuster leaves a pool of another size as it is (III.VC.SA.LimitAdjuster 2.x: "changed by another mod?").
+// With our pushes it kept our 2000 entry info nodes while it let the procedural objects grow to 16384, and a player's game
+// fell on the first node it did not get (CPhysical::Add 0x544BC8, 21.12 and 22.12). Such a mod hooks the pool's New: then
+// the pool is its own, even at the game's size (2.0.0-2.0.4 grow it later, in arrays not from the game's heap).
+struct BiggerPool {
+    uintptr_t pool, ctor, newFn;  // CPools::ms_p*Pool, CPool<T>::CPool(size, name), CPool<T>::New
+    int was, now;
+    const char* name;
+};
+constexpr BiggerPool kBiggerPools[] = {
+    // the map takes nearly all of the 10150 for good and every vehicle and ped model in memory one more: a ped model loaded
+    // with the pool full crashed the partner's game (05.11, CPedModelInfo::CreateHitColModelSkinned does not check it)
+    {0xB744A4, 0x5507C0, 0x40FB80, 10150, 20000, "col models"},
+    // one for each world sector a moving thing lies in, for the peds, cars and objects of every player: the phone's game
+    // with the same 500 used them up (12.12)
+    {0xB7448C, 0x550320, 0x536D10, 500, 2000, "entry info nodes"},
+    // CPhysical::Add takes one of these with each entry info node, and the dummies (up to 2500) theirs from the same pool
+    {0xB74488, 0x550250, 0x5522E0, 3200, 6000, "double link nodes"},
+};
+using PoolsInitFn = void(__cdecl*)();
+PoolsInitFn g_origPoolsInit = nullptr;
+void __cdecl HookPoolsInit() {
+    g_origPoolsInit();
+    static const uint8_t kNativeNew[] = {0x8B, 0x51, 0x08, 0x56};  // CPool<T>::New: mov edx, [ecx+8]; push esi
+    for (const BiggerPool& b : kBiggerPools) {
+        auto* p = game::Ref<game::CPoolHeader*>(b.pool);
+        if (!p || p->size != b.was || !mem::Check(b.newFn, kNativeNew, sizeof kNativeNew)) {
+            LOGW("Pool of %s left as it is: %d places%s", b.name, p ? p->size : 0,
+                 p && p->size == b.was ? ", another mod has its New" : "");
+            continue;
+        }
+        game::Call<0x8213AE>((void*)p->objects), game::Call<0x8213AE>((void*)p->byteMap);  // delete[], as CPools::ShutDown
+        reinterpret_cast<void(__thiscall*)(void*, int, const char*)>(b.ctor)(p, b.now, b.name);  // empty: nothing is made yet
+        LOGI("Pool of %s: %d places", b.name, b.now);
+    }
+}
+
 }  // namespace
 
 bool GameMouseEnabled() { return !ui::In().MouseCaptured(); }
@@ -1255,24 +1294,9 @@ void Apply() {
     } else {
         LOGW("Stream cache patch skipped: unexpected bytes at 0x406BC8 (another mod has it)");
     }
-    // The pool of col models (CPools::Initialise): the map takes nearly all of its 10150 for good and every vehicle and ped
-    // model in memory one more. The streets of two players hold more of those than one player's: a ped model loaded with the
-    // pool full crashed the partner's game (05.11, CPedModelInfo::CreateHitColModelSkinned does not check its new CColModel).
-    static const uint8_t kColModels[] = {0x68, 0xA6, 0x27, 0x00, 0x00};  // push 10150
-    if (mem::Check(0x551106, kColModels, sizeof kColModels)) {
-        static const uint8_t kMoreColModels[] = {0x68, 0x20, 0x4E, 0x00, 0x00};  // push 20000
-        mem::Write(0x551106, kMoreColModels, sizeof kMoreColModels);
-    } else {
-        LOGW("Col model pool left as it is: unexpected bytes at 0x551106 (another mod has it)");
-    }
-    // The pool of CEntryInfoNode (CPhysical::Add takes one for each world sector a moving thing lies in): 500 places for the
-    // peds, cars and objects of every player of a session. The phone's game, with the same 500, used them up and fell on the
-    // first one it did not get (12.12.2026); no such crash is known here.
-    static const uint8_t kEntryNodes[] = {0x68, 0xF4, 0x01, 0x00, 0x00};  // push 500
-    if (mem::Check(0x550FB9, kEntryNodes, sizeof kEntryNodes)) {
-        static const uint8_t kMoreEntryNodes[] = {0x68, 0xD0, 0x07, 0x00, 0x00};  // push 2000
-        mem::Write(0x550FB9, kMoreEntryNodes, sizeof kMoreEntryNodes);
-    }
+    // Bigger pools, checked when they are made (HookPoolsInit). A hook of the call, not of the function: a limit adjuster
+    // hooks CPools::Initialise itself, and the order of the two would depend on which plugin loads first.
+    mem::RedirectCallFn(0x5BF85B, &HookPoolsInit, &g_origPoolsInit);  // CGame::Init1 -> CPools::Initialise
     // HOODLUM's exe moved CdStreamSync out (0x406460: jmp 0x156CD80), the compact exe keeps it in place with the same
     // bytes; a player with the compact one hung there for good, the fix having been skipped (#177, 06.12)
     static const uint8_t kSyncMoved[] = {0xE9, 0x1B, 0x69, 0x16, 0x01};
@@ -1299,7 +1323,9 @@ void Apply() {
         mem::RedirectCall(0x4F15E1, (void*)&AudioIsForegroundApp, nullptr);  // CAEStreamThread::MainLoop
         mem::RedirectCallFn(0x748D9B, &HookIdleEvent, &g_origIdleEvent);    // WinMain -> RsEventHandler(rsIDLE)
     }
-    mem::HookFn(0x57C520, &HookCentreMousePointer, &g_origCentreMouse, "CMenuManager::CentreMousePointer");
+    // CMenuManager::CentreMousePointer by its calls (Initialise, ProcessPCMenuOptions), and SetVideoMode below too: Fusion Fix
+    // looks for both functions by their first bytes at its start and reads address 0 when they are changed (#222)
+    for (uintptr_t at : {0x574519, 0x57D0A0}) mem::RedirectCallFn(at, &HookCentreMousePointer, &g_origCentreMouse);
     mem::RedirectCallFn(0x53E9F1, &HookIdleMouseSetPos, &g_origIdleMouseSetPos);  // Idle -> RsMouseSetPos
     mem::HookFn(0x53F3C0, &HookUpdateMouse, &g_origUpdateMouse, "CPad::UpdateMouse");
     mem::HookFn(0x561AF0, &HookStartUserPause, &g_origStartUserPause, "CTimer::StartUserPause");
@@ -1312,12 +1338,17 @@ void Apply() {
     mem::HookFn(0x710310, &HookStencilForObject, &g_origStencilForObject, "CStencilShadows::RenderForObject");
     mem::HookFn(0x431F80, &HookCreateCarForScript, &g_origCreateCarForScript, "CCarCtrl::CreateCarForScript");
     mem::HookFn(0x486B00, &HookClearSpace, &g_origClearSpace, "CTheScripts::ClearSpaceForMissionEntity");
+    InstallMusicBuffer();
     if (!memcmp((void*)0x4F145C, "\x8B\xC8\x8B\x44\x24\x1C\x33\xD2\xF7\xF1", 10)) {  // CAEStreamThread::Service
         mem::Jump(0x4F145C, (void*)&StreamCursorStub);
         mem::Nop(0x4F1461, 5);
     } else {
         LOGW("Stream cursor guard skipped: unexpected bytes at 0x4F145C (another mod?)");
     }
+    // CPickups::Load drops the object of a pickup in use and leaves an unused one's as the save has it: a pointer of the
+    // game that saved it, which REMOVE_PICKUP on that place would delete. The unused ones' are dropped too (#218, 19.12)
+    if (!memcmp((void*)0x5D35B8, "\x84\xC0\x74\x13\x83\x3E\x00", 7)) mem::Nop(0x5D35BA, 2);
+    else LOGW("Unused pickups keep their objects after a load: unexpected bytes at 0x5D35B8 (another mod?)");
     InstallGrabScreenFix();
     mem::RedirectCallFn(0x5A8235, &HookRequestMotionGroupAnims, &g_origMotionAnims);  // CClothes::ConstructPedModel
     mem::HookFn(0x5A81E0, &HookConstructPedModel, &g_origConstructPedModel, "CClothes::ConstructPedModel");
@@ -1342,7 +1373,7 @@ void Apply() {
     g_origSetOut = (CarStepFn)mem::SwapVTable((void**)0x86EEB8, 7, (void*)&HookSetOut);
     if (cfg.windowed) {
         InstallWindowedMode();
-        mem::HookFn(0x745C70, &HookSetVideoMode, &g_origSetVideoMode, "SetVideoMode");
+        for (uintptr_t at : {0x574509, 0x57D096, 0x57D16E, 0x57D2B2}) mem::RedirectCallFn(at, &HookSetVideoMode, &g_origSetVideoMode);
     }
 
 

@@ -18,9 +18,9 @@ const char* const kBlocks[28] = {"simple variables", "scripts", "pools", "garage
                                  "IPLs", "shopping", "gang wars", "stunt jumps", "entry exits", "radio", "3D markers"};
 
 // arrays of the game that have no variable size
-constexpr int32_t kGarages = 50, kDeathPoints = 16, kNodeSwitches = 64, kRestarts = 10, kRadarTraces = 175;
-constexpr int32_t kNavZones = 380, kZoneInfos = 380, kMapZones = 39, kGangs = 10, kPlates = 15, kSetPieces = 210;
-constexpr int32_t kPriceModifiers = 20, kBuyableItems = 560, kEnexStack = 4, kPickups = 620;
+constexpr int32_t kDeathPoints = 16, kNodeSwitches = 64, kRestarts = 10, kRadarTraces = 175;
+constexpr int32_t kGangs = 10, kPlates = 15, kSetPieces = 210;
+constexpr int32_t kPriceModifiers = 20, kEnexStack = 4, kPickups = 620;
 
 class Walk {
 public:
@@ -220,7 +220,7 @@ private:
 
     void Garages() {
         int32_t garages = Get<int32_t>();
-        if (garages < 0 || garages > kGarages) return Bad(Format("%d garages of %d", garages, kGarages));
+        if (garages < 0 || (uint32_t)garages > m_room.garages) return Bad(Format("%d garages of %u", garages, m_room.garages));
         Take(3 + 12 + 16 + 4);
         for (int i = 0; i < 20 * 4; ++i) {  // CStoredCar: RestoreCar asks for the model and puts the parts on
             const uint8_t* c = Take(0x40);
@@ -247,8 +247,9 @@ private:
         for (int i = 0; i < kPickups && m_err.empty(); ++i) {
             const uint8_t* p = Take(0x20);
             if (!p) return;
-            // the object of an unused one is kept as it was (0x5D35BA): a pointer of the other game
-            if (p[0x1C] == 0 && At<uint32_t>(p, 4)) return Bad("an unused pickup's object");
+            // the object of an unused one is kept as it was (0x5D35BA), unless the mod's patch drops it: a pointer of the
+            // other game
+            if (!m_room.dropsPickupObjects && p[0x1C] == 0 && At<uint32_t>(p, 4)) return Bad("an unused pickup's object");
             if (p[0x1C] != 0 && !Model(At<int16_t>(p, 0x18), '*')) return Bad("a pickup's model");
         }
         Take(2 + 1 + 20 * 4);
@@ -270,14 +271,14 @@ private:
     void Zones() {
         Take(4);
         uint16_t nav = Get<uint16_t>(), infos = Get<uint16_t>(), map = Get<uint16_t>();
-        if (nav > kNavZones || infos > kZoneInfos || map > kMapZones) return Bad(Format("zones %u, %u, %u", nav, infos, map));
+        if (nav > m_room.navZones || infos > m_room.zoneInfos || map > m_room.mapZones) return Bad(Format("zones %u, %u, %u", nav, infos, map));
         for (int i = 0; i < nav + infos + map && m_err.empty(); ++i) {
             if (i >= nav && i < nav + infos) {
                 Take(0x11);
                 continue;
             }
             const uint8_t* z = Take(0x20);  // CZone: its info's index (gang strengths are written through it)
-            if (z && (At<int16_t>(z, 0x1C) < 0 || At<int16_t>(z, 0x1C) >= kZoneInfos)) return Bad("a zone's info");
+            if (z && (At<int16_t>(z, 0x1C) < 0 || (uint32_t)At<int16_t>(z, 0x1C) >= m_room.zoneInfos)) return Bad("a zone's info");
         }
         Take(100 + 4);
     }
@@ -321,7 +322,7 @@ private:
 
     void Shopping() {
         Count<uint32_t>(kPriceModifiers, "price modifiers", 8);
-        Count<uint32_t>(kBuyableItems, "bought items", 1);
+        Count<uint32_t>(m_room.boughtItems, "bought items", 1);
     }
 
     void GangWars() {
@@ -330,7 +331,7 @@ private:
         if (!g) return;
         uint32_t info = At<uint32_t>(g, 12), nav = At<uint32_t>(g, 16), gang1 = At<uint32_t>(g, 32), gang2 = At<uint32_t>(g, 36);
         int32_t blip = At<int32_t>(g, 72);
-        if ((info != 0xFFFFFFFF && info >= (uint32_t)kZoneInfos) || (nav != 0xFFFFFFFF && nav >= (uint32_t)kNavZones) ||
+        if ((info != 0xFFFFFFFF && info >= m_room.zoneInfos) || (nav != 0xFFFFFFFF && nav >= m_room.navZones) ||
             gang1 >= (uint32_t)kGangs || gang2 >= (uint32_t)kGangs || (blip && (uint32_t)(blip & 0xFFFF) >= (uint32_t)kRadarTraces))
             Bad("the gang war");
     }
@@ -354,6 +355,38 @@ private:
 std::string Check(const std::vector<uint8_t>& save, const Room& room, std::vector<size_t>* blocks) {
     if (blocks) blocks->clear();
     return Walk(save, room, blocks).Run();
+}
+
+bool DropGarages(std::vector<uint8_t>& save, const Room& room, const std::vector<std::string>& own, std::vector<uint8_t>& kept) {
+    constexpr size_t kBeforeRecords = 4 + 3 + 12 + 16 + 4 + 20 * 4 * 0x40, kRecord = 0x50, kName = 0x44;  // as Walk::Garages
+    std::vector<size_t> blocks;
+    Check(save, room, &blocks);
+    if (blocks.size() != 4 || own.empty() || own.size() > room.garages) return false;  // it stops at the garages, the block 3
+    int32_t count = 0;
+    size_t records = blocks[3] + kBeforeRecords;
+    if (blocks[3] + 4 <= save.size()) memcpy(&count, save.data() + blocks[3], 4);
+    if (count <= (int32_t)room.garages || count > 255 || records + count * kRecord + 4 > save.size()) return false;
+    std::vector<uint8_t> left, which;
+    for (int i = 0; i < count && which.size() < own.size(); ++i) {
+        const uint8_t* r = save.data() + records + i * kRecord;
+        const char* name = (const char*)r + kName;
+        if (std::string(name, strnlen(name, 8)) != own[which.size()]) continue;
+        left.insert(left.end(), r, r + kRecord);
+        which.push_back((uint8_t)i);
+    }
+    if (which.size() != own.size()) return false;
+    std::vector<uint8_t> out(save.begin(), save.begin() + records);
+    int32_t now = (int32_t)which.size();
+    memcpy(out.data() + blocks[3], &now, 4);
+    out.insert(out.end(), left.begin(), left.end());
+    out.insert(out.end(), save.begin() + records + count * kRecord, save.end() - 4);
+    out.resize(save.size() - 4);  // the file's size stays; the game reads nothing of its end
+    uint32_t sum = 0;             // the last 4 bytes: the sum of the rest (CGenericGameStorage::CheckDataNotCorrupt)
+    for (uint8_t b : out) sum += b;
+    out.insert(out.end(), (const uint8_t*)&sum, (const uint8_t*)&sum + 4);
+    save = std::move(out);
+    kept = std::move(which);
+    return true;
 }
 
 }  // namespace coop::save

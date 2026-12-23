@@ -7,7 +7,8 @@
 //    mission's locals in CTheScripts::LocalVariablesForCurrentMission (wiped at its launch).
 //  * The challenge (G_CONTEST) is made in a run's first 20 s and binds it. The other's yes binds its run of the same
 //    activity (and race): the one it plays now, or the next one it starts within 3 minutes. Each game sends its run's
-//    state, and with both done each game tells who won. A table game left with no bet made does not count.
+//    state, and with both done each game tells who won. A table game left with no bet made does not count. Pool is played
+//    at the caller's table by both (Pool.cpp), each at its own only when the caller has no bet screen to offer.
 #include "features/story/contest/Contest.h"
 
 #include <cmath>
@@ -90,21 +91,29 @@ std::string HowTo(uint8_t kind, const std::string& caller) {
         // BBALL starts BBCHAL by PED_LOOKBEHIND with the ball in hand (BB_09, script button 19): the partner played
         // free throws for 3 minutes and the contest was called off (01.11). Pressed for it now (Answer).
         case BASKET:
-            return TR("Возьмите мяч на баскетбольной площадке: испытание на очки начнётся само.",
-                      "Take the ball on a basketball court: the points challenge starts by itself.");
-        case POOL: return TR("Сыграйте партию на деньги за другим столом.", "Play a game for money at another table.");
+            return TR("Возьмите мяч на баскетбольной площадке, и испытание на очки начнётся само.",
+                      "Take the ball on a basketball court and the points challenge will start.");
+        case POOL:  // a game for two at the caller's table once its bet is made (Pool.cpp); if not, OP_FAIL says
+            if (pool::Expecting())
+                return Format(TR("Партия вдвоём за столом игрока %s начнётся, как только он сделает ставку.",
+                                 "The game for two at %s's table will start once they place the bet."),
+                              caller.c_str());
+            return TR("Сыграйте на деньги за другим столом.", "Play a game for money at another table.");
         case BLACKJACK: case ROULETTE: case WHEEL:
-            return TR("Сядьте за такой же стол в казино: считается выигрыш или проигрыш за столом.",
-                      "Sit at the same kind of casino table: what you win or lose there counts.");
-        case DANCE: return TR("Потанцуйте в любом клубе: считаются очки.", "Dance in any club: the points count.");
-        case LOWRIDER: return TR("Сыграйте конкурс на встрече лоурайдеров: считаются очки.", "Play the contest at the lowrider meet: the points count.");
-        case KICKSTART: return TR("Пройдите Kickstart на стадионе: считаются очки.", "Play Kickstart at the stadium: the points count.");
-        case BLOODRING: return TR("Пройдите Blood Ring на стадионе: считается время до победы.", "Play Blood Ring at the stadium: the time to win counts.");
+            return TR("Сядьте за такой же стол в казино. В счёт идёт то, что вы выиграете или проиграете.",
+                      "Sit at the same kind of casino table. What you win or lose there counts.");
+        case DANCE: return TR("Потанцуйте в любом клубе. В счёт идут очки.", "Dance in any club. Your points count.");
+        case LOWRIDER: return TR("Выступите на встрече лоурайдеров. В счёт идут очки.",
+                                 "Compete at the lowrider meet. Your points count.");
+        case KICKSTART: return TR("Пройдите Kickstart на стадионе. В счёт идут очки.",
+                                  "Play Kickstart at the stadium. Your points count.");
+        case BLOODRING: return TR("Пройдите Blood Ring на стадионе. В счёт идёт время до победы.",
+                                  "Play Blood Ring at the stadium. Your time to win counts.");
         case RACE:
-            return Format(TR("Начните ту же гонку с того же старта, что и игрок %s: считается время.",
-                             "Start the same race from the same start as %s: the time counts."),
+            return Format(TR("Начните ту же гонку с того же места, что и игрок %s. В счёт идёт время.",
+                             "Start the same race from the same place as %s. Your time counts."),
                           caller.c_str());
-        case TRIATHLON: return TR("Начните тот же триатлон: считается время.", "Start the same triathlon: the time counts.");
+        case TRIATHLON: return TR("Начните тот же триатлон. В счёт идёт время.", "Start the same triathlon. Your time counts.");
     }
     return "";
 }
@@ -248,7 +257,7 @@ void Settle() {
     int c = Compare(g_c.kind, g_c.me, g_c.them);
     std::string verdict = c > 0 ? TR("побеждаете вы", "you win") : c < 0 ? Format(TR("побеждает %s", "%s wins"), name.c_str())
                                                                         : TR("ничья", "a draw");
-    std::string scores = Format(TR("Вы - %s, %s - %s.", "You: %s, %s: %s."), ValueText(g_c.kind, g_c.me).c_str(), name.c_str(),
+    std::string scores = Format(TR("Вы: %s, %s: %s.", "You: %s, %s: %s."), ValueText(g_c.kind, g_c.me).c_str(), name.c_str(),
                                 ValueText(g_c.kind, g_c.them).c_str());
     ui::TheChat().AddSystem(Format(TR("Соревнование (%s): %s. %s", "Contest (%s): %s. %s"), kind.c_str(), verdict.c_str(), scores.c_str()));
     g_result = {};
@@ -290,13 +299,20 @@ void StartRun(uint8_t kind, int32_t variant) {
     LOGI("Contest activity %u (%d) started", kind, variant);
     if (g_c.phase != Phase::ON || g_c.kind != kind || g_c.me.state != WAITING) return;
     if (variant != g_c.variant) {  // another race than the contest's
-        ui::TheChat().AddSystem(Format(kind == RACE ? TR("Это другая гонка. Нужна та же, что и у игрока %s.",
-                                                         "This is another race. The contest is the same one as %s's.")
-                                                    : TR("Это другой триатлон. Нужен тот же, что и у игрока %s.",
-                                                         "This is another triathlon. The contest is the same one as %s's."),
+        ui::TheChat().AddSystem(Format(kind == RACE ? TR("Это другая гонка. Вам нужна та же, что у игрока %s.",
+                                                         "This is a different race. You need the same one as %s.")
+                                                    : TR("Это другой триатлон. Вам нужен тот же, что у игрока %s.",
+                                                         "This is a different triathlon. You need the same one as %s."),
                                        Who(g_c.with).c_str()));
-        return;
     }
+}
+
+// The run on now is the contest's: begun after the yes, or under way at it. Not our own pool table that is being left for
+// the caller's (22.12); one that stays after all (the caller has none to offer) counts from then on
+void Bind() {
+    if (g_c.phase != Phase::ON || g_c.me.state != WAITING || g_run.bound || g_run.kind != g_c.kind || g_run.variant != g_c.variant ||
+        (g_run.kind == POOL && pool::Leaves()))
+        return;
     g_run.bound = true;
     g_c.me = RunResult(PLAYING);
     SendState(true);
@@ -342,7 +358,8 @@ void EndRun() {
             g_c.until = NowMs() + kStartMs;
             if (g_c.phase == Phase::ON) {
                 SendState(true);
-                ui::TheChat().AddSystem(TR("Эта игра не считается: ставок не было.", "This game does not count: no bets were made."));
+                ui::TheChat().AddSystem(TR("Эта игра не считается: ставок не было.",
+                                           "This game does not count: there were no bets."));
             }
         } else {
             g_c.me = RunResult(DONE);
@@ -357,7 +374,9 @@ void Track() {
     uint8_t kind = core::IsPlayerReady() && flow::InSharedWorld() ? Playing(variant) : 0;
     if (g_run.kind && (kind != g_run.kind || variant != g_run.variant)) EndRun();
     if (kind && !g_run.kind) StartRun(kind, variant);
-    if (g_run.kind) UpdateRun();
+    if (!g_run.kind) return;
+    Bind();
+    UpdateRun();
 }
 
 // ---- the challenge and its answer
@@ -387,6 +406,7 @@ void Answer(bool yes) {
     g_c.until = NowMs() + kStartMs;
     g_c.me = {};
     Send(OP_ACCEPT, from);
+    if (g_c.kind == POOL) pool::Expect(from);  // no game of our own at our table meanwhile
     // the one who said yes comes over (27.10: "the partner does not come as the second one next to me"): onto the
     // caller's dance spot, where the club starts our own dance as we stand on its marker (the other one dances at our
     // right hand, Players' DanceSide), or beside it at its court
@@ -401,28 +421,22 @@ void Answer(bool yes) {
         if (const RemotePlayer* rp = caller; rp && rp->ped && rp->hasState) {
             float h = rp->ped->CurrentRotation(), side = g_c.kind == DANCE ? 0.0f : 1.5f;
             Players::Instance().GoTo(*rp, rp->state.pos + CVector{std::cos(h) * side, std::sin(h) * side, 0.0f}, true);
-            how = g_c.kind == DANCE ? Format(TR("Вы на танцполе рядом с игроком %s: постойте на маркере, и начнётся танец. Считаются очки.",
-                                                "You are on the dance floor next to %s: stand on the marker and the dance starts. The points count."),
+            how = g_c.kind == DANCE ? Format(TR("Вы на танцполе рядом с игроком %s. Встаньте на маркер, и танец "
+                                                "начнётся. В счёт идут очки.",
+                                                "You are on the dance floor next to %s. Stand on the marker to start "
+                                                "the dance. Your points count."),
                                              name.c_str())
-                                    : Format(TR("Вы на площадке рядом с игроком %s. Возьмите мяч: испытание на очки начнётся само.",
-                                                "You are on the court next to %s. Take the ball: the points challenge starts by itself."),
+                                    : Format(TR("Вы на площадке рядом с игроком %s. Возьмите мяч, и испытание на "
+                                                "очки начнётся само.",
+                                                "You are on the court next to %s. Take the ball and the points "
+                                                "challenge will start."),
                                              name.c_str());
             LOGI("Over to %s for the contest", name.c_str());
         }
-    if (g_c.kind == POOL) {  // a game for two at the caller's table once its bet is made (Pool.cpp); if not, OP_FAIL says
-        how = Format(TR("Партия вдвоём за столом игрока %s начнётся, когда он сделает ставку.",
-                        "A game for two at %s's table starts once they make the bet."),
-                     name.c_str());
-        pool::Expect(g_c.with);  // no game of our own at our table meanwhile
-    }
-    ui::TheChat().AddSystem(Format(TR("Вы приняли вызов: %s. %s На начало игры есть 3 минуты.",
-                                      "You took the challenge: %s. %s You have 3 minutes to start."),
+    ui::TheChat().AddSystem(Format(TR("Вы приняли вызов: %s. %s У вас 3 минуты, чтобы начать.",
+                                      "You accepted the challenge: %s. %s You have 3 minutes to start."),
                                    kind.c_str(), how.c_str()));
     LOGI("Contest %u of %s accepted", g_c.kind, name.c_str());
-    if (g_run.kind == g_c.kind && g_run.variant == g_c.variant && !g_run.bound) {  // playing it now: this run counts
-        g_run.bound = true;
-        g_c.me = RunResult(PLAYING);
-    }
     SendState(true);
 }
 
@@ -465,15 +479,15 @@ void Handle(uint8_t from, Reader& r) {
         g_c.with = from;
         g_c.until = NowMs() + kStartMs;
         g_c.them = res;
-        ui::TheChat().AddSystem(Format(TR("%s принимает вызов: %s.", "%s takes the challenge: %s."), name.c_str(),
+        ui::TheChat().AddSystem(Format(TR("%s принимает вызов: %s.", "%s accepts the challenge: %s."), name.c_str(),
                                        KindName(kind, variant).c_str()));
         LOGI("Contest %u accepted by %s", kind, name.c_str());
         SendState(true);
         if (kind == POOL) pool::Ask(from);  // our table for two, while its bet screen is up (Pool.cpp)
     } else if (op == OP_DECLINE) {
         if (g_c.phase != Phase::CALLING || kind != g_c.kind) return;
-        ui::TheChat().AddSystem(Format(why == WHY_BUSY   ? TR("%s сейчас не может соревноваться.", "%s cannot play a contest now.")
-                                       : why == WHY_LATE ? TR("Нет ответа на вызов от игрока %s.", "No answer to the challenge from %s.")
+        ui::TheChat().AddSystem(Format(why == WHY_BUSY   ? TR("%s сейчас не может соревноваться.", "%s cannot compete right now.")
+                                       : why == WHY_LATE ? TR("Игрок %s не ответил на вызов.", "%s did not answer the challenge.")
                                                          : TR("%s отказывается от соревнования.", "%s declines the contest."),
                                        name.c_str()));
         if (++g_c.declines >= (int)Net().Peers().size()) Reset();
@@ -488,12 +502,16 @@ void Handle(uint8_t from, Reader& r) {
             return Reset();
         }
         // no verb in the past after a nick: it does not tell who plays behind it
-        const char* line = why == WHY_LATE      ? TR("Соревнование отменено: за 3 минуты игра у игрока %s не началась.",
-                                                     "The contest is off: %s did not start playing in 3 minutes.")
+        const char* line = why == WHY_LATE && g_c.kind == POOL && pool::Betting()  // it waited for our bet
+                               ? TR("Соревнование отменено: вы не начали игру за 3 минуты.",
+                                    "The contest is off: you did not start within 3 minutes.")
+                           : why == WHY_LATE    ? TR("Соревнование отменено: игрок %s не начал игру за 3 минуты.",
+                                                     "The contest is off: %s did not start within 3 minutes.")
                            : why == WHY_MISSION ? TR("Соревнование отменено: у игрока %s началась миссия.",
-                                                     "The contest is off: %s is on a mission now.")
-                           : why == WHY_TAKEN   ? TR("Игрок %s уже участвует в другом соревновании.", "%s is in another contest already.")
-                                                : TR("Игрок %s отменяет соревнование.", "%s calls the contest off.");
+                                                     "The contest is off: %s has started a mission.")
+                           : why == WHY_TAKEN   ? TR("Игрок %s уже участвует в другом соревновании.",
+                                                     "%s is already in another contest.")
+                                                : TR("%s отменяет соревнование.", "%s calls off the contest.");
         ui::TheChat().AddSystem(Format(line, name.c_str()));
         LOGI("Contest %u called off by %s (%u)", g_c.kind, name.c_str(), why);
         Reset();
@@ -506,13 +524,19 @@ void Update() {
     if (g_c.phase == Phase::CALLED && now > g_c.until) {
         Cancel(WHY_LATE, "");
     } else if (g_c.phase == Phase::CALLING && now > g_c.until + 3000) {  // the other's own 20 s end a moment later
-        ui::TheChat().AddSystem(Format(TR("Нет ответа на вызов от %s.", "No answer to the challenge from %s."), Others().c_str()));
+        ui::TheChat().AddSystem(Format(TR("Игрок %s не ответил на вызов.",
+                                          "%s did not answer the challenge."), Others().c_str()));
         Reset();
     } else if (g_c.phase == Phase::ON && g_c.me.state == WAITING) {
         if (StoryRuns())
-            Cancel(WHY_MISSION, TR("Соревнование отменено: началась миссия.", "The contest is off: a mission started."));
+            Cancel(WHY_MISSION, TR("Соревнование отменено: началась миссия.", "The contest is off: a mission has started."));
+        else if (now > g_c.until && g_c.kind == POOL && pool::Expecting())  // the caller made no bet
+            Cancel(WHY_LATE, Format(TR("Соревнование отменено: игрок %s не начал игру за 3 минуты.",
+                                       "The contest is off: %s did not start within 3 minutes."),
+                                    Who(g_c.with).c_str()));
         else if (now > g_c.until)
-            Cancel(WHY_LATE, TR("Соревнование отменено: игра не началась за 3 минуты.", "The contest is off: you did not start playing in 3 minutes."));
+            Cancel(WHY_LATE, TR("Соревнование отменено: вы не начали игру за 3 минуты.",
+                                "The contest is off: you did not start within 3 minutes."));
     }
 }
 
@@ -527,14 +551,14 @@ public:
     void OnPeerLeave(uint8_t id) override {
         if (g_c.phase != Phase::OFF && (g_c.with == id || (g_c.phase == Phase::CALLING && Net().Peers().empty()))) {
             if (g_c.phase == Phase::ON)
-                ui::TheChat().AddSystem(Format(TR("Соревнование отменено: игрока %s больше нет в игре.", "The contest is off: %s left."),
+                ui::TheChat().AddSystem(Format(TR("Соревнование отменено: игрок %s вышел.", "The contest is off: %s has left."),
                                                Who(id).c_str()));
             Reset();
         }
     }
     void OnPeerResync(uint8_t id) override {
         if (g_c.with == id && g_c.phase == Phase::ON) {
-            ui::TheChat().AddSystem(Format(TR("Соревнование отменено: игра игрока %s перезапустилась.",
+            ui::TheChat().AddSystem(Format(TR("Соревнование отменено: у игрока %s перезапустилась игра.",
                                               "The contest is off: %s's game restarted."),
                                            Who(id).c_str()));
             Reset();
@@ -560,18 +584,20 @@ std::string Text(std::string& hint) {
     // pool: the bet screen takes the other player as its second player once our bet is made (Pool.cpp), a bet made
     // before the answer starts the game alone
     if (g_c.phase == Phase::CALLING)
-        return Format(g_c.kind == POOL ? TR("Ждём ответа %s. Ставку сделайте после ответа: партия будет вдвоём.",
-                                            "Waiting for %s to answer. Bet after the answer: the game is for two.")
+        return Format(g_c.kind == POOL ? TR("Ждём ответа %s. Сделайте ставку после него, и партия будет вдвоём.",
+                                            "Waiting for %s to answer. Place your bet after that, and you will play "
+                                            "together.")
                                        : TR("Ждём ответа %s", "Waiting for %s to answer"),
                       Others().c_str());
     if (g_c.phase == Phase::ON && g_c.kind == POOL && pool::Betting())
-        return Format(TR("%s принимает вызов. Сделайте ставку: проигравший отдаст её победителю.",
-                         "%s takes the challenge. Make your bet: the loser gives it to the winner."),
+        return Format(TR("%s принимает вызов. Сделайте ставку. Проигравший отдаст её победителю.",
+                         "%s accepts the challenge. Place your bet. The loser pays it to the winner."),
                       Who(g_c.with).c_str());
     if (CanCall() && !SideCallOpen()) {  // with a call to play together it is in that box
         hint = TR("U - вызвать", "U: challenge");
         if (g_run.kind == POOL)
-            return Format(TR("Бильярд вдвоём за этим столом: вызвать %s?", "Pool for two at this table: challenge %s?"), Others().c_str());
+            return Format(TR("Бильярд вдвоём за этим столом. Вызвать %s?",
+                             "Pool for two at this table. Challenge %s?"), Others().c_str());
         return Format(TR("Соревнование: %s. Вызвать %s?", "Contest: %s. Challenge %s?"), KindName(g_run.kind, g_run.variant).c_str(),
                       Others().c_str());
     }
@@ -612,7 +638,9 @@ bool Board(BoardView& out) {
     }
     if (g_c.me.state == WAITING) {  // the 3 minutes to start our game, and how (it was in the chat only)
         uint64_t left = g_c.until > NowMs() ? (g_c.until - NowMs()) / 1000 : 0;
-        out.wait = Format(TR("Начните свою игру: осталось %d:%02d", "Start your game: %d:%02d left"), (int)(left / 60), (int)(left % 60));
+        if (g_c.kind != POOL || !pool::Expecting())  // a game for two is the caller's to start
+            out.wait = Format(TR("Начните свою игру. Осталось %d:%02d",
+                                 "Start your game. Time left: %d:%02d"), (int)(left / 60), (int)(left % 60));
         out.how = HowTo(g_c.kind, Who(g_c.with));
     }
     return true;

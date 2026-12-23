@@ -213,9 +213,26 @@ coop::save::Room SaveRoom() {
     r.iplSlots = ImmAfter(0x5D5514, {0x81, 0xFF}, 0x3400) / 0x34 - 1;            // CIplStore::Load: cmp edi, slots * 0x34
     r.carGenerators = ImmAfter(0x5D3A04, {0x66, 0x3D}, 500) & 0xFFFF;            // CTheCarGenerators::Load: cmp ax, count
     r.tags = (uint32_t)Ref<int32_t>(0xA9AD70);                                   // CTagManager::ms_numTags
+    r.garages = std::max(r.garages, (uint32_t)std::max(0, Ref<int32_t>(0x96C024)));        // CGarages::NumGarages
+    r.navZones = std::max(r.navZones, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA3794)));    // CTheZones' counts
+    r.zoneInfos = std::max(r.zoneInfos, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA1DE8)));
+    r.mapZones = std::max(r.mapZones, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA1900)));
+    if (ImmAfter(0x5D3E8C, {0x68}, 0) != 0xA972A0)  // CShopping::Load: push ms_bHasBought; moved, what is behind it is not known
+        r.boughtItems = std::max(560u, Ref<uint32_t>(0xA9A310));                           // CShopping::ms_numBuyableItems
+    r.dropsPickupObjects = Ref<uint16_t>(0x5D35BA) == 0x9090;  // app/patches
     r.model = SaveModel;
     r.weapon = SaveWeapon;
     return r;
+}
+
+std::vector<std::string> GarageNames() {
+    std::vector<std::string> names;
+    int32_t n = std::min(Ref<int32_t>(0x96C024), 50);
+    for (int32_t i = 0; i < n; ++i) {
+        const char* name = (const char*)(0x96C048 + (uintptr_t)i * 0xD8 + 0x44);  // CGarage::m_anName
+        names.emplace_back(name, strnlen(name, 8));
+    }
+    return names;
 }
 
 bool WeaponInTable(int type) {

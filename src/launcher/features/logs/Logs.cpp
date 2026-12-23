@@ -71,9 +71,10 @@ std::wstring Collect() {
     };
     if (!dir.empty()) {
         std::wstring coop = game::CoopDir(dir);
-        for (const char* name : {"coop.log", "coop.old.log", "crash.log", "crash.old.log"}) add(coop + Utf8ToWide(name), name);
-        add(coop + L"server-data\\server.log", "server.log");
-        add(coop + L"server-data\\server.old.log", "server.old.log");
+        for (const char* name : {"coop.log", "coop.old.log", "coop.old2.log", "coop.old3.log", "crash.log", "crash.old.log"})
+            add(coop + Utf8ToWide(name), name);
+        for (const char* name : {"server.log", "server.old.log", "server.old2.log", "server.old3.log"})
+            add(coop + L"server-data\\" + Utf8ToWide(name), name);
     }
     add(paths::Data() + L"launcher.log", "launcher.log");
     const game::Check& c = game::Current();

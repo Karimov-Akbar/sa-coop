@@ -22,7 +22,8 @@ public:
 
     void Frame(ui::Ui& ui) override {
         widgets::Screen(ui, TR(L"Папки игры", L"Game folders"), Pic::Back7,
-                        TR(L"Enter или щелчок - выбрать, Delete - убрать из списка", L"Return or click - select, Delete - remove from the list"));
+                        TR(L"Enter или щелчок - выбрать, Delete - убрать из списка",
+                           L"Enter or click - select, Delete - remove from the list"));
         auto& s = settings::Get();
         const float step = ui.ItemHeight() + ui.g.LineHeight(style::kBody) + 14;
         float y = 136;
@@ -32,7 +33,8 @@ public:
             std::wstring line = widgets::Fit(ui, style::kBody, s.folders[i].path, ui.W - 384 - 90 - 380, true);
             Colour colour = colour::kDim;
             if (!c.files) line += TR(L" · игры нет", L" · no game"), colour = colour::kError;
-            else if (c.exeKind == game::Exe::Other) line += TR(L" · нужен откат до 1.0 US", L" · needs a downgrade to 1.0 US"), colour = colour::kError;
+            else if (c.exeKind == game::Exe::Other) line += TR(L" · нужна версия 1.0 US",
+                                                            L" · needs version 1.0 US"), colour = colour::kError;
             else line += L" · 1.0 US" + (c.mod.empty() ? TR(L" · без мода", L" · no mod") : TR(L" · мод ", L" · mod ") + Utf8ToWide(c.mod));
             if (ui.Option(widgets::Fit(ui, style::kItem, s.folders[i].name, ui.W - 384 - 90 - 40), line, 30, y, colour)) {
                 settings::Use(s.folders[i].path);
@@ -49,7 +51,8 @@ public:
             if ((int)i == s.current) ui.g.Picture(Pic::Cross, 30, y, 48, 78);  // the current one keeps its cross
             y += step;
         }
-        if (s.folders.empty()) ui.g.Text(style::kBody, 90, 150, TR(L"Папок пока нет. Добавьте папку с игрой.", L"No folders yet. Add the folder of the game."), colour::kDim);
+        if (s.folders.empty()) ui.g.Text(style::kBody, 90, 150, TR(L"Папок пока нет. Добавьте папку с игрой.",
+                                                            L"There are no folders yet. Add your game folder."), colour::kDim);
         if (!m_error.empty()) ui.g.Text(style::kBody, 90, ui.H - 154, m_error, colour::kError);
         if (ui.Item(TR(L"Добавить папку", L"Add a folder"), 30, ui.H - 180)) Add(ui);
         if (ui.Item(TR(L"Назад", L"Back"), 30, ui.H - 110)) ui.Back();
@@ -65,7 +68,8 @@ private:
         std::wstring path = shell::PickFolder(game::CurrentDir());
         if (path.empty()) return;
         if (!game::Inspect(path).files) {
-            m_error = TR(L"В этой папке нет игры. Нужна папка, где лежит gta_sa.exe.", L"No game in this folder. The folder with gta_sa.exe is needed.");
+            m_error = TR(L"В этой папке нет игры. Выберите папку, где лежит gta_sa.exe.",
+                         L"There is no game in this folder. Choose the folder with gta_sa.exe.");
             return;
         }
         m_error.clear();

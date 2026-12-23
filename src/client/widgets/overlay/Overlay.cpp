@@ -30,7 +30,7 @@ void RenderOverlay() {
     // the players know the mod, and the F2 list shows each one's ping and who hosts (the user's word, 16.11).
     if (!net.Online() && frontend)
         g.Text(FONT_SMALL, g.Width() - 16 * s, g.Height() - g.LineHeight(FONT_SMALL) - 10 * s,
-               TR("SA:COOP " COOP_VERSION_STR " · F9: совместная игра", "SA:COOP " COOP_VERSION_STR " · F9: co-op"), 0xC0FFFFFF,
+               Format("SA:COOP %s · %s", COOP_VERSION_STR, TR("F9: совместная игра", "F9: co-op")), 0xC0FFFFFF,
                TEXT_RIGHT | TEXT_OUTLINE);
 
     // A contest of two players on top of the screen: the activity, both players' points or times (the one ahead in

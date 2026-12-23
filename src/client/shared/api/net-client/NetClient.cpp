@@ -235,7 +235,7 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
         if (connected && !secure && kexSentAt && GetTickCount64() - kexSentAt > 10000) {
             kexSentAt = 0;
             LOGW("The server took the connection and did not answer the key exchange in 10 s");
-            refuse(TR("сервер не ответил на установку защищённой связи", "the server did not answer the secure handshake"));
+            refuse(TR("сервер не ответил на запрос защищённого соединения", "the server did not answer the secure handshake"));
             enet_peer_disconnect(peer, 0);
         }
 
@@ -315,9 +315,10 @@ void NetClient::ThreadMain(std::string host, uint16_t port) {
                                 LOGI("Связь с сервером защищена%s", g_viaCode ? ": сервер подтвердил код приглашения" : " (вход по адресу, без кода)");
                             } else {
                                 LOGW("The server did not prove the invite code in the key exchange");
-                                refuse(TR("сервер не подтвердил код приглашения. Код устарел (хост создал игру заново) или это чужой сервер",
-                                          "the server did not prove the invite code. The code is old (the host made the game anew) or the "
-                                          "server is not the host's"));
+                                refuse(TR("сервер не подтвердил код приглашения. Код устарел, потому что хост создал "
+                                          "игру заново, или это чужой сервер",
+                                          "the server did not confirm the invite code. The code is old because the "
+                                          "host created the game again, or this is someone else's server"));
                                 enet_peer_disconnect(peer, 0);
                             }
                             break;

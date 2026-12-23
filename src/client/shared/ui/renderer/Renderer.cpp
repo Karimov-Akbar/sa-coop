@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "common/lib/i18n/I18n.h"
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
 #include "shared/game/Game.h"
@@ -29,23 +30,24 @@ static constexpr DWORD kFvf = D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1;
 // Characters baked into the atlases.
 static void CollectCharset(std::vector<wchar_t>& out) {
     for (wchar_t c = 0x20; c <= 0x7E; ++c) out.push_back(c);
-    for (wchar_t c = 0xA0; c <= 0xFF; ++c) out.push_back(c);
+    for (wchar_t c = 0xA0; c <= 0x17F; ++c) out.push_back(c);   // Western, Polish, Turkish
     for (wchar_t c = 0x400; c <= 0x45F; ++c) out.push_back(c);  // Cyrillic
     for (wchar_t c = 0x490; c <= 0x491; ++c) out.push_back(c);  // Ґ ґ
-    const wchar_t extra[] = {0x2010, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x201E, 0x2022, 0x2026,
+    const wchar_t extra[] = {0x1E9E, 0x2010, 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x201E, 0x2022, 0x2026,
                              0x2116, 0x20AC, 0x2190, 0x2191, 0x2192, 0x2193, 0x25B2, 0x25BC, 0x25CF, 0x2713};
     for (wchar_t c : extra) out.push_back(c);
 }
 
-bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weight, float stretch, float tracking,
-                         bool upper) {
+bool Renderer::BuildFont(Font& f) {
+    int pixelHeight = f.height;
     std::vector<wchar_t> chars;
     CollectCharset(chars);
     // an upper-case font draws every letter as a capital (Shape): its small letters are never looked up
-    if (upper)
+    if (f.upper)
         chars.erase(std::remove_if(chars.begin(), chars.end(),
                                    [](wchar_t c) { return (wchar_t)(uintptr_t)CharUpperW((LPWSTR)(uintptr_t)c) != c; }),
                     chars.end());
+    chars.insert(chars.end(), f.more.begin(), f.more.end());
 
     // The atlas grows as wide as the card allows, up to 4096: one 1024 wide could not hold the big font on a 4K screen,
     // and with no font nothing of the interface was drawn while the F9 window held the mouse and the keys (#26). A font
@@ -57,48 +59,77 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
 
     HDC dc = CreateCompatibleDC(nullptr);
     auto create = [&](int height, int width) {
-        return ::CreateFontW(-height, width, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
-                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
+        return ::CreateFontW(-height, width, 0, 0, f.weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, f.face);
+    };
+    // the Chinese characters come from the font Windows 7 and later have in every edition, not stretched
+    auto createHan = [&](int height) {
+        return ::CreateFontW(-height, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, GB2312_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei");
+    };
+    auto lacks = [&](wchar_t ch) {
+        WORD glyph = 0;
+        return GetGlyphIndicesW(dc, &ch, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) != 1 || glyph == 0xFFFF;
     };
     struct Pos {
         wchar_t ch;
         int x, y, cellW, adv;
+        bool han;
     };
     std::vector<Pos> pos;
-    HFONT font = nullptr;
+    std::unordered_set<wchar_t> han, none;  // of f.more: not in the face, in neither
+    HFONT font = nullptr, hanFont = nullptr;
+    int hanDown = 0;  // its baseline on the face's
     HGDIOBJ oldFont = nullptr;
     TEXTMETRICW tm{};
     int lineH = 0, pad = 0, texW = 1024, texH = 64, rowH = 0;
     for (;;) {
         font = create(pixelHeight, 0);
-        if (stretch != 1.0f) {  // wider glyphs: an explicit average width makes GDI scale them horizontally
+        if (f.stretch != 1.0f) {  // wider glyphs: an explicit average width makes GDI scale them horizontally
             HGDIOBJ prev = SelectObject(dc, font);
             TEXTMETRICW tm0;
             GetTextMetricsW(dc, &tm0);
             SelectObject(dc, prev);
             DeleteObject(font);
-            font = create(pixelHeight, (int)std::lround(tm0.tmAveCharWidth * stretch));
+            font = create(pixelHeight, (int)std::lround(tm0.tmAveCharWidth * f.stretch));
         }
         oldFont = SelectObject(dc, font);
         GetTextMetricsW(dc, &tm);
         lineH = tm.tmHeight;
         pad = std::max(2, pixelHeight / 10);
         rowH = lineH + pad * 2;
+        han.clear(), none.clear();
+        for (wchar_t ch : f.more)
+            if (lacks(ch)) han.insert(ch);
+        if (!han.empty()) {
+            hanFont = createHan(pixelHeight);
+            SelectObject(dc, hanFont);
+            TEXTMETRICW tmHan{};
+            GetTextMetricsW(dc, &tmHan);
+            hanDown = tm.tmAscent - tmHan.tmAscent;
+            for (wchar_t ch : han)
+                if (lacks(ch)) none.insert(ch);
+            SelectObject(dc, font);
+        }
         // pack glyphs in rows, in the narrowest atlas they fit
         bool fits = false;
         for (texW = 1024; texW <= maxW && !fits; texW *= 2) {
             pos.clear();
-            pos.push_back({0, 0, 0, 4, 0});  // white block for rectangles
+            pos.push_back({0, 0, 0, 4, 0, false});  // white block for rectangles
             int x = 4 + 2, y = 0;
             for (wchar_t ch : chars) {
+                if (none.count(ch)) continue;
+                bool isHan = han.count(ch) != 0;
                 SIZE sz{};
+                if (isHan) SelectObject(dc, hanFont);
                 GetTextExtentPoint32W(dc, &ch, 1, &sz);
+                if (isHan) SelectObject(dc, font);
                 int cellW = sz.cx + pad * 2;
                 if (x + cellW > texW) {
                     x = 0;
                     y += rowH;
                 }
-                pos.push_back({ch, x, y, cellW, (int)sz.cx});
+                pos.push_back({ch, x, y, cellW, (int)sz.cx, isHan});
                 x += cellW + 1;
             }
             for (auto& [ch, icon] : m_icons) {  // as wide as a capital is high
@@ -107,7 +138,7 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
                     x = 0;
                     y += rowH;
                 }
-                pos.push_back({ch, x, y, cellW, size});
+                pos.push_back({ch, x, y, cellW, size, false});
                 x += cellW + 1;
             }
             texH = 64;
@@ -118,6 +149,7 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
         if (fits) break;
         SelectObject(dc, oldFont);
         DeleteObject(font);
+        if (hanFont) DeleteObject(hanFont), hanFont = nullptr;
         if (pixelHeight <= 8) {
             LOGE("Font atlas too large even at %d px", pixelHeight);
             DeleteDC(dc);
@@ -125,8 +157,6 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
         }
         pixelHeight = std::max(8, pixelHeight * 9 / 10);
     }
-    f.tracking = tracking;
-    f.upper = upper;
     f.pad = (float)pad;
 
     BITMAPINFO bi{};
@@ -143,6 +173,7 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
         if (bmp) DeleteObject(bmp);
         SelectObject(dc, oldFont);
         DeleteObject(font);
+        if (hanFont) DeleteObject(hanFont);
         DeleteDC(dc);
         return false;
     }
@@ -152,7 +183,9 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
     SetBkMode(dc, TRANSPARENT);
     for (auto& p : pos) {
         if (p.ch == 0 || m_icons.count(p.ch)) continue;
-        TextOutW(dc, p.x + pad, p.y + pad, &p.ch, 1);
+        if (p.han) SelectObject(dc, hanFont);
+        TextOutW(dc, p.x + pad, p.y + pad + (p.han ? hanDown : 0), &p.ch, 1);
+        if (p.han) SelectObject(dc, font);
     }
     GdiFlush();
     for (auto& p : pos)  // where a capital stands: from the internal leading down to the baseline
@@ -166,6 +199,7 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
         DeleteObject(bmp);
         SelectObject(dc, oldFont);
         DeleteObject(font);
+        if (hanFont) DeleteObject(hanFont);
         DeleteDC(dc);
         return false;
     }
@@ -207,13 +241,25 @@ bool Renderer::BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weig
         g.advance = (float)p.adv;
         f.glyphs[p.ch] = g;
     }
+    for (wchar_t ch : none) f.glyphs[ch] = f.glyphs[L'?'];  // no font has it: not asked for again
+    f.pending.advance = (float)pixelHeight;  // a Chinese character is as wide as the font is high
 
     SelectObject(dc, oldBmp);
     DeleteObject(bmp);
     SelectObject(dc, oldFont);
     DeleteObject(font);
+    if (hanFont) DeleteObject(hanFont);
     DeleteDC(dc);
     return true;
+}
+
+// The atlas once more with the characters the last frame's texts lacked: a few milliseconds, only when a new one comes.
+void Renderer::Grow(Font& f) {
+    f.more.insert(f.more.end(), f.want.begin(), f.want.end());
+    f.want.clear();
+    IDirect3DTexture9* old = f.tex;
+    if (!BuildFont(f)) return;  // the old one goes on: the new characters are not in it and are asked for no more (kMostMore)
+    if (old) old->Release();
 }
 
 bool Renderer::BuildFonts() {
@@ -225,11 +271,15 @@ bool Renderer::BuildFonts() {
     int menu = std::max(12, (int)std::lround(h / 45.0));
     int menuSmall = std::max(10, (int)std::lround(h / 66.0));
     // the menu font of the game is wide and spaced out: Bahnschrift stretched by a third, with tracking
-    bool ok = BuildFont(m_fonts[FONT_NORMAL], L"Arial", normal, FW_BOLD) &&
-              BuildFont(m_fonts[FONT_SMALL], L"Arial", small, FW_BOLD) &&
-              BuildFont(m_fonts[FONT_BIG], L"Bahnschrift", big, FW_BOLD, 1.35f, big * 0.12f, true) &&
-              BuildFont(m_fonts[FONT_MENU], L"Bahnschrift", menu, FW_BOLD, 1.3f, menu * 0.12f, true) &&
-              BuildFont(m_fonts[FONT_MENU_SMALL], L"Bahnschrift", menuSmall, FW_SEMIBOLD, 1.3f, menuSmall * 0.16f, true);
+    auto build = [this](FontId id, const wchar_t* face, int height, int weight, float stretch = 1.0f, float tracking = 0, bool upper = false) {
+        Font& f = m_fonts[id];
+        f.face = face, f.height = height, f.weight = weight, f.stretch = stretch, f.tracking = tracking, f.upper = upper;
+        return BuildFont(f);
+    };
+    bool ok = build(FONT_NORMAL, L"Arial", normal, FW_BOLD) && build(FONT_SMALL, L"Arial", small, FW_BOLD) &&
+              build(FONT_BIG, L"Bahnschrift", big, FW_BOLD, 1.35f, big * 0.12f, true) &&
+              build(FONT_MENU, L"Bahnschrift", menu, FW_BOLD, 1.3f, menu * 0.12f, true) &&
+              build(FONT_MENU_SMALL, L"Bahnschrift", menuSmall, FW_SEMIBOLD, 1.3f, menuSmall * 0.16f, true);
     m_fontHeightFor = h;
     if (ok) LOGI("UI fonts created for %dx%d (%d/%d/%d/%d/%d px)", (int)m_width, h, normal, small, big, menu, menuSmall);
     return ok;
@@ -272,6 +322,8 @@ bool Renderer::Begin() {
             return false;
         }
     }
+    for (Font& f : m_fonts)
+        if (!f.want.empty()) Grow(f);
 
     IDirect3DStateBlock9* sb = nullptr;
     if (FAILED(m_dev->CreateStateBlock(D3DSBT_ALL, &sb))) return false;
@@ -535,13 +587,23 @@ void Renderer::DrawIcon(const Icon& icon, uint32_t* bits, int texW, int x0, int 
 }
 
 wchar_t Renderer::Shape(const Font& f, wchar_t c) {
-    return f.upper ? (wchar_t)(uintptr_t)CharUpperW((LPWSTR)(uintptr_t)c) : c;  // one character in the low word
+    if (!f.upper) return c;
+    if (c == L'i' && i18n::Current() == i18n::Lang::Tr) return 0x130;  // Turkish has a capital with the dot, İ
+    if (c == 0xDF) return 0x1E9E;                                      // ß: Windows leaves it small
+    return (wchar_t)(uintptr_t)CharUpperW((LPWSTR)(uintptr_t)c);       // one character in the low word
 }
 
 const Renderer::Glyph* Renderer::GetGlyph(Font& f, wchar_t ch) {
+    constexpr size_t kMostMore = 3000;  // the texts of others (chat) cannot make the atlas grow without end
     auto it = f.glyphs.find(ch);
     if (it != f.glyphs.end()) return &it->second;
     if (ch == 0x401) return GetGlyph(f, 0x415);  // Ё -> Е if missing
+    // not half of a character past U+FFFF, not a private-use one (the icons)
+    if (ch > 0x17F && (ch < 0xD800 || ch > 0xF8FF) && f.more.size() + f.want.size() < kMostMore &&
+        std::find(f.more.begin(), f.more.end(), ch) == f.more.end()) {
+        f.want.insert(ch);
+        return &f.pending;
+    }
     it = f.glyphs.find(L'?');
     return it != f.glyphs.end() ? &it->second : nullptr;
 }
@@ -574,7 +636,7 @@ void Renderer::DrawRun(Font& f, float x, float y, std::wstring_view text, uint32
         }
         const Glyph* g = GetGlyph(f, Shape(f, text[i]));
         if (!g) continue;
-        if (text[i] != L' ') Quad(std::floor(pen - f.pad), std::floor(y - f.pad), g->w, g->h, g->u0, g->v0, g->u1, g->v1, color);
+        if (text[i] != L' ' && g->w > 0) Quad(std::floor(pen - f.pad), std::floor(y - f.pad), g->w, g->h, g->u0, g->v0, g->u1, g->v1, color);
         pen += g->advance + f.tracking;
     }
 }
@@ -640,7 +702,9 @@ std::vector<std::wstring> Renderer::Wrap(FontId fid, std::wstring_view text, flo
     std::wstring lastColor;
     float curW = 0;
     Font& f = m_fonts[fid];
-    size_t lastSpace = std::wstring::npos;
+    size_t brk = std::wstring::npos;  // where the line may end: at a space, which goes, or between two Chinese characters
+    bool atSpace = false;
+    wchar_t before = 0;
     for (size_t i = 0; i < text.size(); ++i) {
         uint32_t rgb;
         if (text[i] == L'{' && ParseColorCode(text, i, rgb)) {
@@ -652,10 +716,12 @@ std::vector<std::wstring> Renderer::Wrap(FontId fid, std::wstring_view text, flo
         wchar_t ch = text[i];
         const Glyph* g = GetGlyph(f, Shape(f, ch));
         float adv = g ? g->advance + f.tracking : 0;
+        if (before && i18n::MayBreak(before, ch)) brk = cur.size(), atSpace = false;
+        before = ch;
         if (curW + adv > maxWidth && !cur.empty()) {
-            if (lastSpace != std::wstring::npos && lastSpace > 0) {
-                std::wstring rest = cur.substr(lastSpace + 1);
-                cur.resize(lastSpace);
+            if (brk != std::wstring::npos && brk > 0) {
+                std::wstring rest = cur.substr(brk + atSpace);
+                cur.resize(brk);
                 lines.push_back(cur);
                 cur = lastColor + rest;
                 curW = TextWidthW(fid, rest);
@@ -664,9 +730,9 @@ std::vector<std::wstring> Renderer::Wrap(FontId fid, std::wstring_view text, flo
                 cur = lastColor;
                 curW = 0;
             }
-            lastSpace = std::wstring::npos;
+            brk = std::wstring::npos;
         }
-        if (ch == L' ') lastSpace = cur.size();
+        if (ch == L' ') brk = cur.size(), atSpace = true;
         cur += ch;
         curW += adv;
     }

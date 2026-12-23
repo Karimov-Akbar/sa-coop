@@ -186,11 +186,11 @@ std::string Doing() {
     std::string how = TR("Пешком", "On foot");
     if (game::CVehicle* v = me->VehicleIfIn()) {
         if (v->Driver() != me) {
-            how = TR("Пассажиром", "A passenger");
+            how = TR("Едет пассажиром", "Riding as a passenger");
         } else {
             switch (v->VehicleSubClass()) {
-            case game::VEHICLE_TYPE_BIKE: how = TR("На мотоцикле", "Riding a motorbike"); break;
-            case game::VEHICLE_TYPE_BMX: how = TR("На велосипеде", "Riding a bicycle"); break;
+            case game::VEHICLE_TYPE_BIKE: how = TR("Едет на мотоцикле", "Riding a motorbike"); break;
+            case game::VEHICLE_TYPE_BMX: how = TR("Едет на велосипеде", "Riding a bicycle"); break;
             case game::VEHICLE_TYPE_HELI:
             case game::VEHICLE_TYPE_FHELI: how = TR("Летит на вертолёте", "Flying a helicopter"); break;
             case game::VEHICLE_TYPE_PLANE:
@@ -249,9 +249,11 @@ public:
             lines.details += ' ';
             for (int i = 0; i < stars; ++i) lines.details += "\xE2\x98\x85";  // U+2605 BLACK STAR in UTF-8
         }
-        if (!online) lines.state = TR("Играет один", "Playing alone");
-        else if (host) lines.state = Format(TR("Хост, игроков %d из %d", "Hosting, %d of %d players"), players, Cfg().maxPlayers);
-        else lines.state = Format(TR("В игре у %s, игроков %d", "In %s's game, %d players"), Net().PeerName(Net().HostId()).c_str(), players);
+        if (!online) lines.state = TR("В одиночной игре", "Playing alone");
+        else if (host) lines.state = Format(TR("Хост, игроков: %d из %d",
+                                               "Hosting, %d of %d players"), players, Cfg().maxPlayers);
+        else lines.state = Format(TR("В игре у %s, игроков: %d",
+                                     "In %s's game, players: %d"), Net().PeerName(Net().HostId()).c_str(), players);
         // the story's progress: the last mission passed in the world played (the host's, for a partner)
         std::string passed((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));  // CStats::LastMissionPassedName
         if (const char* done = save::MissionTitle(passed)) lines.story = Format(TR("Последняя пройденная миссия: %s", "Last mission passed: %s"), done);

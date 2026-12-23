@@ -1,10 +1,12 @@
 #pragma once
 // Minimal immediate-mode 2D renderer on top of the game's IDirect3DDevice9.
-// Text uses glyph atlases rendered with GDI, so any Windows font with full Cyrillic support works.
+// Text uses glyph atlases rendered with GDI, so any Windows font with full Cyrillic support works. The Latin and Cyrillic
+// letters are in them from the start, any other character (Chinese, 21.12.2026) comes in when a text first has it.
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct IDirect3DDevice9;
@@ -96,6 +98,12 @@ private:
         int pixelHeight = 0;
         float tracking = 0;  // extra space after every glyph
         bool upper = false;  // drawn in capitals
+        const wchar_t* face = L"";
+        int height = 0, weight = 0;  // asked for: a big atlas makes pixelHeight smaller
+        float stretch = 1.0f;
+        std::vector<wchar_t> more;         // characters past the first ones, in the atlas
+        std::unordered_set<wchar_t> want;  // and the ones a text of this frame had: in it from the next frame on
+        Glyph pending{};                   // what they measure till then
     };
     struct Vertex {
         float x, y, z, rhw;
@@ -112,8 +120,8 @@ private:
     };
 
     bool BuildFonts();
-    bool BuildFont(Font& f, const wchar_t* face, int pixelHeight, int weight, float stretch = 1.0f, float tracking = 0,
-                   bool upper = false);
+    bool BuildFont(Font& f);  // from its face, height, weight, stretch, tracking and upper
+    void Grow(Font& f);
     static wchar_t Shape(const Font& f, wchar_t c);
     static bool ParseIcon(std::string_view svg, Icon& out);
     static void DrawIcon(const Icon& icon, uint32_t* bits, int texW, int x0, int y0, int size);
