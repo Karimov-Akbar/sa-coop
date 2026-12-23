@@ -1,8 +1,6 @@
-Мод для GTA San Andreas 1.0 US, с которым сюжет можно пройти вдвоём, втроём или вчетвером по сети.
-
 ## Что нового
 
-- **Исправления к 0.3.6.** Это небольшое обновление. В нём в основном баги, о которых вы писали. Обновляться всем сразу не нужно: 0.3.6.1 соединяется с 0.3.6, в том числе с телефоном.
+- **Исправления к 0.3.6.** Это небольшое обновление. В нём в основном баги, о которых вы писали. Обновиться нужно всем, с кем вы играете, иначе часть исправлений не сработает.
 - **Одиннадцать языков.** Лаунчер, окно F9, чат и подсказки теперь есть на русском, английском, португальском, испанском, китайском, индонезийском, польском, немецком, украинском, турецком и французском. За португальский спасибо Gomaink (#189).
 
 ## Исправления
@@ -13,6 +11,7 @@
 - В «End of the Line» Свит держится на лестнице пожарной машины, обломки машин отлетают и от машины напарника, а финальные титры видят все.
 - В названии сохранения напарника стоит последняя пройденная миссия.
 - Мир хоста больше не получает отказ из-за старого сохранения или нового товара в магазинах (#218).
+- Старые сохранения снова загружаются рядом с модами вроде CLEO+, VehFuncs и MixSets. Если вы поставили 0.3.6.1 до вечера 23 декабря и игра вылетает при загрузке, обновите мод ещё раз.
 - Мир хоста загружается и тогда, когда мод хоста добавил в игру гаражи.
 - Если вы знаете хоста, а его мир всё равно не подошёл, в окне F9 есть кнопка «Загрузить всё равно».
 - Игра запускается вместе с Fusion Fix (#222).
@@ -34,15 +33,9 @@
 
 У лаунчера нет цифровой подписи, поэтому Windows может показать окно «Система Windows защитила ваш компьютер». Нажмите «Подробнее» и «Выполнить в любом случае».
 
-Версия 0.3.6.1 соединяется с 0.3.6 на ПК и на телефоне. С 0.3.5 и старше она не соединяется.
+## What's new
 
-## In English
-
-A mod for GTA San Andreas 1.0 US that lets two, three or four players go through the story together over the network.
-
-### What's new
-
-- **Fixes for 0.3.6.** This is a small update, mostly the bugs you wrote about. Not everyone has to update at once: 0.3.6.1 connects with 0.3.6, on phones too.
+- **Fixes for 0.3.6.** This is a small update, mostly the bugs you wrote about. Everyone you play with needs to update, or some of the fixes will not work.
 - **Eleven languages.** The launcher, the F9 window, the chat and the hints are now in English, Russian, Portuguese, Spanish, Chinese, Indonesian, Polish, German, Ukrainian, Turkish and French. Thanks to Gomaink for the Portuguese one (#189).
 
 ### Fixes
@@ -53,6 +46,7 @@ A mod for GTA San Andreas 1.0 US that lets two, three or four players go through
 - In "End of the Line" Sweet holds on to the fire truck's ladder, car wrecks fly off the partner's car too, and everyone sees the final credits.
 - The name of the partner's save shows the last mission passed.
 - The host's world is no longer refused over an old save or new goods in the shops (#218).
+- Old saves load again next to mods such as CLEO+, VehFuncs and MixSets. If you installed 0.3.6.1 before the evening of December 23 and the game crashes while loading, update the mod once more.
 - The host's world also loads when the host's mod adds garages to the game.
 - If you know the host and the world still does not match, the F9 window has a "Load anyway" button.
 - The game starts together with Fusion Fix (#222).
@@ -73,5 +67,3 @@ The easiest way is to download `SA-COOP.exe` and run it: the launcher finds the 
 To update from the previous version, unpack the archive over the old files or install the mod with the launcher. The settings and the partner's progress stay.
 
 The launcher has no digital signature, so Windows may show "Windows protected your PC". Press "More info" and "Run anyway".
-
-Version 0.3.6.1 connects with 0.3.6 on PC and on phones. It does not connect with 0.3.5 or older.

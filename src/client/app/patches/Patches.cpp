@@ -1213,7 +1213,8 @@ void __cdecl HookPoolsInit() {
                  p && p->size == b.was ? ", another mod has its New" : "");
             continue;
         }
-        game::Call<0x8213AE>((void*)p->objects), game::Call<0x8213AE>((void*)p->byteMap);  // delete[], as CPools::ShutDown
+        // The old arrays, half a megabyte, are left behind: with a heap another mod had spoiled, freeing them brought down
+        // every load of a player's game, which had lived with it (0.3.6.1, 23.12.2026).
         reinterpret_cast<void(__thiscall*)(void*, int, const char*)>(b.ctor)(p, b.now, b.name);  // empty: nothing is made yet
         LOGI("Pool of %s: %d places", b.name, b.now);
     }
