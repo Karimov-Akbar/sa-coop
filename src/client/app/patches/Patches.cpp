@@ -1185,21 +1185,23 @@ void __fastcall HookFixHandsToBars(game::CVehicle* bike, void* edx, game::CPed* 
 // pushes: a limit adjuster leaves a pool of another size as it is (III.VC.SA.LimitAdjuster 2.x: "changed by another mod?").
 // With our pushes it kept our 2000 entry info nodes while it let the procedural objects grow to 16384, and a player's game
 // fell on the first node it did not get (CPhysical::Add 0x544BC8, 21.12 and 22.12). Such a mod hooks the pool's New: then
-// the pool is its own, even at the game's size (2.0.0-2.0.4 grow it later, in arrays not from the game's heap).
+// the pool is its own, even at the game's size (2.0.0-2.0.4 grow it later, in arrays not from the game's heap). Its 1.x take
+// T's operator new instead and keep the things in blocks of their own: with our size on such a pool every load fell on the
+// first node past the blocks (CPtrListDoubleLink::AddItem 0x53368B, 23.12.2026).
 struct BiggerPool {
-    uintptr_t pool, ctor, newFn;  // CPools::ms_p*Pool, CPool<T>::CPool(size, name), CPool<T>::New
+    uintptr_t pool, ctor, newFn, opNew;  // CPools::ms_p*Pool, CPool<T>::CPool(size, name), CPool<T>::New, T's operator new
     int was, now;
     const char* name;
 };
 constexpr BiggerPool kBiggerPools[] = {
     // the map takes nearly all of the 10150 for good and every vehicle and ped model in memory one more: a ped model loaded
     // with the pool full crashed the partner's game (05.11, CPedModelInfo::CreateHitColModelSkinned does not check it)
-    {0xB744A4, 0x5507C0, 0x40FB80, 10150, 20000, "col models"},
+    {0xB744A4, 0x5507C0, 0x40FB80, 0x40FC30, 10150, 20000, "col models"},
     // one for each world sector a moving thing lies in, for the peds, cars and objects of every player: the phone's game
     // with the same 500 used them up (12.12)
-    {0xB7448C, 0x550320, 0x536D10, 500, 2000, "entry info nodes"},
+    {0xB7448C, 0x550320, 0x536D10, 0x536DC0, 500, 2000, "entry info nodes"},
     // CPhysical::Add takes one of these with each entry info node, and the dummies (up to 2500) theirs from the same pool
-    {0xB74488, 0x550250, 0x5522E0, 3200, 6000, "double link nodes"},
+    {0xB74488, 0x550250, 0x5522E0, 0x5523C0, 3200, 6000, "double link nodes"},
 };
 using PoolsInitFn = void(__cdecl*)();
 PoolsInitFn g_origPoolsInit = nullptr;
@@ -1208,13 +1210,16 @@ void __cdecl HookPoolsInit() {
     static const uint8_t kNativeNew[] = {0x8B, 0x51, 0x08, 0x56};  // CPool<T>::New: mov edx, [ecx+8]; push esi
     for (const BiggerPool& b : kBiggerPools) {
         auto* p = game::Ref<game::CPoolHeader*>(b.pool);
-        if (!p || p->size != b.was || !mem::Check(b.newFn, kNativeNew, sizeof kNativeNew)) {
+        static const uint8_t kMovEcx[] = {0x8B, 0x0D};  // operator new: mov ecx, [the pool]; jmp New
+        bool native = mem::Check(b.newFn, kNativeNew, sizeof kNativeNew) && mem::Check(b.opNew, kMovEcx, sizeof kMovEcx) &&
+                      mem::Check(b.opNew + 2, &b.pool, sizeof b.pool);
+        if (!p || p->size != b.was || !native) {
             LOGW("Pool of %s left as it is: %d places%s", b.name, p ? p->size : 0,
                  p && p->size == b.was ? ", another mod has its New" : "");
             continue;
         }
-        // The old arrays, half a megabyte, are left behind: with a heap another mod had spoiled, freeing them brought down
-        // every load of a player's game, which had lived with it (0.3.6.1, 23.12.2026).
+        // The old arrays, half a megabyte, are left behind: freeing them brought down every load of a player's game in the
+        // heap (0.3.6.1, 23.12.2026), spoiled by another mod or not theirs.
         reinterpret_cast<void(__thiscall*)(void*, int, const char*)>(b.ctor)(p, b.now, b.name);  // empty: nothing is made yet
         LOGI("Pool of %s: %d places", b.name, b.now);
     }

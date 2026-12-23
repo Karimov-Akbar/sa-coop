@@ -11,7 +11,7 @@
 - В «End of the Line» Свит держится на лестнице пожарной машины, обломки машин отлетают и от машины напарника, а финальные титры видят все.
 - В названии сохранения напарника стоит последняя пройденная миссия.
 - Мир хоста больше не получает отказ из-за старого сохранения или нового товара в магазинах (#218).
-- Старые сохранения снова загружаются рядом с модами вроде CLEO+, VehFuncs и MixSets. Если вы поставили 0.3.6.1 до вечера 23 декабря и игра вылетает при загрузке, обновите мод ещё раз.
+- Старые сохранения снова загружаются рядом с модами вроде CLEO+, VehFuncs, MixSets и Open Limit Adjuster. Если вы поставили 0.3.6.1 23 декабря и игра вылетает при загрузке, обновите мод ещё раз.
 - Мир хоста загружается и тогда, когда мод хоста добавил в игру гаражи.
 - Если вы знаете хоста, а его мир всё равно не подошёл, в окне F9 есть кнопка «Загрузить всё равно».
 - Игра запускается вместе с Fusion Fix (#222).
@@ -46,7 +46,7 @@
 - In "End of the Line" Sweet holds on to the fire truck's ladder, car wrecks fly off the partner's car too, and everyone sees the final credits.
 - The name of the partner's save shows the last mission passed.
 - The host's world is no longer refused over an old save or new goods in the shops (#218).
-- Old saves load again next to mods such as CLEO+, VehFuncs and MixSets. If you installed 0.3.6.1 before the evening of December 23 and the game crashes while loading, update the mod once more.
+- Old saves load again next to mods such as CLEO+, VehFuncs, MixSets and Open Limit Adjuster. If you installed 0.3.6.1 on December 23 and the game crashes while loading, update the mod once more.
 - The host's world also loads when the host's mod adds garages to the game.
 - If you know the host and the world still does not match, the F9 window has a "Load anyway" button.
 - The game starts together with Fusion Fix (#222).
