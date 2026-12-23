@@ -145,10 +145,14 @@ on every screen. Next to it is the "Shared life" checkbox: with it, any player's
 Without it, a host who dies gets up next to the nearest partner a couple of seconds later and the mission goes on. It
 fails only when everyone dies.
 
-### Russian and English
+### Eleven languages
 
-The SA:COOP window, the chat and the hints come in Russian and English. The language switch is at the top of the
-F9 window, and each player picks their own: the host can play in Russian while the partner plays in English.
+The launcher, the SA:COOP window, the chat and the hints come in English, Russian, Portuguese (Brazil), Spanish, Chinese,
+Indonesian, Polish, German, Ukrainian, Turkish and French. The language switch is at the top of the F9 window and in the
+launcher's settings, and each player picks their own: the host can play in English while the partner plays in Portuguese.
+
+Found a translation that reads wrong? The texts are in `src/common/config/texts`, one file per language. Send a pull
+request with the fix or open an issue.
 
 ### Animations
 
@@ -171,7 +175,7 @@ The F4 key opens the skins window. It holds the game's ordinary people in tabs (
 packs by other authors that the mod brings along (new Families, Ballas, Vagos and Aztecas members, gangs of San Fierro
 and Las Venturas, bikers, beta pedestrians and pedestrians cut from the game) and your own skins. The chosen skin shows at once in the window, and all players see the one you wear. It stays after loading a
 save and in cutscenes, where the host plays CJ in its skin for everyone and moves its lips while CJ talks, and the
-partners stand by in theirs. "CJ again" brings CJ
+partners stand by in theirs. "Back to CJ" brings CJ
 back in his clothes. Your own skins go into the `coop/skins` folder as a .dff and a .txd file of one name. Another
 player sees such a skin if they have the same files. A skin speaks with its person's voice and walks its walk. For
 your own skin a line of the game's `peds.ide` in `coop/skins/peds.ide` gives them. In cutscenes and story dialogue
@@ -294,7 +298,7 @@ host's code instead.
 
 <p align="center"><img src="docs/images/menu.jpg" alt="The SA:COOP window in Russian: the Host a game tab with 4 players chosen" width="600"></p>
 
-The picture shows the window in Russian. EN at the top switches it to English.
+The picture shows the window in Russian. The arrows at the top, beside the version, switch the language.
 
 You can also start the story from the very beginning: the last item in the save list is "New game". The host
 plays the prologue alone, while the friend connects right away and waits. When CJ gets on the bike, the friend
@@ -311,7 +315,8 @@ describes.
 If the connection drops in the middle of the game, the friend's game reconnects by itself within a minute. A friend
 who left the game or closed it comes back from the F9 window: "Back to <host>" on the "Join a game" tab joins the last
 game again with no code, as long as the host has not created the game anew. "Open games" next to it lists the games
-whose hosts let strangers in, as the launcher does.
+whose hosts let strangers in, as the launcher does. The host picks the language of the game for that list: English,
+Spanish, Portuguese and others.
 
 With Steam running on both computers, there is no code to send at all: the host presses "Invite through Steam" in the
 F9 window and picks the friend, the friend accepts the invite in Steam, and the friend's game joins by itself, the way
@@ -354,7 +359,7 @@ The `/anims` command opens the animations window, and `/anims` with a number pla
 The chat, passenger, player list and voice keys can be changed in the F9 window, the "Keys" button. The microphone's
 mode is picked there too: while the key is held, a press turns it on and off, always on or off. The `[game]` section
 of `coop\coop.ini` can hide the partner's radar mark (`partner_blip = 0`) and the name tag over their head
-(`name_tags = 0`), for a shoot-out where you have to find each other. `gps = 0` there turns off the road route to
+(`name_tags = 0`), for a shoot-out where you have to find each other, or leave only the health bar there (`name_tags = 2`). `gps = 0` there turns off the road route to
 the map waypoint or the mission's destination that the radar shows in a vehicle. Change the keys if, say, T gets in the way of typing cheat
 codes.
 
@@ -405,7 +410,8 @@ English. A [Telegram group](https://t.me/sacoop_forum) is also available if you 
 
 With a bug report, attach `coop\coop.log` from the game folder of the player who had the problem. If the game
 crashed, also attach `coop\crash.log`, and if you cannot connect, attach the host's `coop\server-data\server.log`.
-The log of the previous run is kept as `coop\coop.old.log`: send it if the game was started again after a crash.
+The logs of the three previous runs lie next to it: `coop.old.log`, `coop.old2.log` and `coop.old3.log`. Send them if
+the game was started again after a crash.
 
 ## Building from source
 
