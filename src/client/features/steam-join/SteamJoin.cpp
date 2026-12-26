@@ -118,7 +118,7 @@ public:
         memcpy(patch + 1, &rel, 4);
         mem::Write(kCrtCommandLine, patch, sizeof patch);
     }
-    void OnGameExit() override {
+    void OnQuit() override {
         g_gate.reset();
         steam::Stop();
     }

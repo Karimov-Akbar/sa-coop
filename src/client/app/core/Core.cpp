@@ -281,7 +281,8 @@ void __cdecl HookShutDownForRestart() {
 // crashed so on closing twice on 13.11, with own skins loaded, whose model info CModelInfo::ShutDown never sees.
 // The game closes, its world still up (WinMain's call of CGame::Shutdown). The partner's profile goes to the server as
 // it is now (the last one sent was up to 30 s old), and the connection ends as a leave: the others saw this player's
-// copy stand for 15-20 s, till the timeout. The host's server is asked to stop (flow::OnGameExit).
+// copy stand for 15-20 s, till the timeout. The host's server is asked to stop (flow::OnGameExit), then every module ends
+// what it holds outside the game (Module::OnQuit).
 void LeaveOnExit() {
     static bool done = false;
     if (std::exchange(done, true)) return;
@@ -291,6 +292,7 @@ void LeaveOnExit() {
         Net().Close();
     }
     flow::OnGameExit();
+    for (auto* m : Modules()) m->OnQuit();
 }
 
 VoidFn g_origGameShutdown = nullptr;

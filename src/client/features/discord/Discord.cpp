@@ -44,7 +44,6 @@ std::mutex g_mutex;
 Lines g_lines;
 uint64_t g_seen = 0;  // the game's last frame that set the lines
 std::atomic<bool> g_quit{false}, g_on{false}, g_done{false};
-std::thread g_thread;
 
 std::string Json(const std::string& s) {
     std::string out;
@@ -73,7 +72,7 @@ public:
         if (m_pipe == INVALID_HANDLE_VALUE) return false;
         if (!Write(0, Format("{\"v\":1,\"client_id\":\"%s\"}", kAppId))) return Close(), false;
         // its READY (or an error, when the application is unknown) comes within a moment
-        for (int i = 0; i < 40; ++i) {
+        for (int i = 0; i < 40 && !g_quit; ++i) {
             int op = 0;
             std::string body;
             if (Read(op, body)) {
@@ -174,7 +173,7 @@ void Thread() {
         if (lines.details.empty() || (shown && lines == sent) || now - lastSend < kSendGapMs) continue;
         if (pipe.SetActivity(&lines)) sent = lines, shown = true, lastSend = now;
     }
-    if (pipe.IsOpen()) pipe.SetActivity(nullptr);
+    if (pipe.IsOpen() && pipe.SetActivity(nullptr)) LOGI("Discord: the status is taken back");
     g_done = true;
 }
 
@@ -221,13 +220,15 @@ public:
     void OnInstallHooks() override {
         g_on = Cfg().discordStatus;
         g_lines.since = UnixNow();
-        g_thread = std::thread(Thread);
+        // Detached: a std::thread still joinable when the process ends aborts it (a dump of 1.9 GB each time), and not every
+        // end of the game comes past OnQuit
+        std::thread(Thread).detach();
     }
-    void OnGameExit() override {
+    void OnQuit() override {
         g_quit = true;
         // a Discord that hangs holds its pipe's write: the game's exit waits a second at most
         for (int i = 0; i < 20 && !g_done; ++i) Sleep(50);
-        if (g_thread.joinable()) g_done ? g_thread.join() : g_thread.detach();
+        if (!g_done) LOGW("Discord: does not answer, the game closes without waiting for it");
     }
     void OnPostProcess() override {
         uint64_t now = NowMs();

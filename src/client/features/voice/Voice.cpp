@@ -185,7 +185,7 @@ public:
         if (auto it = m_incoming.find(id); it != m_incoming.end()) it->second.gone = true;
     }
 
-    void OnGameExit() override {
+    void OnQuit() override {
         if (g_mixer.dirty) SaveMixer();
     }
 

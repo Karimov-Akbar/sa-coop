@@ -153,7 +153,6 @@ public:
     }
     void OnPeerJoin(uint8_t) override { g_changed = true; }  // the places left change
     void OnPeerLeave(uint8_t) override { g_changed = true; }
-    void OnGameExit() override { Stop(); }
     void OnPostProcess() override {
         if (!std::exchange(g_started, true)) lobby::SendEnd(EndFile());
         bool serving = Net().Online() && Net().IsHost() && !Net().InviteCode().empty();

@@ -19,7 +19,11 @@ public:
     virtual void OnHostChanged(uint8_t newHost) {}
     virtual void OnGameStarted() {}             // a game (new or loaded) became playable
     virtual void OnGameShutdown() {}            // restarting / loading another save
-    virtual void OnGameExit() {}                // the game closes: its world is gone, RenderWare is still up
+    // the game closes through WinMain's end, with or without MixSets' SkipShutdown (a crash or a killed process does not
+    // come here): connections of our own end and settings are saved, nothing of the game's is freed
+    virtual void OnQuit() {}
+    // the game closes: its world is gone, RenderWare is still up. Never comes with MixSets' SkipShutdown = 1
+    virtual void OnGameExit() {}
     virtual void OnPreProcess() {}              // before CGame::Process
     virtual void OnPostProcess() {}             // after CGame::Process
     virtual void OnRender() {}                  // HUD overlay (renderer is active)

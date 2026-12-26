@@ -50,7 +50,7 @@ void StopHub() {
 class Module : public coop::Module {
 public:
     const char* Name() const override { return "OpenGames"; }
-    void OnGameExit() override { Forget(); }
+    void OnQuit() override { Forget(); }
 };
 Module g_module;
 struct Reg {
