@@ -222,6 +222,24 @@ coop::save::Room SaveRoom() {
     r.dropsPickupObjects = Ref<uint16_t>(0x5D35BA) == 0x9090;  // app/patches
     r.model = SaveModel;
     r.weapon = SaveWeapon;
+    // What a limit adjuster (fastman92's) moved, read from the game's code as it stands now.
+    // CTheScripts::Init: mov esi, ScriptsArray (0x468D7A) ... cmp esi, its end (0x468D9B), 0xE0 a script ("Running scripts")
+    if (uint32_t from = Ref<uint32_t>(0x468D7B), to = Ref<uint32_t>(0x468D9D);
+        Ref<uint8_t>(0x468D7A) == 0xBE && Ref<uint16_t>(0x468D9B) == 0xFE81 && to > from && (to - from) % 0xE0 == 0 &&
+        (to - from) / 0xE0 >= 96 && (to - from) / 0xE0 <= 4096)
+        r.scriptsArray = (to - from) / 0xE0;
+    // CPickups::Update's loop (features/pickups): another base than the game's own 0x9788C0 is the adjuster's array, and
+    // its CPickups::Save writes its own block
+    if (uint32_t from = Ref<uint32_t>(0x4590CC), to = Ref<uint32_t>(0x4590E4), each = Ref<uint8_t>(0x4590E1);
+        Ref<uint8_t>(0x4590CB) == 0xBE && from != 0x9788C0 && each >= 0x20 && to > from && (to - from) % each == 0 &&
+        (to - from) / each <= 20000)
+        r.adjusterPickups = (to - from) / each, r.dropsPickupObjects = false;  // its own CPickups::Load: app/patches' is not run
+    // CStreaming::Load (0x5D29E0) replaced by a jump into fastman92's limit adjuster itself (another plugin's hook there
+    // is no adjuster: the game's own loader still reads its own count behind it)
+    if (Ref<uint8_t>(0x5D29E0) == 0xE9 && coop::mem::InModuleNamed(0x5D29E5 + Ref<int32_t>(0x5D29E1), L"fastman92"))
+        // its own count is not read here: ResourceCount() ends at the first SCM + the game's 86 streamed scripts, and the
+        // adjuster's block held 20 more in our game (26456 of 26436, 19.12). A wild count is refused, not a near one.
+        r.adjusterResources = (uint32_t)ResourceCount() + 1024;
     return r;
 }
 

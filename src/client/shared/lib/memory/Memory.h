@@ -55,5 +55,7 @@ bool Check(uintptr_t addr, const void* expected, size_t size);
 bool IsCode(const void* addr);
 // Whether [addr, addr + size) lies in one committed, readable region (VirtualQuery: slow, as IsCode).
 bool IsReadable(const void* addr, size_t size);
+// The module the address lies in has `part` (lower case) in its file's path.
+bool InModuleNamed(uintptr_t addr, const wchar_t* part);
 
 }  // namespace coop::mem

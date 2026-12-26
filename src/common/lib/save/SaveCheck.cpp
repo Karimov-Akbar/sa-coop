@@ -48,7 +48,7 @@ public:
             case 15: Take(4 + 0x28); break;
             case 16: Take(0x148 + 0x37C + 0x80 + 8 + 0x38 + 0x190 + 128); break;
             case 17: SetPieces(); break;
-            case 18: Take(m_room.resources); break;
+            case 18: Streaming(); break;
             case 19: Take(32 * 5 * 4); break;
             case 20: Tags(); break;
             case 21: Take(4 + (size_t)m_room.iplSlots); break;
@@ -243,7 +243,35 @@ private:
 
     void Paths() { Count<uint32_t>(kNodeSwitches, "node switches", 0x1C); }
 
+    // Fastman92's limit adjuster writes the block itself when it moved the pickups: char[28] "fastman92_pickups",
+    // u32 (0xFE), "VER2", u32 count, count x 46 bytes, then the game's own tail (2 + 1 + 20 * 4) and 4 more of its own.
+    // Read off saves of 16-19.12 (its loader is not open): another version, or a count past this game's array, is refused.
+    bool AdjusterPickups() {
+        static const char kName[] = "fastman92_pickups";
+        if (m_d.size() - m_at < 0x28 || memcmp(m_d.data() + m_at, kName, sizeof(kName)) != 0) return false;
+        if (!m_room.adjusterPickups) return Bad("a limit adjuster's pickups, and this game has none"), true;
+        const uint8_t* h = Take(0x28);
+        if (memcmp(h + 0x20, "VER2", 4) != 0) return Bad("a limit adjuster's pickups of an unknown version"), true;
+        uint32_t n = At<uint32_t>(h, 0x24);
+        if (n > m_room.adjusterPickups) return Bad(Format("%u pickups of %u", n, m_room.adjusterPickups)), true;
+        Take((size_t)n * 46);
+        Take(2 + 1 + 20 * 4 + 4);
+        return true;
+    }
+
+    void Streaming() {
+        static const char kName[] = "fastman92_modelFlags";  // 20 letters, no end zero in the save
+        if (m_d.size() - m_at < 25 || memcmp(m_d.data() + m_at, kName, 20) != 0) return (void)Take(m_room.resources);
+        if (!m_room.adjusterResources) return Bad("a limit adjuster's streaming block, and this game has none");
+        const uint8_t* h = Take(25);
+        if (h[20] != 1) return Bad("a limit adjuster's streaming block of an unknown version");
+        uint32_t n = At<uint32_t>(h, 21);
+        if (n > m_room.adjusterResources) return Bad(Format("%u resources of %u", n, m_room.adjusterResources));
+        Take(n);
+    }
+
     void Pickups() {
+        if (AdjusterPickups()) return;
         for (int i = 0; i < kPickups && m_err.empty(); ++i) {
             const uint8_t* p = Take(0x20);
             if (!p) return;

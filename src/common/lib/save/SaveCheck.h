@@ -39,6 +39,15 @@ struct Room {
     // CTagManager::ms_numTags: the game reads that many bytes of the tags' block, whatever the save says it holds. The
     // save's own count must be the same, else the game would read the next blocks elsewhere than this check does.
     uint32_t tags = 100;
+    // A limit adjuster's pickups (fastman92's "Pickups = 1020": the array moved, CPickups::Save and Load its own).
+    // 0: the game's own 620, saved as the game does. Else how many that game holds: the save's pickups block is then the
+    // adjuster's ("fastman92_pickups", VER2: a count and that many records of 46 bytes), walked as such. One of the game's
+    // own format is taken as before (the adjuster reads those too).
+    uint32_t adjusterPickups = 0;
+    // The limit adjuster reads the streaming block itself (CStreaming::Load's loop is its own): the block is then
+    // its "fastman92_modelFlags" (u8 version 1, u32 count, count bytes). 0: the game's own loader. Else this game's count
+    // of resources as the adjuster set it, with some room (game::SaveRoom): a block of more is refused.
+    uint32_t adjusterResources = 0;
     // Whether this game's CPickups::Load drops the object of an unused pickup (app/patches). Its own code keeps it, a
     // pointer of the other game: an honest save of a modded game had one, and the check of 0.3.6 refused it (issue #218).
     bool dropsPickupObjects = false;
