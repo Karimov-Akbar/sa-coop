@@ -330,8 +330,26 @@ void __cdecl HookHudAfterFade() {
 
 using RadioNameFn = void(__fastcall*)(void* self, void* edx);
 RadioNameFn g_origRadioName = nullptr;
+// A passenger of a remote driver does not retune (SharedRadio: only the driver does), yet the GTA V HUD (DK22Pac's) opens
+// its radio wheel here when CPad::NextStationJustUp / LastStationJustUp (d-pad up/down: the mouse wheel, the radio keys,
+// a passenger's gun switch) meets the station name SharedRadio's retune to the driver's station set: the wheel came up on
+// the passenger's screen as they got in (14.12). The passenger's radio keys are hidden from it meanwhile.
+bool PassengerOfRemoteDriver() {
+    if (!Net().Online()) return false;
+    game::CPlayerPed* me = game::FindPlayerPed(0);
+    game::CVehicle* v = me ? me->VehicleIfIn() : nullptr;
+    game::CPed* driver = v ? v->Driver() : nullptr;
+    return driver && driver != (game::CPed*)me && Players::Instance().FindByPed(driver);
+}
+
 void __fastcall HookRadioName(void* self, void* edx) {  // only draws (a name set meanwhile shows when F7 is let go)
-    if (!g_interfaceHidden) g_origRadioName(self, edx);
+    if (g_interfaceHidden) return;
+    if (!PassengerOfRemoteDriver()) return g_origRadioName(self, edx);
+    game::CPad* pad = game::GetPad(0);
+    int16_t up[2] = {pad->NewState.DPadUp, pad->OldState.DPadUp}, down[2] = {pad->NewState.DPadDown, pad->OldState.DPadDown};
+    pad->NewState.DPadUp = pad->OldState.DPadUp = pad->NewState.DPadDown = pad->OldState.DPadDown = 0;
+    g_origRadioName(self, edx);
+    pad->NewState.DPadUp = up[0], pad->OldState.DPadUp = up[1], pad->NewState.DPadDown = down[0], pad->OldState.DPadDown = down[1];
 }
 
 // CGenericGameStorage::GenericLoad: a host's world that came before the game had its own world is checked here
