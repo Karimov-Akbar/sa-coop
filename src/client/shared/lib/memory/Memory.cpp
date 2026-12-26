@@ -106,4 +106,14 @@ bool IsReadable(const void* addr, size_t size) {
            (uintptr_t)addr + size <= (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
 }
 
+bool InModuleNamed(uintptr_t addr, const wchar_t* part) {
+    HMODULE mod = nullptr;
+    wchar_t path[MAX_PATH] = {};
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)addr, &mod) ||
+        !GetModuleFileNameW(mod, path, MAX_PATH - 1))
+        return false;
+    CharLowerW(path);
+    return wcsstr(path, part) != nullptr;
+}
+
 }  // namespace coop::mem
