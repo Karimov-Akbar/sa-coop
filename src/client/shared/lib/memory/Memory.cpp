@@ -7,6 +7,24 @@
 
 namespace coop::mem {
 
+// Start-up batch: MH_EnableHook freezes the other threads, and to find them MinHook snapshots every thread on the PC
+// (CreateToolhelp32Snapshot). With ~12,000 threads on a PC that is ~80 ms per hook, 122 hooks = ~9 s of start-up
+//. During Init the hooks are queued and enabled together by EndBatch: one freeze.
+static bool g_batch = false;
+static int g_queued = 0;
+
+void BeginBatch() { g_batch = true; }
+
+void EndBatch() {
+    if (!g_batch) return;
+    g_batch = false;
+    if (!g_queued) return;
+    MH_STATUS s = MH_ApplyQueued();
+    if (s != MH_OK) LOGE("Enabling %d queued hooks failed: %s", g_queued, MH_StatusToString(s));
+    else LOGI("Enabled %d hooks in one batch", g_queued);
+    g_queued = 0;
+}
+
 bool Init() {
     MH_STATUS s = MH_Initialize();
     if (s != MH_OK && s != MH_ERROR_ALREADY_INITIALIZED) {
@@ -77,7 +95,8 @@ bool Hook(uintptr_t addr, void* detour, void** original, const char* name) {
         LOGE("Hook %s @%08X: create failed: %s", name, (unsigned)addr, MH_StatusToString(s));
         return false;
     }
-    s = MH_EnableHook((void*)addr);
+    s = g_batch ? MH_QueueEnableHook((void*)addr) : MH_EnableHook((void*)addr);
+    if (s == MH_OK && g_batch) g_queued++;
     if (s != MH_OK) {
         LOGE("Hook %s @%08X: enable failed: %s", name, (unsigned)addr, MH_StatusToString(s));
         return false;

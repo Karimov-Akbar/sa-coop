@@ -888,6 +888,7 @@ void Init(void* hModule) {
     }
 
     if (!mem::Init()) return;
+    mem::BeginBatch();  // hooks below are enabled together at the end (EndBatch): one thread freeze, not 122
 
     // for everyone, not only with verbose_log: the reports of a game frozen on a black screen (#86, #87) came without the
     // place it stood, and the main thread's stack 15 s into a freeze goes to crash.log. Only with the mod on: in another
@@ -960,6 +961,7 @@ void Init(void* hModule) {
     // auto-connect (launcher / test setups) is performed on the first main-menu frame:
     // the user files directory and the network stack are not ready inside DllMain
     g_pendingAutoConnect = cfg.autoConnect;
+    mem::EndBatch();
     LOGI("Initialisation complete");
 }
 
