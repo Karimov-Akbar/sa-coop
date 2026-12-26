@@ -117,6 +117,33 @@ void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
     temp = kept;
 }
 
+// CVehicle::SetRemap (0x6D0C00) only orders a paintjob's texture; the car wears it once it is loaded and the car is drawn
+// (CVehicle::SetupRender 0x6D64F0), so on a car nobody looks at the order can wait for minutes
+int16_t& PaintWorn(CVehicle* v) { return Field<int16_t>(v, 0x598); }     // CVehicle::m_nPreviousRemapTxd
+int16_t& PaintOrdered(CVehicle* v) { return v->RemapTxd(); }
+
+// The paintjob the car has or is about to get, -1 for none. CVehicle::GetRemapIndex (0x6D0B70) looks at the worn one only
+// (with SilentPatch at the ordered one too), so it is asked with the ordered one in its place; not the model's list read
+// here: limit adjusters patch how the game reads it
+int PaintjobOf(CVehicle* v) {
+    int16_t worn = PaintWorn(v);
+    if (PaintOrdered(v) != -1) PaintWorn(v) = PaintOrdered(v);
+    int index = CallMethod<0x6D0B70, int>(v);
+    PaintWorn(v) = worn;
+    return index;
+}
+
+// The car's paintjob as its owner's (-1: none). Colours are not touched: they have to be the owner's already.
+void SetPaintjob(CVehicle* v, int want) {
+    if (want < -1 || want > 3) return;  // SetRemap reads the model's four paintjobs at that index, unchecked
+    if (want >= 0 ? PaintjobOf(v) == want : PaintOrdered(v) == -1 && PaintWorn(v) == -1) return;
+    // SetRemap leaves an older order standing when the car already wears what is asked for (or nothing, for -1)
+    PaintOrdered(v) = -1;
+    CallMethod<0x6D0C00>(v, want);
+    // a paintjob coming on makes the main colour white; not with this flag, which SetupRender clears again
+    if (want >= 0) Field<uint8_t>(v, 0x42F) |= 4;  // CVehicle::bDontSetColourWhenRemapping
+}
+
 VehicleLook CaptureLook(CVehicle* v) {
     VehicleLook l;
     if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + kDamageManager + 4, sizeof(l.damage));
@@ -124,9 +151,7 @@ VehicleLook CaptureLook(CVehicle* v) {
     memcpy(l.colors, v->Colors(), 4);
     memcpy(l.upgrades, v->Upgrades(), sizeof(l.upgrades));
     l.lock = (uint8_t)v->DoorLock();
-    int pj = -1;
-    Cmd(0x0988).I(GetVehicleRef(v)).Out(&pj).Run();  // GET_CURRENT_VEHICLE_PAINTJOB
-    l.paintjob = (int8_t)pj;
+    l.paintjob = (int8_t)PaintjobOf(v);  // with the one on order: a car taken over unseen would lose it in the other games
     return l;
 }
 }  // namespace
@@ -340,11 +365,8 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
         int dummy = 0;
         Cmd(0x06E7).I(h).I(want).Out(&dummy).Run();         // ADD_VEHICLE_MOD
     }
-    int pj = -1;
-    Cmd(0x0988).I(h).Out(&pj).Run();  // GET_CURRENT_VEHICLE_PAINTJOB
-    // CVehicle::SetRemap reads the model's four paintjobs at that index, unchecked
-    if (nv.look.paintjob >= 0 && nv.look.paintjob < 4 && pj != nv.look.paintjob)
-        Cmd(0x06ED).I(h).I(nv.look.paintjob).Run();  // GIVE_VEHICLE_PAINTJOB
+    // also taken off again: one its owner only looked at in the mod shop stayed on the copy
+    SetPaintjob(v, nv.look.paintjob);
     // against the owner's damage last shown, not the live state: the rebuild itself rewrites some of it (a door that
     // cannot be damaged, CAutomobile::SetDoorDamage), and the copy was rebuilt twice a second with parts falling each time
     if (HasDamageManager(v) && (nv.damageOn != v || memcmp(nv.damageShown, nv.look.damage, sizeof(nv.damageShown)))) {
@@ -1141,7 +1163,7 @@ void Vehicles::OnPreProcess() {
     std::vector<uint16_t> dead, far;
     for (auto& [id, nv] : m_byId) {
         // A car deleted and another of its model made in its slot within one frame: the pointer still looks fine, the
-        // handle finds nothing, and ApplyLook's GET_CURRENT_VEHICLE_PAINTJOB gave the game no car (#93, "Small Town
+        // handle finds nothing, and a script command of ApplyLook's gave the game no car (#93, "Small Town
         // Bank": CVehicle::GetRemapIndex on null at 0x6D0B73)
         if (!nv.veh || !IsVehicleValid(nv.veh) || nv.veh->ModelIndex() != nv.model || GetVehicle(nv.handle) != nv.veh) {
             dead.push_back(id);
