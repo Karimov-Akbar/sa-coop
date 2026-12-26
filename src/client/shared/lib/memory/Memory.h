@@ -8,6 +8,10 @@ namespace coop::mem {
 
 bool Init();      // MH_Initialize
 void Shutdown();  // disable & remove all hooks
+// Hooks made between BeginBatch and EndBatch are only queued, EndBatch enables them all at once (one thread freeze
+// instead of one per hook). Hooks made outside a batch are enabled at once.
+void BeginBatch();
+void EndBatch();
 
 // Writes bytes with VirtualProtect, flushes the instruction cache.
 void Write(uintptr_t addr, const void* data, size_t size);
