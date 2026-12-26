@@ -52,6 +52,7 @@ constexpr int kLobbyPrivate = 0;          // k_ELobbyTypePrivate: only the invit
 struct Api {
     HMODULE dll = nullptr;
     STEAM_FN(initFlat, int(__cdecl*)(char*))
+    STEAM_FN(isRunning, bool(__cdecl*)())
     STEAM_FN(shutdown, void(__cdecl*)())
     STEAM_FN(pipe, HSteamPipe(__cdecl*)())
     STEAM_FN(dispatchInit, void(__cdecl*)())
@@ -91,7 +92,20 @@ struct Api {
 std::recursive_mutex g_lock;  // the callbacks on the game's thread and the bridges' sends on theirs
 Api g_api;
 bool g_ready = false, g_told = false;
-uint64_t g_retryAt = 0;  // Steam started after the game: tried again a minute later
+uint64_t g_retryAt = 0;  // Steam started after the game: looked for again a minute later
+// Every SteamAPI_InitFlat that fails leaves 32 MB of the game's address space reserved (Steam's client loads and goes, its
+// block stays): once a minute without Steam, the game was out of memory after 55 minutes (23.12). So it is tried again
+// only while Steam runs, and 4 times at most (then 2, 4 and 8 minutes apart: a login may take its time) until Steam restarts.
+constexpr int kMaxRetries = 4;
+int g_retries = 0;
+uint64_t g_initAt = 0;    // the next SteamAPI_InitFlat; g_retryAt is the next look at whether Steam runs
+DWORD g_steamPid = 0;     // of the Steam the retries were counted for
+
+DWORD SteamPid() {
+    DWORD pid = 0, size = sizeof pid;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\ActiveProcess", L"pid", RRF_RT_REG_DWORD, nullptr, &pid, &size);
+    return pid;
+}
 HSteamPipe g_pipe = 0;
 void *g_matchmaking = nullptr, *g_friends = nullptr, *g_user = nullptr, *g_utils = nullptr, *g_messages = nullptr;
 uint64_t g_me = 0;
@@ -386,10 +400,15 @@ bool Start() {
         return false;
     }
     if (g_api.dll) {  // loaded, Steam was not running then
+        if (!g_api.isRunning()) return false;
+        if (DWORD pid = SteamPid(); pid != g_steamPid) g_steamPid = pid, g_retries = 0, g_initAt = 0;
+        if (g_retries >= kMaxRetries || NowMs() < g_initAt) return false;
+        g_initAt = NowMs() + (60000ull << ++g_retries);
         char err[1024] = {};
         MarkOverlay();
         int r = g_api.initFlat(err);
         OverlayCame();
+        if (r != 0) LOGI("Steam: runs, but did not start here (%d: %s), try %d of %d", r, err, g_retries, kMaxRetries);
         return r == 0 && Started();
     }
     CheckOverlayMark();
@@ -403,6 +422,7 @@ bool Start() {
     }
     int missing = 0;  // every one told in the log
     missing += !Resolve(g_api.initFlat, "SteamAPI_InitFlat");
+    missing += !Resolve(g_api.isRunning, "SteamAPI_IsSteamRunning");
     missing += !Resolve(g_api.shutdown, "SteamAPI_Shutdown");
     missing += !Resolve(g_api.pipe, "SteamAPI_GetHSteamPipe");
     missing += !Resolve(g_api.dispatchInit, "SteamAPI_ManualDispatch_Init");
