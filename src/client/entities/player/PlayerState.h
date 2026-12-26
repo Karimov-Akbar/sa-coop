@@ -55,6 +55,11 @@ struct CameraState {
     // in a car: its camera looks aside (CCam +0x08/+0x09, what CVehicle::DoDriveByShootings asks), and its player may not
     // shoot from it (CPlayerInfo +0x153 off: a mission's rule)
     bool lookLeft = false, lookRight = false, driveByOff = false;
+    // it leans out of its vehicle with a gun (CTaskSimpleGangDriveBy runs on it and is not being let go): whoever started
+    // it there, our own lean-out, a script's TASK_DRIVE_BY (the mod Manual Driveby Refixed) or a mission's. Its passenger
+    // copy leans out by this alone. A spare bit of the camera's byte: older builds ignore it and send 0,
+    // so a passenger on an older build is not seen leaning out here.
+    bool driveBy = false;
     float chairX = 0.53f, chairY = 0.4f;
 
     void Write(Writer& w) const;

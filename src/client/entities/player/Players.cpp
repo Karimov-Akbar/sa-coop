@@ -281,6 +281,25 @@ void DriveBy(CPlayerPed* ped) {
 // it: the task clears it at its start (0x621AEF), and only its abort sets it again (0x62D336), not the let go below. Left
 // at 0 it kept the SMG out of the player's hands at the next car entry (CPed::RemoveWeaponWhenEnteringVehicle, #42).
 std::map<CPed*, uint8_t> g_ourDriveBy;
+// An entry whose lean-out never came (the game's later checks said no, 0x644A43) or went without a last step of its task
+// (cleared by a script, its ped taken off the car or deleted) stayed for good, and the next lean-out of that ped that was
+// not ours, Manual Driveby's, counted as ours: let go at once without our button, and not told to the others.
+// An entry lives while its start is asked for or its task steps; a second after the last of both it goes.
+// Not while its task is still there (the game stood still meanwhile, a pause): asked only of a ped that still is one
+// of ours, a copy's may be gone.
+std::map<CPed*, uint64_t> g_ourDriveBySeen;
+bool InDriveBy(CPed* ped);
+void OurDriveBySeen(CPed* ped) { g_ourDriveBySeen[ped] = NowMs(); }
+void ForgetStaleDriveBys() {
+    uint64_t now = NowMs();
+    for (auto it = g_ourDriveBySeen.begin(); it != g_ourDriveBySeen.end();) {
+        CPed* ped = it->first;
+        bool alive = ped == (CPed*)FindPlayerPed(0) || Players::Instance().FindByPed(ped);
+        if (now - it->second <= 1000 || (alive && InDriveBy(ped))) { ++it; continue; }
+        g_ourDriveBy.erase(it->first);
+        it = g_ourDriveBySeen.erase(it);
+    }
+}
 bool AimFromSeat(const CPad* pad) { return pad->NewState.RightShoulder1 || pad->NewState.m_bVehicleMouseLook; }
 
 // our player leans out of a passenger's window (the right mouse button or R1 held)
@@ -327,14 +346,28 @@ bool DriveByGun(int type, bool passenger) {
 }
 bool Passenger(CPed* ped) { return ped->InVehicle() && ped->Vehicle() && ped->Vehicle()->Driver() != ped; }
 
+// The other player's passenger copy leans out while its owner's game says it does (CameraState::driveBy), not by its
+// owner's button: Manual Driveby Refixed starts the lean-out by a script command (TASK_DRIVE_BY on its own aim key, a
+// pad's L1, or kept on after the key), and its owner's camera is in the aim mode before the button's state gets here,
+// so the copy sat still in its seat while its owner aimed and shot (on a bike behind the host).
+const RemotePlayer* CopyOf(CPed* ped) { return ped == (CPed*)FindPlayerPed(0) ? nullptr : Players::Instance().FindByPed(ped); }
+bool CopyLeansOut(const RemotePlayer& rp) { return rp.hasState && rp.state.cam.driveBy; }
+
 bool __cdecl PassengerDriveBy() {
     const CPad* pad = GetPad(0);
     CPlayerPed* ped = FindPlayerPed(-1);
-    if (!Net().Online() || !ped || pad->DisablePlayerControls || !AimFromSeat(pad) || cam::Mode() == 0x37) return false;  // MODE_AIMWEAPON_FROMCAR
+    if (!Net().Online() || !ped || pad->DisablePlayerControls) return false;
+    const RemotePlayer* rp = CopyOf(ped);
+    if (rp) {
+        if (!CopyLeansOut(*rp)) return false;
+    } else if (!AimFromSeat(pad) || cam::Mode() == 0x37) return false;  // MODE_AIMWEAPON_FROMCAR
     const CWeapon& w = ped->ActiveWeapon();
     if (!DriveByGun(w.type, true) || w.ammoTotal <= 0) return false;
     void* playerInfo = CallMethod<0x609FF0, void*>(ped);  // CPlayerPed::GetPlayerInfoForThisPlayerPed
-    g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, 0x153) : (uint8_t)1);
+    ForgetStaleDriveBys();
+    OurDriveBySeen(ped);
+    if (g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, 0x153) : (uint8_t)1).second && rp)
+        LOGI("Player %d's passenger copy leans out (gun %d)", rp->id, (int)w.type);
     return true;
 }
 
@@ -362,8 +395,25 @@ bool DriverDriveBy(CPed* ped) {  // the driver processed: ours, or the other pla
     void* playerInfo = CallMethod<0x609FF0, void*>(ped);  // CPlayerPed::GetPlayerInfoForThisPlayerPed
     // a mission that took drive-bys away (SET_PLAYER_CAN_DO_DRIVE_BY) takes ours too; the copy goes by its owner's camera
     if (ped == FindPlayerPed(0) && playerInfo && !Field<uint8_t>(playerInfo, 0x153)) return false;
+    ForgetStaleDriveBys();
+    OurDriveBySeen(ped);
     g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, 0x153) : (uint8_t)1);
     return true;
+}
+
+// Our lean-out as the other games show it on our copy (CameraState::driveBy): the task runs, and one we started
+// ourselves is still held (let go, the rest of its animation only brings us back in). A script's or a mission's
+// lean-out has no button of ours: it counts until its task is over.
+bool LeaningOut(CPed* me) {
+    ForgetStaleDriveBys();
+    bool task = me->InVehicle() && InDriveBy(me), ours = g_ourDriveBy.find(me) != g_ourDriveBy.end();
+    bool out = task && (!ours || (Passenger(me) ? AimFromSeat(GetPad(0)) : DriverAiming(me)));
+    static bool told = false;
+    if (out != told) {
+        told = out;
+        LOGI("Our lean-out %s for the others (%s)", out ? "shows" : "ends", !task ? "its task is over" : ours ? "our own, by the aim button" : "a script's task");
+    }
+    return out;
 }
 
 // A skin's walk (11.11, the players' wish): CPlayerPed::ProcessAnimGroups gives a player its model's walk set each frame
@@ -419,6 +469,7 @@ using GangDriveByFn = bool(__fastcall*)(void*, void*, CPed*);
 GangDriveByFn g_origGangDriveBy = nullptr;
 bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     auto ours = g_ourDriveBy.find(ped);
+    if (ours != g_ourDriveBy.end()) OurDriveBySeen(ped);
     // The other player's copy leans out with its owner's gun: a pistol's model was not in memory here (a copy's guns come
     // without a blocking load), the task's start added none, and it fired from its fingers (issue #65). Our own player
     // with a rifle had none either: the task adds the models of the drive-by guns only.
@@ -437,7 +488,18 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     // let go: the task's own way out, command 7 (m_nNextCommand; a player's pad sets only 1 and 2 below 4). The rest of
     // the lean-out animation brings the passenger back in, and the task finishes when it is over. Finishing it at once
     // (m_bIsFinished) left the passenger leaning out of the window with the gun until two clicks.
-    if (ours != g_ourDriveBy.end() && !(Passenger(ped) ? AimFromSeat(GetPad(0)) : DriverAiming(ped))) Field<int8_t>(task, 0x0F) = 7;
+    // A passenger copy goes by its owner's word (CopyLeansOut), as it started.
+    const RemotePlayer* copy = ours != g_ourDriveBy.end() && Passenger(ped) ? CopyOf(ped) : nullptr;
+    bool held = copy ? CopyLeansOut(*copy) : Passenger(ped) ? AimFromSeat(GetPad(0)) : DriverAiming(ped);
+    // And it stays in: with the animation over and gone, the task starts the lean-out anew (0x627B9B) if its pause
+    // timer (m_nTimer 0x16, ms) is run down on that very frame, and it runs down and is set at random while the command is
+    // 7, so now and then a passenger let go leant out once or twice more, a second each (seen on our own
+    // player and on a copy). Kept above 0 until the task is over.
+    if (ours != g_ourDriveBy.end() && !held) {
+        if (copy && Field<int8_t>(task, 0x0F) != 7) LOGI("Player %d's passenger copy goes back in", copy->id);
+        Field<int8_t>(task, 0x0F) = 7;
+        Field<int16_t>(task, 0x16) = 1000;
+    }
     bool done = g_origGangDriveBy(task, edx, ped);
     if (player && !done) gunInHand();  // taken away in the task's own step: the frame is drawn with it (#35)
     // Our driver leaning out: the aim camera (CCam::Process_AimWeapon) takes a driver's aim back to the car's nose once
@@ -448,6 +510,7 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     if (done && ours != g_ourDriveBy.end()) {
         if (void* playerInfo = CallMethod<0x609FF0, void*>(ped)) Field<uint8_t>(playerInfo, 0x153) = ours->second;
         g_ourDriveBy.erase(ours);
+        g_ourDriveBySeen.erase(ped);
     }
     return done;
 }
@@ -1122,6 +1185,7 @@ void FillCommon(OnFootState& st, CPlayerPed* me) {
     const auto* look = (const uint8_t*)(cam::Active() + 0x08);  // CCam::m_bLookingLeft, m_bLookingRight
     c.lookLeft = look[0] != 0, c.lookRight = look[1] != 0;
     c.driveByOff = !Field<uint8_t>(PlayerInfo(0), 0x153);  // CPlayerInfo::m_bCanDoDriveBy
+    c.driveBy = LeaningOut(me);
     c.chairX = cam::CrosshairMultX();
     c.chairY = cam::CrosshairMultY();
 }
@@ -1529,6 +1593,7 @@ void Players::OnSessionEnd() {
     // same crash came on 12.11 with no log to say how; F1 after a session is the way the code leaves open (a guess).
     if (core::IsInGame()) Call<0x45EC90>();  // CReplay::EmptyReplayBuffer: not while one plays (it checks)
     g_ourDriveBy.clear();
+    g_ourDriveBySeen.clear();
     if (g_shopCamera && core::IsPlayerReady()) Cmd(0x02EB).Run();  // RESTORE_CAMERA_JUMPCUT: the shop's driver is gone
     g_shopCamera = false;
     // behind the other player on its bike at that moment (OnPostProcess): "never knocked off" stayed on our player for
@@ -1549,6 +1614,7 @@ void Players::OnPeerLeave(uint8_t id) {
 void Players::OnGameStarted() {
     Cmd(0x0501).I(0).I(1).Run();  // SET_PLAYER_CAN_DO_DRIVE_BY: passengers may shoot from the window
     g_ourDriveBy.clear();
+    g_ourDriveBySeen.clear();
     g_copyGroup = -1;  // the groups were made anew with the world (CPedGroups::Init)
     m_knockOffSaved = -1;  // the new world's player has its own
     m_enterReported = nullptr;
@@ -2894,6 +2960,7 @@ void Players::SendLocalState() {
     const auto* look = (const uint8_t*)(cam::Active() + 0x08);  // CCam::m_bLookingLeft, m_bLookingRight
     c.lookLeft = look[0] != 0, c.lookRight = look[1] != 0;
     c.driveByOff = !Field<uint8_t>(PlayerInfo(0), 0x153);  // CPlayerInfo::m_bCanDoDriveBy
+    c.driveBy = LeaningOut(me);
     c.chairX = cam::CrosshairMultX();
     c.chairY = cam::CrosshairMultY();
 
