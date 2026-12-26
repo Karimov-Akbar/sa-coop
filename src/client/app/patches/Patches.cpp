@@ -606,6 +606,12 @@ std::wstring UniqueW(LPCWSTR name) { return std::wstring(name) + L"#sacoop" + st
 
 // Only the objects of the game and of its plugins (from its folder) get the suffix. A program hooked into the game from
 // outside opens its object by name from its own process: OBS's game capture never found its CaptureHook_* mapping.
+// A name that already holds this process's id is its own already, and a helper process opens it by that name: Proper
+// Streaming's 64-bit texture server (Local\ProperStreaming_<pid>) never found its mapping, so every multi_instance copy
+// kept all textures in its own 4 GB and ran out of memory.
+bool OwnAlready(const std::string& name) { return name.find(std::to_string(GetCurrentProcessId())) != std::string::npos; }
+bool OwnAlready(const std::wstring& name) { return name.find(std::to_wstring(GetCurrentProcessId())) != std::wstring::npos; }
+
 bool FromGameFolder(void* caller) {
     HMODULE mod = nullptr;
     wchar_t path[MAX_PATH];
@@ -618,19 +624,19 @@ bool FromGameFolder(void* caller) {
 }
 
 HANDLE WINAPI HookCreateFileMappingA(HANDLE f, LPSECURITY_ATTRIBUTES sa, DWORD prot, DWORD hi, DWORD lo, LPCSTR name) {
-    if (!name || !FromGameFolder(__builtin_return_address(0))) return g_origCreateFileMappingA(f, sa, prot, hi, lo, name);
+    if (!name || OwnAlready(name) || !FromGameFolder(__builtin_return_address(0))) return g_origCreateFileMappingA(f, sa, prot, hi, lo, name);
     return g_origCreateFileMappingA(f, sa, prot, hi, lo, UniqueA(name).c_str());
 }
 HANDLE WINAPI HookCreateFileMappingW(HANDLE f, LPSECURITY_ATTRIBUTES sa, DWORD prot, DWORD hi, DWORD lo, LPCWSTR name) {
-    if (!name || !FromGameFolder(__builtin_return_address(0))) return g_origCreateFileMappingW(f, sa, prot, hi, lo, name);
+    if (!name || OwnAlready(name) || !FromGameFolder(__builtin_return_address(0))) return g_origCreateFileMappingW(f, sa, prot, hi, lo, name);
     return g_origCreateFileMappingW(f, sa, prot, hi, lo, UniqueW(name).c_str());
 }
 HANDLE WINAPI HookOpenFileMappingA(DWORD access, BOOL inherit, LPCSTR name) {
-    if (!name || !FromGameFolder(__builtin_return_address(0))) return g_origOpenFileMappingA(access, inherit, name);
+    if (!name || OwnAlready(name) || !FromGameFolder(__builtin_return_address(0))) return g_origOpenFileMappingA(access, inherit, name);
     return g_origOpenFileMappingA(access, inherit, UniqueA(name).c_str());
 }
 HANDLE WINAPI HookOpenFileMappingW(DWORD access, BOOL inherit, LPCWSTR name) {
-    if (!name || !FromGameFolder(__builtin_return_address(0))) return g_origOpenFileMappingW(access, inherit, name);
+    if (!name || OwnAlready(name) || !FromGameFolder(__builtin_return_address(0))) return g_origOpenFileMappingW(access, inherit, name);
     return g_origOpenFileMappingW(access, inherit, UniqueW(name).c_str());
 }
 
