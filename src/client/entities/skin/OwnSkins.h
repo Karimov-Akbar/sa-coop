@@ -23,7 +23,7 @@ bool IsOwn(int model);
 int StandardModel(const std::string& key);
 // own skins nothing wears and nothing shows are taken out of memory, all but keep
 void LetUnusedGo(const std::string& keep, const std::string& shown = "");
-// the game closes, its peds gone: every own skin out of memory while RenderWare is up (Module::OnGameExit)
+// the game closes, its peds gone: every own skin out of memory while RenderWare is up (Module::OnGameExit; not with MixSets' SkipShutdown, where RenderWare never stops)
 void LetAllGo();
 
 }  // namespace coop::skin
