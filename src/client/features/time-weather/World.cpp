@@ -135,7 +135,6 @@ public:
             if (std::llabs(diff) > per * 2) LOGI("Clock set to the host's %02d:%02d (was %02d:%02d)", h, m, ClockHours(), ClockMinutes());
             ClockHours() = h;
             ClockMinutes() = m;
-            if (weekday >= 1 && weekday <= 7) ClockWeekday() = weekday;
             LastClockTick() = TimeMs() - into;
             // CWeather::Update (0x72B8A1) takes InterpolationValue going down for a new hour and moves the weather on
             // to its own next one: a clock set back did that, and so did the host's value written here every second
@@ -143,6 +142,9 @@ public:
             uint32_t seconds = into * 60 / per;  // as CClock::Update counts them
             WeatherInterpolation() = std::max(0.0f, (seconds / 60.0f + m) / 60.0f - 1e-5f);
         }
+        // the weekday can differ while the hour agrees (a repaired save, a mod that set it). Only in the same hour: at
+        // midnight one game is there first, and the other counts its own day on a moment later
+        if (weekday >= 1 && weekday <= 7 && ClockHours() == h) ClockWeekday() = weekday;
         // weather ids index fixed tables: never take an out-of-range one from the network. The pair is the host's
         // hour's: at the turn of the hour one game is in the next hour first and keeps its own pair until the other is
         // the partner's own side activity forcing its weather (the flight school's, the boat school's) keeps it: the
