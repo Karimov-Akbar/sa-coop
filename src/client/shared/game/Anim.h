@@ -4,10 +4,13 @@
 // An animation goes between games by names: its IFP block's (BlockKey) and its own (NameKey). The indices are each
 // game's own: a mod's gta3.img or ped.ifp with more or other animations shifts them, and the copies played other
 // animations than their owners (a gym and a clothes shop, 03.11).
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <unordered_map>
 
+#include "common/lib/util/Util.h"
 #include "shared/game/Game.h"
 
 namespace game::anim {
@@ -108,5 +111,34 @@ inline void* Main(void* clump) {
     }
     return named ? named : body;
 }
+
+// An animation of the other game's at this moment. Running, it goes on from the last word of it at its speed. Held by its
+// script, which stops it and sets its time itself every frame (POOL2's backswing: POOL_*_SHOT between 0 and 0.42 s of
+// 1.67), it glides from where it is shown to its newest time in kGlideMs.
+struct Timed {
+    static constexpr float kGlideMs = 60.0f;
+    int16_t block = -1;  // this game's IFP block, and the animation's name's key
+    uint32_t key = 0;
+    float from = 0.0f, time = 0.0f, speed = 1.0f;
+    uint64_t ms = 0;
+
+    bool Held() const { return speed < 0.01f; }
+    float Now() const {
+        float passed = (float)(coop::NowMs() - ms);
+        return Held() ? from + (time - from) * std::min(1.0f, passed / kGlideMs) : time + passed / 1000.0f * speed;
+    }
+    void Take(int16_t b, uint32_t k, float t, float s) {
+        float shown = ms && b == block && k == key ? Now() : t;
+        from = std::fabs(shown - t) > 0.5f ? t : shown;
+        block = b, key = k, time = t, speed = std::clamp(s, 0.0f, 10.0f), ms = coop::NowMs();
+    }
+    // its time on that association of ours: a held one's every frame, a running one's only when it is far off
+    void Put(void* a, float total, bool looped, float slack) const {
+        Field<float>(a, 0x24) = speed;  // CAnimBlendAssociation::m_fSpeed
+        float t = Now();
+        t = looped && total > 0.0f ? std::fmod(t, total) : std::clamp(t, 0.0f, total);
+        if (std::fabs(CurrentTime(a) - t) > (Held() ? 0.001f : slack)) SetCurrentTime(a, t);
+    }
+};
 
 }  // namespace game::anim

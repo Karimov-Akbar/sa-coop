@@ -24,11 +24,11 @@ constexpr float kRowX = 30, kRowW = kText + 120;  // a version's row: its date e
 constexpr float kIndent = 20;                    // an item's text stands right of its dot
 constexpr float kCodePad = 5;                    // the grey box of `code` around its text
 
-std::wstring Day(const std::string& iso) {  // 2026-12-04 -> 04.12.2026, Dec 4, 2026
+std::wstring Day(const std::string& iso) {  // 2026-12-04 -> 04.12.2026, in English Dec 4, 2026, in Chinese as it is
     int month = iso.size() == 10 ? atoi(iso.c_str() + 5) : 0;
-    if (month < 1 || month > 12) return Utf8ToWide(iso);
+    if (month < 1 || month > 12 || i18n::Current() == i18n::Lang::Zh) return Utf8ToWide(iso);
     std::string year = iso.substr(0, 4), day = iso.substr(8);
-    if (!English()) return Utf8ToWide(day + "." + iso.substr(5, 2) + "." + year);
+    if (i18n::Current() != i18n::Lang::En) return Utf8ToWide(day + "." + iso.substr(5, 2) + "." + year);
     return Utf8ToWide(std::string("JanFebMarAprMayJunJulAugSepOctNovDec").substr((month - 1) * 3, 3) + " " + std::to_string(atoi(day.c_str())) +
                       ", " + year);
 }
@@ -44,9 +44,10 @@ public:
         m_of = r, m_installed = installed, m_set = true;
         m_lines.clear();
         height = 6;
-        if (installed) Plain(TR(L"Эта версия стоит у вас.", L"This is the version you have."), colour::kSelected);
-        const auto& notes = r.Notes(English());
-        if (notes.empty()) Plain(TR(L"Список изменений на странице версии.", L"The changes are on the version's page."), colour::kDim);
+        if (installed) Plain(TR(L"Эта версия установлена у вас.", L"This is the version you have."), colour::kSelected);
+        const auto& notes = r.Notes(i18n::Current() != i18n::Lang::Ru);
+        if (notes.empty()) Plain(TR(L"Список изменений есть на странице версии.",
+                                    L"The list of changes is on the version's page."), colour::kDim);
         for (const release::Section& s : notes) {
             height += 8;
             m_lines.push_back({height, false, {{0, 0, Utf8ToWide(s.title), Look::Heading}}});
@@ -169,7 +170,8 @@ public:
         if (all.empty()) {
             bool loading = release::Status() == release::State::Loading;
             g.Text(style::kBody, kLeft, 150,
-                   loading ? TR(L"Загружаем список версий...", L"Loading the versions...") : TR(L"Нет связи с GitHub.", L"No connection to GitHub."),
+                   loading ? TR(L"Загружаем список версий...",
+                                L"Loading the list of versions...") : TR(L"Нет связи с GitHub.", L"No connection to GitHub."),
                    loading ? colour::kDim : colour::kError);
             if (!loading && ui.Link(TR(L"Повторить", L"Try again"), kLeft, 184)) release::Fetch();
         } else {
@@ -229,7 +231,7 @@ private:
         }
         ui.Within({});
         if (most > 0) {  // where in the list we are
-            ui.hint = TR(L"Колесо или PgUp и PgDn - листать", L"Wheel or PgUp and PgDn - scroll");
+            ui.hint = TR(L"Колесо или PgUp и PgDn - прокрутка", L"Wheel or PgUp and PgDn - scroll");
             float part = view * view / (view + most);
             g.Fill(kLeft + kText + 24, top, 3, view, 0x404A5A6B);
             g.Fill(kLeft + kText + 24, top + (view - part) * m_at / most, 3, part, colour::kNormal);

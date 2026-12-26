@@ -28,9 +28,20 @@ struct Room {
     uint32_t resources = 26316;     // CStreaming::Load reads a byte for each (0x5D29E0)
     uint32_t iplSlots = 255;        // CIplStore::Load reads a byte for each slot from the first (0x5D54A0)
     uint32_t carGenerators = 500;   // CTheCarGenerators::Load reads only the ones below (0x5D3A04)
+    // Arrays no loader bounds: the game's own sizes, or what this game already holds in them when that is more (a build
+    // of another map with a limit adjuster has 53 garages, and its players' worlds fit each other).
+    uint32_t garages = 50, navZones = 380, zoneInfos = 380, mapZones = 39;
+    // CShopping::ms_bHasBought is 560 bytes, and a modded shopping.dat has more items: a save made with one holds 578,
+    // the game loads it, and the check of 0.3.6 refused it (issue #218). The bytes past the array go into
+    // ms_statModifiers behind it (560 x 4: which stat an item changes and by how much, a signed byte each, no pointers),
+    // so up to that array's end they harm nothing.
+    uint32_t boughtItems = 560 + 560 * 4;
     // CTagManager::ms_numTags: the game reads that many bytes of the tags' block, whatever the save says it holds. The
     // save's own count must be the same, else the game would read the next blocks elsewhere than this check does.
     uint32_t tags = 100;
+    // Whether this game's CPickups::Load drops the object of an unused pickup (app/patches). Its own code keeps it, a
+    // pointer of the other game: an honest save of a modded game had one, and the check of 0.3.6 refused it (issue #218).
+    bool dropsPickupObjects = false;
     // A model of this game: 'p' a person, 'v' a vehicle, 'o' an object (known, neither), '*' any known one.
     // Null: anything from 0 to 19999.
     bool (*model)(int32_t id, char kind) = nullptr;
@@ -41,5 +52,11 @@ struct Room {
 // its arrays, pools and script space; else what is wrong and where (for the log).
 // blocks, when given, gets where each block's data starts (for the tests).
 std::string Check(const std::vector<uint8_t>& save, const Room& room, std::vector<size_t>* blocks = nullptr);
+
+// The host's mods may give its world garages this game has not: two lines of the game's own map have no name and are no
+// garages, and a mod that mends them makes 52 of 50 (23.12). own: this game's garages by name, in its order. When the
+// save has all of them in that order and some more between, those are taken out, and kept says which of the save's each of
+// ours was. False: nothing was done.
+bool DropGarages(std::vector<uint8_t>& save, const Room& room, const std::vector<std::string>& own, std::vector<uint8_t>& kept);
 
 }  // namespace coop::save

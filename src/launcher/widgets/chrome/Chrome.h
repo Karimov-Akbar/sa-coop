@@ -17,10 +17,6 @@ void Screen(ui::Ui& ui, std::wstring_view title, gfx::Pic art, std::wstring_view
 float Status(ui::Ui& ui, float x, float y, float w, std::wstring_view left, gfx::Colour leftColour, std::wstring_view right,
              float progress);
 
-// How wide the value of a row at x with this label may be so that the row ends before the screen's picture (09.12: a
-// save's title and a folder's name ran under it)
-float ValueRoom(ui::Ui& ui, float x, std::wstring_view label);
-
 // The text cut to maxW with "..." (the game's fonts have no ellipsis); front: cut from the start (a path keeps its end)
 std::wstring Fit(ui::Ui& ui, const gfx::Style& s, std::wstring text, float maxW, bool front = false);
 constexpr float kStatusHeight = 41;

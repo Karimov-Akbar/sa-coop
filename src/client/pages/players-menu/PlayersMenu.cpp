@@ -169,7 +169,7 @@ void Submit() {
              false);
     } else {
         if (!money::Give(g_giveTo, (int32_t)amount, error)) return Note(error, true);
-        Note(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s."), MoneyText((int32_t)amount).c_str(),
+        Note(Format(TR("Вы передали оружие (%s) игроку %s.", "You gave a weapon (%s) to %s."), MoneyText((int32_t)amount).c_str(),
                     Net().PeerName(g_giveTo).c_str()),
              false);
     }

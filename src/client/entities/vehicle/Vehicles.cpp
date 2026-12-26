@@ -155,6 +155,8 @@ using AddSearchLightFn = void(__cdecl*)(const CVector&, const CVector&, float, f
 AddSearchLightFn g_origAddSearchLight = nullptr;
 void __cdecl HookAddSearchLight(const CVector& from, const CVector& to, float radius, float power, uint32_t corona,
                                 uint8_t clip, uint8_t shadow) {
+    // a script's light the owner's game shows (VehicleState): "Reuniting the Families" makes it 3 to 5 m wide, a police one is 20
+    if (std::fabs(power - VehicleState::kScriptLight) < 0.001f) radius = std::min(radius, 5.0f);
     if (Ref<uint32_t>(0xC1C96C) < 4) g_origAddSearchLight(from, to, radius, power, corona, clip, shadow);  // NumberOfSearchLights
 }
 

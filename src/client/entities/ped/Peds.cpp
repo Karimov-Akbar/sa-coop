@@ -6,6 +6,7 @@
 //  * aiming/shooting   - aim/shoot-at-coord tasks (gun pose, muzzle flash, sound, tracers);
 //  * drive-bys         - the gang drive-by task (TASK_DRIVE_BY) at the same target, out of the mirror's car;
 //  * entering/leaving  - enter/leave car tasks (door and seat animations);
+//  * a SWAT rope       - the game's rope task on a rope of the copy's own;
 //  * anything else     - the owner's current action animation (chat, phone, benches, fights, falls).
 #include "entities/ped/Peds.h"
 
@@ -48,6 +49,9 @@ constexpr int kSpecialFirst = 290, kSpecialLast = 299;
 constexpr int kEmptyDecisionMaker = 65542;  // SET_CHAR_DECISION_MAKER template "Empty"
 constexpr int TASK_ENTER_CAR_AS_PASSENGER = 700, TASK_ENTER_CAR_AS_DRIVER = 701, TASK_LEAVE_CAR = 704;
 constexpr int TASK_SIMPLE_USE_GUN = 1017, TASK_SIMPLE_GANG_DRIVEBY = 1022;
+constexpr int TASK_USE_SWAT_ROPE = 108;
+constexpr float kRopeLength = 20.0f;  // the game's SWAT rope (CRopes::RegisterRope, type 8)
+constexpr float kRopeFall = 4.0f;     // this near the ground a copy off its rope falls by itself (the rope's task lets go at 3 m)
 constexpr uint64_t kCarTaskGraceMs = 6000;  // let enter/leave animations finish before warping
 constexpr uint16_t kNoAnim = 0xFFFF;
 
@@ -177,6 +181,12 @@ bool PlayerGettingIn(CVehicle* v) {
     return false;
 }
 
+// "abseil": the pose on a SWAT rope, which nothing but its task (CTaskComplexUseSwatRope) plays
+uint32_t AbseilKey() {
+    static const uint32_t key = Call<0x53CF30, uint32_t>("abseil");  // CKeyGen::GetUppercaseKey
+    return key;
+}
+
 // The action animation the ped plays: anything but its own walk/run/idle set (CPed::m_nAnimGroup).
 // Full-body animations while moving are turns and start/stop steps, also locomotion. A partial one (a punch, a guard)
 // plays over a full-body one (the fight stance) and is the action while it lasts: the mirror keeps the stance under it.
@@ -184,6 +194,14 @@ void CaptureAnim(CPed* ped, PedSyncState& s) {
     // getting in or out of a car: the copy does it with its own task (F_LEAVING, the enter tasks), and the owner's door
     // and seat animations on top of it played twice (Ryder out of the van in "Home Invasion")
     if (FindTask(ped, TASK_LEAVE_CAR) || FindTask(ped, TASK_ENTER_CAR_AS_DRIVER) || FindTask(ped, TASK_ENTER_CAR_AS_PASSENGER)) return;
+    // on a helicopter's rope: told for as long as the task runs, since the copy goes down a rope of its own by it (OnRope),
+    // and a flinch takes the pose off the ped for the rest of the way
+    if (FindTask(ped, TASK_USE_SWAT_ROPE)) {
+        s.animBlock = (uint16_t)Call<0x4D3990, int>("ped");  // CAnimManager::GetAnimationBlockIndex
+        s.animKey = AbseilKey();
+        s.animFlags = anim::F_PARTIAL | anim::F_AUTO_REMOVE;
+        return;
+    }
     int motion = Field<int32_t>(ped, 0x4D4);
     bool still = ped->MoveState() <= PEDMOVE_STILL;
     void* best = nullptr;
@@ -202,6 +220,24 @@ void CaptureAnim(CPed* ped, PedSyncState& s) {
     s.animKey = anim::NameKey(anim::Hierarchy(best));
     s.animFlags = anim::Flags(best);
     s.animTime = anim::CurrentTime(best);
+}
+
+// A script's animation of one in a car (the talk in "Reuniting the Families", CAR_CHAT), blended by name with no group:
+// the seat's own, the door's and the steering's come from groups, and the copy's seat plays those itself (23.12).
+void CaptureSeatAnim(CPed* ped, PedSyncState& s) {
+    if (!FindTask(ped, 401)) return;  // TASK_SIMPLE_NAMED_ANIM: a script's TASK_PLAY_ANIM
+    for (void* a = anim::First(ped->RwObject()); a; a = anim::Next(a)) {
+        uint16_t f = anim::Flags(a);
+        int block, idx;
+        if (!(f & anim::F_PARTIAL) || (f & (anim::F_SECONDARY | anim::F_INDESTRUCTIBLE)) || anim::Group(a) >= 0 ||
+            anim::BlendDelta(a) < 0.0f || !anim::Locate(anim::Hierarchy(a), block, idx))
+            continue;
+        s.animBlock = (uint16_t)block;
+        s.animKey = anim::NameKey(anim::Hierarchy(a));
+        s.animFlags = f;
+        s.animTime = anim::CurrentTime(a);
+        return;
+    }
 }
 
 void* FindPlaying(CPed* ped, int block, uint32_t key) {
@@ -511,6 +547,7 @@ PedSyncState Peds::Capture(NetPed& np) {
                 auto* target = Field<CEntity*>(db, 0x34);
                 aimAt(target, target ? target->GetPosition() : Field<CVector>(db, 0x38));
             }
+            if (!(s.flags & (PedSyncState::F_LEAVING | PedSyncState::F_AIMING))) CaptureSeatAnim(ped, s);
         }
         return s;
     }
@@ -854,6 +891,7 @@ void Peds::HandleCreate(uint8_t from, Reader& r) {
     np.special = special;
     np.state = st;
     np.hasState = true;
+    np.ropeTop = st.pos.z;  // a SWAT officer is made at the top of its rope
     np.recvMs = NowMs();
     SpawnMirror(np);  // may fail for now: retried from ApplyMirror
 }
@@ -1075,6 +1113,70 @@ void NoteUnshown(NetPed& np, uint64_t now) {
          np.model, np.pedType, me ? (st.pos - me->GetPosition()).Length() : -1.0f, why, model >= 0 ? ModelLoadState(model) : -1);
 }
 
+// a SWAT officer goes down its helicopter's rope there
+static bool OnRope(const PedSyncState& st) {
+    return !(st.flags & (PedSyncState::F_DEAD | PedSyncState::F_IN_VEHICLE)) && st.animBlock != kNoAnim && st.animKey == AbseilKey();
+}
+
+// Its copy goes down a rope of its own by the same task, as far down as it is there. Held in the air by hand, the copy had
+// no rope and the pose of a fall (22.12). false: held by hand after all (all 8 ropes of the game are taken, no ground under
+// it in memory yet, its task ended high up).
+static bool GoDownRope(NetPed& np, const CVector& target) {
+    CPed* ped = np.ped;
+    void* task = FindTask(ped, TASK_USE_SWAT_ROPE);
+    if (!task) {
+        bool found = false;
+        float high = target.z - Call<0x5696C0, float>(target.x, target.y, target.z, &found, (CEntity**)nullptr);  // CWorld::FindGroundZFor3DCoord
+        if (np.ropeHandle == np.handle) return found && high < kRopeFall;  // let go, as there: it falls the rest
+        if (!found || high < 3.0f) return false;  // the task lets go at that height, and at once with no ground
+    }
+    np.ropeTop = std::clamp(np.ropeTop, target.z, target.z + kRopeLength);
+    // CRopes::RegisterRope: id, type (8: a SWAT officer's), top, expires, segments, flags, holder, ms. Called every frame it
+    // holds the rope's top; left alone the rope falls 4 s after it was made, as a script's (CREATE_SWAT_ROPE).
+    if (!Call<0x556B40, bool>((uint32_t)np.netId, 8u, CVector{target.x, target.y, np.ropeTop}, true, (uint8_t)0, (uint8_t)0,
+                              (CEntity*)nullptr, 4000u))
+        return false;
+    if (task) {
+        // m_fCoorAlongRope: the task puts the ped there. By its own clock it went at another speed than its owner's in a
+        // scene the other game plays in slow motion.
+        Field<float>(task, 0x10) = std::min(0.999f, (np.ropeTop - target.z) / kRopeLength);
+        return true;
+    }
+    if (!(task = Call<0x61A5A0, void*>(0x1C))) return false;                  // CTask::operator new
+    Cmd(0x0792).I(np.handle).Run();                                            // CLEAR_CHAR_TASKS_IMMEDIATELY: a fall it began
+    CallMethod<0x659410>(task, (uint32_t)np.netId);                            // CTaskComplexUseSwatRope: the rope's id
+    CallMethod<0x681AF0>((uint8_t*)ped->Intelligence() + 4, task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
+    np.ropeHandle = np.handle;
+    np.hanging = false;
+    LOGI("Mirror %04X goes down a rope from %.1f", np.netId, np.ropeTop);
+    return true;
+}
+
+// the script's animation its owner plays in the car (CaptureSeatAnim), over the copy's seat: kept apart from those on foot,
+// whose full-body ones a seat must not lose
+static void PlaySeatAnim(NetPed& np, bool seated) {
+    const PedSyncState& st = np.state;
+    bool want = seated && st.animBlock != kNoAnim && (st.animFlags & anim::F_PARTIAL);
+    bool same = want && st.animBlock == np.seatBlock && st.animKey == np.seatKey;
+    if (np.seatBlock != kNoAnim && !same)
+        if (void* a = FindPlaying(np.ped, np.seatBlock, np.seatKey)) anim::FadeOut(a);
+    np.seatBlock = kNoAnim;
+    if (!want) return;
+    bool looped = (st.animFlags & anim::F_LOOPED) != 0;
+    bool again = same && !looped && st.animTime + 0.25f < np.seatTime;
+    void* h = anim::Find(st.animBlock, st.animKey);
+    if (!h) return;  // its IFP is being loaded
+    float total = anim::TotalTime(h), t = st.animTime + std::min(0.5f, (float)(NowMs() - np.recvMs) / 1000.0f);
+    if (void* a = FindPlaying(np.ped, st.animBlock, st.animKey); !a || again) {
+        if (!looped && t >= total - 0.2f && !a) return;  // over here already, its owner's end is on the way
+        if (!(a = anim::Blend(np.ped->RwObject(), h, st.animFlags, 4.0f))) return;
+        anim::SetCurrentTime(a, looped && total > 0 ? std::fmod(t, total) : std::min(t, total));
+        LOGD("Mirror %04X plays %s/%08X in its seat at %.2f of %.2f s", np.netId, (const char*)anim::Block(st.animBlock),
+             st.animKey, t, total);
+    }
+    np.seatBlock = st.animBlock, np.seatKey = st.animKey, np.seatTime = st.animTime;
+}
+
 void Peds::ApplyMirror(NetPed& np) {
     const PedSyncState& st = np.state;
     uint64_t now = NowMs();
@@ -1124,6 +1226,11 @@ void Peds::ApplyMirror(NetPed& np) {
         np.apart = apart;  // the driver of a lesson's demonstration, in the other game's school
         if (apart) ped->Flags() &= ~0x80u;  // CEntity::m_bIsVisible
         else ped->Flags() |= 0x80u;
+    }
+    if (np.ropeHandle == np.handle && !OnRope(st)) {  // off its rope there: down, shot, called away
+        // before anything else: the rope's task lets no other in (TASK_DIE)
+        if (FindTask(ped, TASK_USE_SWAT_ROPE)) Cmd(0x0792).I(np.handle).Run();  // CLEAR_CHAR_TASKS_IMMEDIATELY
+        if ((ped->PedFlags() & 1) && st.pos.z - ped->GetPosition().z < 1.0f) np.ropeHandle = -1;  // bIsStanding: both are down
     }
     if (st.flags & PedSyncState::F_DEAD) {
         if (!np.deadApplied) {
@@ -1215,6 +1322,7 @@ void Peds::ApplyMirror(NetPed& np) {
             np.leaveTaskMs = now;
         }
         int seat = inside ? PassengerSeatOf(nv->veh, ped) : -2;
+        PlaySeatAnim(np, seat == st.seat && !np.leaveTaskMs && !(st.flags & (PedSyncState::F_LEAVING | PedSyncState::F_AIMING)));
         if (seat == st.seat) {
             if (np.leaveTaskMs) return;  // getting out: TASK_LEAVE_CAR ends a drive-by by itself
             // a drive-by: the game's gang drive-by task leans out, aims and fires at the owner's target; its shots hurt
@@ -1260,6 +1368,7 @@ void Peds::ApplyMirror(NetPed& np) {
         }
         return;
     }
+    if (np.seatBlock != kNoAnim) PlaySeatAnim(np, false);
     if (ped->InVehicle()) {
         // in before its owner, who still walks up to this car (a mission's people walk, the copy's task runs): it stays.
         // Taken for "out with no leave task", it was warped out, stood by the door and was warped in again when its owner
@@ -1322,13 +1431,19 @@ void Peds::ApplyMirror(NetPed& np) {
     // on a car as its owner's (ATTACH_CHAR_TO_CAR, the girl beside CJ in his lowrider at Cesar's meet): the attachment
     // places it, its animations still play
     bool onCar = ped->AttachedTo() != nullptr;
-    // In the air in its game (a SWAT officer on its helicopter's rope, a fall): gravity pulled the copy down here and the
-    // 4 m rule below put it back up, again and again. It hangs where its owner is until that lands.
+    if (!onCar && OnRope(st) && GoDownRope(np, target)) {
+        ped->CurrentRotation() = ped->AimingRotation() = LerpAngle(ped->CurrentRotation(), st.heading, 0.2f);
+        np.lastTaskMove = 0;
+        return;
+    }
+    // In the air in its game (a fall): gravity pulled the copy down here and the 4 m rule below put it back up, again and
+    // again. It hangs where its owner is until that lands.
     if (!onCar && (err.z > 1.0f || np.hanging)) {
         bool found = false;
         float ground = Call<0x5696C0, float>(target.x, target.y, target.z, &found, (CEntity**)nullptr);  // CWorld::FindGroundZFor3DCoord
         bool was = np.hanging;
-        np.hanging = found && target.z - ground > 2.5f;
+        // off its rope it falls the rest by itself, ahead of its owner's while a scene there is in slow motion
+        np.hanging = found && target.z - ground > (np.ropeHandle == np.handle ? kRopeFall : 2.5f);
         if (np.hanging && !was) LOGD("Mirror %04X hangs in the air there (%.1f m up)", np.netId, target.z - ground);
         if (np.hanging) {
             SetEntityPosition(ped, target);

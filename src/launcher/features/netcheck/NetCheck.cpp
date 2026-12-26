@@ -124,7 +124,7 @@ void Conclude() {
     Result& r = g_result;
     // the outside: STUN's answer against the adapters and the router's own outside
     if (g_seen.empty() || std::none_of(g_seen.begin(), g_seen.end(), [](const nat::Endpoint& e) { return e.Valid(); })) {
-        r.outer = {TR(L"Не узнать", L"Unknown"), Mark::Warn};
+        r.outer = {TR(L"Неизвестно", L"Unknown"), Mark::Warn};
     } else {
         bool onePort = true, stepping = false;
         nat::OuterAddresses(g_seen.data(), (int)g_seen.size(), onePort, stepping);
@@ -134,31 +134,39 @@ void Conclude() {
         std::vector<uint32_t> own = nat::LocalAddresses();
         in_addr router{};
         bool routerKnown = !g_routerIp.empty() && inet_pton(AF_INET, g_routerIp.c_str(), &router) == 1;
-        if (std::find(own.begin(), own.end(), ip) != own.end()) r.outer = {TR(L"Свой, напрямую", L"Own, direct"), Mark::Good};
-        else if (routerKnown && nat::IsPrivateIp(router.s_addr)) r.outer = {TR(L"Общий у провайдера", L"Shared by the provider"), Mark::Warn};
+        if (std::find(own.begin(), own.end(), ip) != own.end()) r.outer = {TR(L"Свой, напрямую",
+                                                            L"Your own, direct"), Mark::Good};
+        else if (routerKnown && nat::IsPrivateIp(router.s_addr)) r.outer = {TR(L"Общий, от провайдера",
+                                                            L"Shared by the provider"), Mark::Warn};
         else if (!onePort) r.outer = {TR(L"Роутер меняет порт", L"The router changes the port"), Mark::Warn};
         else r.outer = {TR(L"Свой", L"Own"), Mark::Good};
     }
     if (r.internet.mark == Mark::Bad) {
-        r.summary = TR(L"Нет интернета: войти по коду не выйдет. В одной сети можно войти по адресу.",
-                       L"No internet: the code cannot work. On one network join by the address.");
+        r.summary = TR(L"Нет интернета, поэтому войти по коду не получится. В одной сети можно войти по адресу.",
+                       L"There is no internet, so joining by code will not work. On the same network you can join by "
+                       L"address.");
         r.summaryMark = Mark::Bad;
     } else if (r.firewall.mark == Mark::Bad) {
-        r.summary = TR(L"Брандмауэр Windows не пустит друзей к вашей игре. Нажмите «Разрешить в брандмауэре».",
-                       L"Windows Firewall keeps friends out of your game. Press «Allow in the firewall».");
+        r.summary = TR(L"Брандмауэр Windows не пустит друзей в вашу игру. Нажмите «Разрешить в брандмауэре».",
+                       L"Windows Firewall will keep friends out of your game. Press \"Allow in the firewall\".");
         r.summaryMark = Mark::Bad;
     } else if (r.upnp.mark == Mark::Good && r.outer.mark == Mark::Good) {
-        r.summary = TR(L"Друзья смогут войти по коду.", L"Friends can join by the code.");
+        r.summary = TR(L"Друзья смогут войти по коду.", L"Friends can join by code.");
         r.summaryMark = Mark::Good;
     } else {
         r.summary = r.zerotier.mark == Mark::Good
-                        ? TR(L"Напрямую друзья могут не подключиться. Тогда мод сам соединит вас через ZeroTier, ставить ничего не нужно.",
-                             L"Friends may not connect directly. Then the mod connects you through ZeroTier itself, nothing to install.")
-                        : TR(L"Напрямую друзья могут не подключиться, а запасной путь через ZeroTier сейчас недоступен. Тогда поставьте обоим Radmin VPN.",
-                             L"Friends may not connect directly, and the spare way through ZeroTier is out of reach now. Then install Radmin VPN on both PCs.");
+                        ? TR(L"Возможно, напрямую друзья не подключатся. Тогда мод сам соединит вас через ZeroTier. "
+                             L"Устанавливать ничего не нужно.",
+                             L"Friends may not be able to connect directly. In that case the mod connects you through "
+                             L"ZeroTier by itself. There is nothing to install.")
+                        : TR(L"Возможно, напрямую друзья не подключатся, а запасной путь через ZeroTier сейчас "
+                             L"недоступен. Тогда установите Radmin VPN на оба ПК.",
+                             L"Friends may not be able to connect directly, and the backup route through ZeroTier is "
+                             L"not available now. In that case install Radmin VPN on both PCs.");
         r.summaryMark = Mark::Warn;
     }
-    if (r.tools.mark == Mark::Warn) r.summary += TR(L" Если игра по сети не идёт, выключите VPN и zapret.", L" If the game over the network does not work, turn VPN and zapret off.");
+    if (r.tools.mark == Mark::Warn) r.summary += TR(L" Если сетевая игра не работает, выключите VPN и zapret.",
+                                                    L" If the network game does not work, turn off VPN and zapret.");
     LOGI("Network check: %s", WideToUtf8(r.summary).c_str());
 }
 
@@ -196,15 +204,16 @@ void Run() {
         Item item;
         bool allow = false;
         if (server.empty() || !FileExists(server)) {
-            item = {TR(L"Мод не установлен", L"No mod"), Mark::Warn};
+            item = {TR(L"Мод не установлен", L"Mod not installed"), Mark::Warn};
         } else if (firewall::BlocksAllInbound()) {
             item = {TR(L"Блокирует всё", L"Blocks all"), Mark::Bad};
         } else {
             switch (firewall::Check(server)) {
             case firewall::State::Allowed: item = {TR(L"Разрешено", L"Allowed"), Mark::Good}; break;
             case firewall::State::Blocked: item = {TR(L"Блокирует", L"Blocks"), Mark::Bad}, allow = true; break;
-            case firewall::State::NoRule: item = {TR(L"Спросит, когда создадите игру", L"Asks when you host"), Mark::Warn}, allow = true; break;
-            case firewall::State::Unknown: item = {TR(L"Не узнать", L"Unknown"), Mark::Warn}; break;
+            case firewall::State::NoRule: item = {TR(L"Спросит при создании игры",
+                                                     L"Will ask when you host"), Mark::Warn}, allow = true; break;
+            case firewall::State::Unknown: item = {TR(L"Неизвестно", L"Unknown"), Mark::Warn}; break;
             }
         }
         task::Post([run, allow] {
@@ -235,7 +244,9 @@ void Run() {
         bool online = started && link->Online();
         if (!online) LOGI("Network check: ZeroTier %s", link->Failure() ? link->Failure() : "no root answered in 20 s");
         link->Stop();
-        Put(run, &Result::zerotier, online ? Item{TR(L"Доступен", L"Reachable"), Mark::Good} : Item{TR(L"Недоступен", L"Out of reach"), Mark::Warn});
+        Put(run, &Result::zerotier, online ? Item{TR(L"Доступен",
+                                                     L"Available"), Mark::Good} : Item{TR(L"Недоступен",
+                                                            L"Not available"), Mark::Warn});
     });
 }
 

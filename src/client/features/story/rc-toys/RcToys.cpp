@@ -249,8 +249,10 @@ void GiveTurret(CPlayerPed* me) {
     Cmd(0x0858).I(0).F(270.0f).F(300.0f).Run();       // SET_HEADING_FOR_ATTACHED_PLAYER, as ZERO1
     Cmd(0x02AB).I(h).I(1).I(1).I(1).I(1).I(1).Run();  // SET_CHAR_PROOFS: Berkley's planes bomb the roof
     g_own.out = g_own.turret = true;
-    ui::TheChat().AddSystem(TR("У вас свой пулемёт рядом с хостом. Сбивайте самолёты вместе с ним. Клавиша посадки в машину вернёт вас на место.",
-                               "You have a minigun of your own next to the host. Shoot the planes down together. The enter key takes you back."));
+    ui::TheChat().AddSystem(TR("У вас свой пулемёт рядом с хостом. Сбивайте самолёты вместе. Чтобы вернуться на "
+                               "место, нажмите клавишу посадки в машину.",
+                               "You have your own minigun next to the host. Shoot down the planes together. Press "
+                               "the enter vehicle key to go back."));
     LOGI("Zero's mission: our turret at %.1f,%.1f,%.1f (slot's own weapon %d x%d)", at.x, at.y, at.z, g_own.heavy, g_own.heavyAmmo);
 }
 
@@ -288,12 +290,15 @@ void Launch(const CVector& at) {
     Cmd(0x04D6).I(0).Run();  // SET_ENABLE_RC_DETONATE_ON_CONTACT
     g_own.out = true;
     ui::TheChat().AddSystem(g_phase.model == kGoblin
-                                ? TR("У вас свой вертолёт на радиоуправлении с магнитом. Кнопка огня поднимает и сбрасывает бочки и доски. "
-                                     "Клавиша посадки в машину вернёт вас к CJ.",
-                                     "You have an RC helicopter of your own with a magnet. The fire button picks barrels and planks up "
-                                     "and drops them. The enter key takes you back to CJ.")
-                                : TR("У вас свой самолёт на радиоуправлении. Помогайте хосту сбивать цели. Клавиша посадки в машину вернёт вас к CJ.",
-                                     "You have an RC plane of your own. Help the host shoot the targets. The enter key takes you back to CJ."));
+                                ? TR("У вас свой радиоуправляемый вертолёт с магнитом. Кнопка огня поднимает и "
+                                     "сбрасывает бочки и доски. Чтобы вернуться к CJ, нажмите клавишу посадки в "
+                                     "машину.",
+                                     "You have your own RC helicopter with a magnet. The fire button picks up and "
+                                     "drops barrels and planks. Press the enter vehicle key to return to CJ.")
+                                : TR("У вас свой радиоуправляемый самолёт. Помогайте хосту сбивать цели. Чтобы "
+                                     "вернуться к CJ, нажмите клавишу посадки в машину.",
+                                     "You have your own RC plane. Help the host shoot the targets. Press the enter "
+                                     "vehicle key to return to CJ."));
     LOGI("Zero's mission: our toy (model %d, area %d) at %.1f,%.1f,%.1f", g_phase.model, g_phase.area, at.x, at.y, at.z);
 }
 

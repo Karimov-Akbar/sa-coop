@@ -81,6 +81,9 @@ bool MissionObjectCopy(void* object);
 // cue in our hand among them: the owner's game has the cue itself, not a prop of ours)
 bool PoolTableCopy(void* object);
 
+// our copy (a CObject) of the thing in that player's hands (Props), null: none now
+void* HeldPropCopy(uint8_t player);
+
 // host: the net id of this object of the host's mission (0: not one); partner: the handle of its copy (-1: none here)
 uint16_t MissionObjectNetId(void* object);
 int MissionObjectCopyHandle(uint16_t netId);

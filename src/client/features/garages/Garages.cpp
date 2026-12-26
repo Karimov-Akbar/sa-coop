@@ -51,7 +51,8 @@ bool IsHideout(uint8_t t) { return (t >= 16 && t <= 18) || (t >= 24 && t <= 32) 
 void* GarageAt(int i) {
     return i >= 0 && i < 50 && i < Ref<int32_t>(kNumGarages) ? (void*)(kGarages + (uintptr_t)i * kGarageSize) : nullptr;
 }
-uint8_t IndexOf(void* g) { return (uint8_t)(((uintptr_t)g - kGarages) / kGarageSize); }
+// for the network: the host's number of it (flow::HostGarage)
+uint8_t IndexOf(void* g) { return (uint8_t)flow::HostGarage((int)(((uintptr_t)g - kGarages) / kGarageSize)); }
 std::string NameOf(void* g) { return std::string(Field<char[8]>(g, 0x44), strnlen(Field<char[8]>(g, 0x44), 8)); }
 uint8_t* StoreOf(void* g) {  // CGarages::FindSafeHouseIndexForGarageType
     return (uint8_t*)(kStoredCars + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
@@ -354,7 +355,7 @@ void Handle(uint8_t from, Reader& r) {
         if (r.Ok() && from == Net().HostId() && !Net().IsHost() && index < kHouses && n <= 4) g_hostCount[index] = (int8_t)n;
         return;
     }
-    void* g = GarageAt(index);
+    void* g = GarageAt(flow::OwnGarage(index));
     if (!r.Ok() || from == Net().MyId() || !g || !IsHideout(TypeOf(g)) || !core::IsPlayerReady()) return;
     if (op == GARAGE_STORE && Net().IsHost()) {
         uint8_t n = r.U8(), *store = StoreOf(g);
@@ -391,7 +392,8 @@ void Handle(uint8_t from, Reader& r) {
             Cmd(0x00A6).I(h).Run();  // DELETE_CAR: the vehicle sync tells the host's game it is gone
             ++gone;
         }
-        if (full) ui::TheChat().AddSystem(TR("Гараж хоста полон: машина осталась снаружи.", "The host's garage is full: the car stays outside."));
+        if (full) ui::TheChat().AddSystem(TR("Гараж хоста заполнен. Машина осталась снаружи.",
+                                             "The host's garage is full. The vehicle stays outside."));
         LOGI("Garage %s: the host keeps %d car(s) of ours now%s", NameOf(g).c_str(), gone, full ? ", no room for more" : "");
     } else if (op == GARAGE_BRING_OUT && Net().IsHost()) {  // every car kept here goes to its game, ours too: out of our store
         uint8_t* store = StoreOf(g);
@@ -604,7 +606,7 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
     uint8_t v = theirs ? DOOR_NONE : (state == STATE_OPEN || state == STATE_OPENING || state == STATE_OPEN_WAITING) ? DOOR_OPEN : DOOR_SHUT;
     if (on && v != d.sent) {
         Writer w(proto::G_GARAGE_DOOR);
-        w.U8((uint8_t)id);
+        w.U8((uint8_t)flow::HostGarage(id));
         w.U8(v);
         Net().Send(proto::CH_RELIABLE, w);
         if (d.sent != 0xFF) LOGD("Garage %s: our door %s", NameOf(g).c_str(), v == DOOR_OPEN ? "open" : v == DOOR_SHUT ? "shut" : "follows");
@@ -613,8 +615,9 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
 }
 
 void HandleDoor(uint8_t from, Reader& r) {
-    uint8_t id = r.U8(), v = r.U8();
-    if (!r.Ok() || from == Net().MyId() || from >= proto::kMaxPlayers || id >= kMaxGarages || v > DOOR_NONE) return;
+    int id = flow::OwnGarage(r.U8());
+    uint8_t v = r.U8();
+    if (!r.Ok() || from == Net().MyId() || from >= proto::kMaxPlayers || id < 0 || id >= kMaxGarages || v > DOOR_NONE) return;
     if (g_doors[id].their[from] != v && g_doors[id].mirroring)
         LOGD("Garage %d: player %d's door %s", id, from, v == DOOR_OPEN ? "open" : v == DOOR_SHUT ? "shut" : "follows another");
     g_doors[id].their[from] = v;

@@ -31,34 +31,39 @@ public:
 
     void Frame(ui::Ui& ui) override {
         auto& g = ui.g;
-        widgets::Screen(ui, TR(L"Установка", L"Installation"), Pic::Back8, TR(L"Enter или щелчок - выбрать", L"Return or click - select"));
+        widgets::Screen(ui, TR(L"Установка", L"Installation"), Pic::Back8, TR(L"Enter или щелчок - выбрать",
+                                                            L"Enter or click - select"));
         update::Status up = update::Get();
         bool working = up.phase == update::Phase::Working;
         if (ui.Field(TR(L"Папка игры", L"Game folder"), m_path, 90, 148, 640, 260, TR(L"Папка с gta_sa.exe", L"The folder with gta_sa.exe")))
             Choose(m_path);
         float fieldBottom = 148 + g.LineHeight(style::kLabel) + 6 + g.LineHeight(style::kInput) + 15;
-        if (ui.Link(TR(L"Выбрать папку", L"Choose the folder"), 760, 186) && !working) {
+        if (ui.Link(TR(L"Выбрать папку", L"Choose a folder"), 760, 186) && !working) {
             std::wstring picked = shell::PickFolder(m_path);
             if (!picked.empty()) m_path = picked, Choose(picked);
         }
         const game::Check& c = game::Current();
         const std::wstring& dir = game::CurrentDir();
         std::wstring note = !m_error.empty() ? m_error
-                            : dir.empty()    ? TR(L"Игра не найдена. Выберите папку, где лежит gta_sa.exe.", L"The game is not found. Choose the folder with gta_sa.exe.")
-                            : m_found        ? TR(L"Лаунчер сам нашёл эту папку. Можно выбрать другую.", L"The launcher found this folder itself. You can choose another.")
-                                             : TR(L"Папка выбрана.", L"The folder is chosen.");
+                            : dir.empty()    ? TR(L"Игра не найдена. Выберите папку, где лежит gta_sa.exe.",
+                                                  L"Game not found. Choose the folder with gta_sa.exe.")
+                            : m_found        ? TR(L"Лаунчер сам нашёл эту папку. Вы можете выбрать другую.",
+                                                  L"The launcher found this folder by itself. You can choose another "
+                                                  L"one.")
+                                             : TR(L"Папка выбрана.", L"The folder has been chosen.");
         g.Text(style::kBody, 90, fieldBottom, note, m_error.empty() && !dir.empty() ? colour::kDim : colour::kError);
 
         // what the folder holds
         std::wstring exe = c.exeKind == game::Exe::Us10          ? L"1.0 US"
                            : c.exeKind == game::Exe::Us10Compact ? TR(L"1.0 US, сжатый exe", L"1.0 US, compact exe")
-                           : c.exeKind == game::Exe::Other       ? TR(L"Нужна 1.0 US", L"1.0 US is needed")
+                           : c.exeKind == game::Exe::Other       ? TR(L"Нужна 1.0 US", L"1.0 US is required")
                                                                  : TR(L"Нет", L"None");
-        std::wstring loader = c.loader == game::Loader::Present ? TR(L"Есть", L"Present") : TR(L"Поставим", L"Will put in");
-        std::wstring samp = c.samp ? TR(L"Есть: мод в нём выключится", L"Present: the mod is off under it") : TR(L"Нет", L"No");
+        std::wstring loader = c.loader == game::Loader::Present ? TR(L"Есть", L"Found") : TR(L"Будет установлен",
+                                                            L"Will be installed");
+        std::wstring samp = c.samp ? TR(L"Есть, в SA-MP мод отключается", L"Found, the mod is off in SA-MP") : TR(L"Нет", L"No");
         std::wstring space = dir.empty() ? L"-" : Gb(c.freeBytes);
         const std::wstring labels[] = {TR(L"Версия игры", L"Game version"), TR(L"Загрузчик ASI", L"ASI loader"), L"SA-MP",
-                                       TR(L"Свободно на диске", L"Free on the disk")};
+                                       TR(L"Свободно на диске", L"Free disk space")};
         const std::wstring values[] = {exe, loader, samp, space};
         const Colour colours[] = {c.exeKind == game::Exe::Us10 || c.exeKind == game::Exe::Us10Compact ? (Colour)0 : colour::kError, 0,
                                   c.samp ? colour::kGold : (Colour)0, !dir.empty() && c.freeBytes < (1ull << 30) ? colour::kError : (Colour)0};
@@ -83,14 +88,16 @@ public:
             g.Text(style::kBody, 90, 503, up.error, colour::kError);
             if (up.needsAdmin && ui.Link(TR(L"Запустить от администратора", L"Run as administrator"), 90, 530)) shell::Restart(true);
         } else if (current) {
-            g.Text(style::kBody, 90, 503, TR(L"Мод ", L"The mod ") + Utf8ToWide(c.mod) + TR(L" уже стоит в этой папке.", L" is in this folder already."), colour::kDim);
+            g.Text(style::kBody, 90, 503, TR(L"Мод ", L"The mod ") + Utf8ToWide(c.mod) + TR(L" уже установлен в этой папке.",
+                                                            L" is already installed in this folder."), colour::kDim);
         } else if (r) {
             g.Text(style::kBody, 90, 503,
-                   TR(L"Скачается ", L"To download: ") + std::to_wstring((r->zipSize + (1 << 19)) >> 20) +
+                   TR(L"Будет скачано ", L"Download size: ") + std::to_wstring((r->zipSize + (1 << 19)) >> 20) +
                        TR(L" МБ: мод, паки скинов и голоса.", L" MB: the mod, skin packs and voices."),
                    colour::kDim);
         } else if (release::Status() == release::State::Loading) {
-            g.Text(style::kBody, 90, 503, TR(L"Узнаём последнюю версию на GitHub...", L"Asking GitHub for the newest version..."), colour::kDim);
+            g.Text(style::kBody, 90, 503, TR(L"Узнаём последнюю версию на GitHub...",
+                                             L"Checking GitHub for the latest version..."), colour::kDim);
         } else {
             g.Text(style::kBody, 90, 503, TR(L"Нет связи с GitHub.", L"No connection to GitHub."), colour::kError);
         }
@@ -110,7 +117,8 @@ private:
         if (path.back() != L'\\') path += L'\\';
         game::Check c = game::Inspect(path);
         if (!c.files) {
-            m_error = TR(L"В этой папке нет игры. Нужна папка, где лежит gta_sa.exe.", L"No game in this folder. The folder with gta_sa.exe is needed.");
+            m_error = TR(L"В этой папке нет игры. Выберите папку, где лежит gta_sa.exe.",
+                         L"There is no game in this folder. Choose the folder with gta_sa.exe.");
             return;
         }
         m_error.clear();

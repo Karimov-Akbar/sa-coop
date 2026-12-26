@@ -119,10 +119,40 @@ Session NewSession() {
     return s;
 }
 
+bool KnownLanguage(const std::string& code) {
+    return std::find_if(std::begin(kLanguages), std::end(kLanguages), [&](const char* l) { return code == l; }) != std::end(kLanguages);
+}
+std::string LanguageTag(const std::string& code) {
+    std::string tag = code;
+    for (char& c : tag) c = (char)toupper((unsigned char)c);
+    return tag;
+}
+std::string LanguageName(const std::string& code) {
+    static const char* const kNames[] = {"Русский", "English", "Español", "Português", "Deutsch", "Français", "Italiano", "Polski", "Українська", "Türkçe", "中文", "Indonesia"};
+    static_assert(std::size(kNames) == std::size(kLanguages));
+    for (size_t i = 0; i < std::size(kLanguages); ++i)
+        if (code == kLanguages[i]) return kNames[i];
+    return LanguageTag(code);
+}
+std::string NextLanguage(const std::string& code, int step) {
+    int n = (int)std::size(kLanguages), at = 0;
+    for (int i = 0; i < n; ++i)
+        if (code == kLanguages[i]) at = i;
+    return kLanguages[((at + step) % n + n) % n];
+}
+
 std::string Announce(const Game& g) {
+    std::string mission = g.mission;
+    if (g.language != "ru" && g.language != "en" && KnownLanguage(g.language))
+        mission = "[" + LanguageTag(g.language) + "] " + (mission.empty() ? "-" : mission);
+    if (mission.size() > 96) {  // what a list reads, with no letter cut in half
+        size_t end = 96;
+        while (end && ((uint8_t)mission[end] & 0xC0) == 0x80) --end;
+        mission.resize(end);
+    }
     return Format("GAME %s %s %s %d %d %s %s %s %s", g.id.c_str(), Hex(g.pub, crypto::kPubLen).c_str(), Hex(g.commit, kCommitLen).c_str(),
-                  g.players, g.max, g.language == "en" ? "en" : "ru", Hex(g.version.substr(0, 16)).c_str(),
-                  Hex(g.host.substr(0, 64)).c_str(), Hex(g.mission.substr(0, 96)).c_str());
+                  g.players, g.max, g.language == "ru" || !KnownLanguage(g.language) ? "ru" : "en", Hex(g.version.substr(0, 16)).c_str(),
+                  Hex(g.host.substr(0, 64)).c_str(), Hex(mission).c_str());
 }
 
 std::string Gone(const Session& s) { return "GONE " + s.game.id + " " + Hex(s.secret, kSecretLen); }
@@ -175,6 +205,13 @@ bool Parse(const std::string& text, Game& game, End& end) {
     g.language = f[6] == "en" ? "en" : "ru";
     if (g.max < 2 || g.max > 4 || g.players < 1 || g.players > g.max) return false;
     if (!UnhexText(f[7], g.version, 16) || !UnhexText(f[8], g.host, 64) || !UnhexText(f[9], g.mission, 96) || g.host.empty()) return false;
+    if (g.mission.size() > 5 && g.mission[0] == '[' && g.mission[3] == ']' && g.mission[4] == ' ')
+        for (const char* l : kLanguages)
+            if (g.mission.compare(1, 2, LanguageTag(l)) == 0) {
+                g.language = l;
+                g.mission = g.mission.substr(5) == "-" ? "" : g.mission.substr(5);
+                break;
+            }
     game = g;
     return true;
 }

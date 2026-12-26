@@ -256,8 +256,8 @@ void ReadState(uint8_t from, Reader& r) {
     if (g_join.from != from) {
         JoinEnd();
         g_join.from = from;
-        ui::TheChat().AddSystem(TR("Гонка вдвоём: вы тоже соревнуетесь, место видно справа.",
-                                   "A race for two: you race too, your place shows on the right."));
+        ui::TheChat().AddSystem(TR("Гонка вдвоём. Вы тоже участвуете. Ваше место показано справа.",
+                                   "A race for two. You are racing too. Your place is shown on the right."));
         LOGI("Race for two at %s's race", Net().PeerName(from).c_str());
     }
     g_join.heardMs = NowMs();

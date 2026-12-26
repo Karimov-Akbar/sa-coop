@@ -57,7 +57,9 @@ Good to know:
   * If you use Widescreen Fix, put the line CarSpeedDependantFOV = 0.0 into
     GTASA_widescreen_fix.ini. Without it the camera of a passenger keeps swaying.
   * In SA-MP the mod turns itself off.
-  * The language is switched at the top of the F9 window: RU or EN.
+  * The language is switched at the top of the F9 window and in the launcher's settings.
+    There are eleven: English, Russian, Portuguese, Spanish, Chinese, Indonesian, Polish,
+    German, Ukrainian, Turkish and French.
 
 
 2. HOST A GAME
@@ -94,7 +96,8 @@ Checkboxes above the "Start the server" button:
   No cheat codes for      Cheats work for nobody, you included.
   anyone
   In the games list       Everyone sees the game in the list of open games. Only the ones
-                          you let in can join.
+                          you let in can join. Pick the language you play in beside it:
+                          RU, EN, ES and others. The list shows it.
 
 Saves:
   * Save as usual. Your friend's progress is saved together with yours.
@@ -141,7 +144,7 @@ Back to the last game:
   host creates the game anew.
 
 The first time you have the skills of the host and the look of your own CJ. After that you
-train on your own. If the window says "The host plays the prologue", just wait.
+train on your own. If the window says "The host is playing the prologue", just wait.
 
 
 4. A FRIEND CANNOT GET IN
@@ -355,7 +358,7 @@ U, animations:
     friend sees them if they have the same files.
 
 F4, skins:
-  * Choose a skin and press "Wear". "CJ again" takes it off.
+  * Choose a skin and press "Wear". "Back to CJ" takes it off.
   * Everyone sees the skin. It stays after loading and in cutscenes.
   * You can change only on foot and not during a cutscene.
   * A skin has its own voice and walk. The voices are in the coop\voices folder. Without it you
@@ -376,6 +379,7 @@ line is not there, add it.
   gps = 0               no road on the radar
   partner_blip = 0      no friend on the radar
   name_tags = 0         no nickname and health over their head
+  name_tags = 2         only the health over their head
   partner_arrow = 0     a dot on the radar instead of the arrow
 
   [voice]
@@ -402,6 +406,7 @@ The host has no code.
 The host's world does not load for your friend.
   Your builds are too different. If the chat says something about main.scm, your story files
   data\script\main.scm differ. Take the host's game folder.
+  If your builds are the same and you know the host, press "Load anyway" in the F9 window.
 
 The game closes with the error "ASI Loader: This library isn't supported".
   An old install.bat (version 0.3.1 or earlier) renamed another mod's loader. Run the new
@@ -424,8 +429,8 @@ Wanted stars do not go away.
 
 The game crashed.
   Write about it at https://github.com/Karimov-Akbar/sa-coop/issues and attach the logs. The
-  launcher collects them: "Help", then "Collect the logs". Without the launcher take
-  coop.log, coop.old.log and crash.log from the coop folder.
+  launcher collects them: "Help", then "Collect logs". Without the launcher take all the
+  .log files from the coop folder.
 
 
 13. AUTHORS OF THE ANIMATIONS AND SKINS

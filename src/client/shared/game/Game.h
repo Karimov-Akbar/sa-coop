@@ -531,6 +531,7 @@ bool WeaponInTable(int type);
 // What this game's save loader can hold: its pools and the loops of its block loaders where its code has them (a limit
 // adjuster corrects them in place), for save::Check of a world from another game
 coop::save::Room SaveRoom();
+std::vector<std::string> GarageNames();  // CGarages::aGarages, in the game's order
 // Bytes of the loaded main.scm's global variables (its first GOTO's target), 0 before one is loaded. Past them is its
 // code: an offset from the network or a world goes no further.
 uint32_t ScriptVariables();

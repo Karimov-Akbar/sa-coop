@@ -17,11 +17,11 @@ public:
     int FirstFocus() const override { return 1; }  // «Создать игру»: the folder is set already as a rule
 
     void Frame(ui::Ui& ui) override {
-        widgets::Screen(ui, TR(L"Начать игру", L"Start game"), Pic::Back3, TR(L"Enter или щелчок - выбрать", L"Return or click - select"));
+        widgets::Screen(ui, TR(L"Начать игру", L"Start game"), Pic::Back3, TR(L"Enter или щелчок - выбрать",
+                                                            L"Enter or click - select"));
         auto& s = settings::Get();
         const settings::Folder* f = settings::Current();
         std::wstring label = TR(L"Папка игры", L"Game folder"), name = f ? f->name : TR(L"Не выбрана", L"Not chosen");
-        name = widgets::Fit(ui, style::kItem, name, widgets::ValueRoom(ui, 30, label));  // the row stays clear of the picture
         int change = ui.Row(label, name, 30, 136, widgets::RowsWidth(ui, {{label, name}}));
         if (change == 2) {
             ui.Go(ui::PageId::Folders);
@@ -39,7 +39,8 @@ public:
         if (ui.Item(TR(L"Подключиться", L"Join a game"), 30, y)) ui.Go(ui::PageId::Join);
         y += step;
         if (ui.Option(TR(L"Играть одному", L"Play alone"),
-                      TR(L"Окно SA:COOP в игре открывается клавишей F9.", L"In the game F9 opens the SA:COOP window."), 30, y)) {
+                      TR(L"В игре нажмите F9, чтобы открыть окно SA:COOP.",
+                         L"Press F9 in the game to open the SA:COOP window."), 30, y)) {
             m_error = launch::Start(launch::Mode::Solo);
             if (m_error.empty()) launch::AfterStart(ui);
         }

@@ -40,10 +40,10 @@ bool PlainLine(const std::string& s) {
 void Accepted(const steam::Invite& invite) {
     auto& chat = ui::TheChat();
     if (invite.closed) {  // an old invite in Steam's chat did nothing, and the player saw nothing (15.12)
-        chat.AddError(TR("Не получилось войти по приглашению Steam. Возможно, друг закрыл игру или создал её заново. Попросите новое "
-                         "приглашение.",
-                         "Could not join by the Steam invite. The friend may have closed the game or made it anew. Ask for a new "
-                         "invite."));
+        chat.AddError(TR("Не удалось войти по приглашению Steam. Возможно, друг закрыл игру или создал её заново. "
+                         "Попросите новое приглашение.",
+                         "Could not join by the Steam invite. Your friend may have closed the game or created it "
+                         "again. Ask for a new invite."));
         steam::LeaveFriendsLobby();
         return;
     }
@@ -52,8 +52,8 @@ void Accepted(const steam::Invite& invite) {
     nat::Endpoint ep;
     uint64_t secret;
     if (invite.protocol != (int)kProtocolVersion) {
-        chat.AddError(TR("Друг играет на другой версии SA:COOP. Нужна одна версия у обоих.",
-                         "The friend plays another SA:COOP version. You both need the same one."));
+        chat.AddError(TR("У друга другая версия SA:COOP. Нужна одинаковая версия у обоих.",
+                         "Your friend has a different version of SA:COOP. You both need the same one."));
         steam::LeaveFriendsLobby();
         return;
     }
@@ -63,12 +63,13 @@ void Accepted(const steam::Invite& invite) {
         return;
     }
     if (Net().Online()) {
-        chat.AddError(TR("Вы уже в игре по сети. Выйдите из неё (/disconnect) и примите приглашение ещё раз.",
-                         "You are in a game already. Leave it (/disconnect) and accept the invite again."));
+        chat.AddError(TR("Вы уже в сетевой игре. Выйдите из неё командой /disconnect и примите приглашение ещё раз.",
+                         "You are already in a network game. Leave it with /disconnect and accept the invite again."));
         if (!same) steam::LeaveFriendsLobby();  // the host's gate lets in the members of its lobby alone
         return;
     }
-    chat.AddSystem(Format(TR("Steam: входим в игру %s...", "Steam: joining %s's game..."), steam::NameOf(invite.host).c_str()));
+    chat.AddSystem(Format(TR("Steam: входим в игру игрока %s...",
+                             "Steam: joining %s's game..."), steam::NameOf(invite.host).c_str()));
     LOGI("Steam: joining by the friend's invite");
     g_invited = true;
     flow::Join(invite.code, (uint16_t)Cfg().port, invite.password, invite.host);
@@ -147,10 +148,10 @@ void TellOverlayOff() {
     static bool told = false;
     if (told || !steam::OverlayTurnedOff() || game::GameState() != game::GAME_STATE_IDLE) return;
     told = true;
-    ui::TheChat().AddSystem(TR("Игра в прошлый раз закрылась при запуске вместе с оверлеем Steam. Теперь мод запускает "
-                               "Steam без оверлея. Друзей можно звать из окна друзей Steam.",
-                               "The game closed at its last start together with Steam's overlay. The mod now starts Steam "
-                               "without the overlay. Invite friends from Steam's friends window."));
+    ui::TheChat().AddSystem(TR("В прошлый раз игра с оверлеем Steam закрылась при запуске. Теперь мод запускает "
+                               "Steam без оверлея. Приглашайте друзей из окна друзей Steam.",
+                               "Last time the game closed at startup with the Steam overlay on. The mod now starts "
+                               "Steam without the overlay. Invite friends from the Steam friends window."));
 }
 
 }  // namespace
@@ -184,10 +185,10 @@ bool CanInvite() { return steam::Ready() && steam::Lobby() != 0 && Net().IsHost(
 void Invite() {
     if (steam::InviteDialog()) return;
     // no overlay in the game (switched off, or Steam did not put it in): Steam's own window does it as well
-    ui::TheChat().AddSystem(TR("Оверлей Steam здесь не открывается. Откройте друзей в Steam, нажмите правой кнопкой на друга "
-                               "и выберите «Пригласить в игру».",
-                               "The Steam overlay does not open here. Open your friends in Steam, right-click the friend and "
-                               "choose «Invite to game»."));
+    ui::TheChat().AddSystem(TR("Оверлей Steam здесь не открывается. Откройте список друзей в Steam, щёлкните друга "
+                               "правой кнопкой мыши и выберите «Пригласить в игру».",
+                               "The Steam overlay does not open here. Open your friends list in Steam, right-click a "
+                               "friend and choose \"Invite to Game\"."));
 }
 
 }  // namespace coop::steamjoin

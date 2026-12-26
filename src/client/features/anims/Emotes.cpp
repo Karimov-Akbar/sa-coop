@@ -71,7 +71,7 @@ bool g_customTried = false, g_customBroken = false;
 int g_tailUsed = 0;
 
 std::vector<Emote> g_list;
-bool g_listEnglish = false;
+i18n::Lang g_listLang = i18n::Lang::Ru;
 size_t g_listCustom = (size_t)-1;
 
 // a pack's rows: the animations of its file that are in it, under its title (the names in the list point into the
@@ -118,18 +118,18 @@ const char* const kPackFiles[] = {"salute",   "gtavsalute", "rapping",  "idlepos
 void AddPacks() {
     AddPack("salute", TR("Отдать честь", "Salute"), "KOT33", {{601, "Salute", TR("Отдать честь", "Salute"), HOLD}});
     AddPack("gtavsalute", TR("Приветствие из GTA V", "Greeting from GTA V"), "Alexander (Skone Modding)",
-            {{602, "Salute", TR("Отдать честь как в GTA V", "Salute as in GTA V"), HOLD}});
+            {{602, "Salute", TR("Отдать честь как в GTA V", "Salute from GTA V"), HOLD}});
     AddPack("rapping", TR("Рэп", "Rap"), "Aleksey_Move", {{603, "Rap", TR("Читать рэп", "Rap"), LOOP | MOVES}});
     AddPack("idlepose", TR("Позы", "Poses"), "Androsz, mrandres5555",
             {{611, "Pose01", TR("Руки в боки", "Hands on hips"), LOOP},
-             {612, "Pose02", TR("Руки на груди", "Hands on the chest"), LOOP},
-             {613, "Pose03", TR("Поднятая рука", "A hand raised"), LOOP},
+             {612, "Pose02", TR("Руки на груди", "Arms folded"), LOOP},
+             {613, "Pose03", TR("Поднятая рука", "Raised hand"), LOOP},
              {614, "Pose04", TR("Стоять ровно", "Stand straight"), LOOP},
              {615, "Pose05", TR("Смотреть вдаль", "Look into the distance"), LOOP},
              {616, "Pose06", TR("Руки в стороны", "Arms spread"), LOOP},
              {617, "Pose07", TR("Модельная поза", "Model pose"), LOOP},
              {618, "Pose08", TR("На одном колене", "On one knee"), LOOP},
-             {619, "Pose09", TR("Оглянуться", "Look aside"), LOOP}});
+             {619, "Pose09", TR("Оглянуться", "Look back"), LOOP}});
     // Off the ground with the game's own (their roots start as low as these poses' 0.85-1.0 m): on the back as from the
     // beach (Lay_Bac_out), on the side or curled up as after a fall (getup), sitting as from the park's grass. A pose ended
     // with none straightened CJ up from the ground in a quarter of a second.
@@ -141,8 +141,8 @@ void AddPacks() {
              {625, "Rest05", TR("Свернуться", "Curl up"), LOOP, "PED", "getup"},
              {626, "Rest06", TR("Сидеть по-турецки", "Sit cross-legged"), LOOP, "SUNBATHE", "ParkSit_M_out"},
              {627, "Rest07", TR("Отдыхать лёжа", "Lie back"), LOOP, "SUNBATHE", "Lay_Bac_out"}});
-    AddPack("lcsidle", TR("Действия из GTA LCS", "Idle actions from GTA LCS"), "Mystertv, Junior_Djjr",
-            {{631, "LcsShift", TR("Переминаться", "Shift the weight"), 0},
+    AddPack("lcsidle", TR("Действия из GTA LCS", "Idle animations from GTA LCS"), "Mystertv, Junior_Djjr",
+            {{631, "LcsShift", TR("Переминаться с ноги на ногу", "Shift from foot to foot"), 0},
              {632, "LcsStretch", TR("Потянуться", "Stretch"), 0},
              {633, "LcsTime", TR("Посмотреть на часы", "Check the time"), 0},
              {634, "LcsLegs", TR("Размять ноги", "Stretch the legs"), 0},
@@ -205,8 +205,8 @@ void BuildList() {
     // emotions: gestures, faces of the body
     add(1, EMOTION, TR("Помахать рукой", "Wave"), "ON_LOOKERS", "wave_in", "wave_loop", "wave_out", LOOP);
     add(2, EMOTION, TR("Показать пальцем", "Point"), "ON_LOOKERS", "point_in", "point_loop", "point_out", LOOP);
-    add(3, EMOTION, TR("Показать наверх", "Point up"), "ON_LOOKERS", "Pointup_in", "Pointup_loop", "Pointup_out", LOOP);
-    add(4, EMOTION, TR("Звать", "Call out"), "ON_LOOKERS", "shout_in", "shout_loop", "shout_out", LOOP);
+    add(3, EMOTION, TR("Показать вверх", "Point up"), "ON_LOOKERS", "Pointup_in", "Pointup_loop", "Pointup_out", LOOP);
+    add(4, EMOTION, TR("Позвать", "Call out"), "ON_LOOKERS", "shout_in", "shout_loop", "shout_out", LOOP);
     add(5, EMOTION, TR("Крикнуть", "Shout"), "ON_LOOKERS", nullptr, "shout_01", nullptr, 0);
     add(6, EMOTION, TR("Смеяться", "Laugh"), "RAPPING", nullptr, "Laugh_01", nullptr, 0);
     add(7, EMOTION, TR("Злиться", "Angry"), "RIOT", nullptr, "RIOT_ANGRY", nullptr, 0);
@@ -215,7 +215,7 @@ void BuildList() {
     add(10, EMOTION, TR("Средний палец", "Middle finger"), "ped", nullptr, "fucku", nullptr, PART);
     add(11, EMOTION, TR("Фейспалм", "Facepalm"), "MISC", nullptr, "plyr_shkhead", nullptr, PART);
     add(12, EMOTION, TR("Подозвать", "Beckon"), "RYDER", nullptr, "RYD_Beckon_01", nullptr, PART);
-    add(13, EMOTION, TR("Болеть", "Cheer"), "OTB", nullptr, "wtchrace_cmon", nullptr, 0);
+    add(13, EMOTION, TR("Болеть за команду", "Cheer"), "OTB", nullptr, "wtchrace_cmon", nullptr, 0);
     add(14, EMOTION, TR("Радоваться", "Celebrate"), "OTB", nullptr, "wtchrace_win", nullptr, 0);
     add(15, EMOTION, TR("Расстроиться", "Upset"), "OTB", nullptr, "wtchrace_lose", nullptr, 0);
     add(16, EMOTION, TR("Испугаться", "Scared"), "ped", nullptr, "handscower", nullptr, 0);
@@ -236,10 +236,10 @@ void BuildList() {
     add(36, EMOTION, TR("Разговаривать 2", "Talk 2"), "GANGS", nullptr, "prtial_gngtlkB", nullptr, PART);
     add(37, EMOTION, TR("Разговаривать 3", "Talk 3"), "GANGS", nullptr, "prtial_gngtlkC", nullptr, PART);
     add(38, EMOTION, TR("Разговаривать 4", "Talk 4"), "GANGS", nullptr, "prtial_gngtlkD", nullptr, PART);
-    add(39, EMOTION, TR("Болтать", "Chat"), "ped", nullptr, "IDLE_chat", nullptr, LOOP);
+    add(39, EMOTION, TR("Болтать", "Chatter"), "ped", nullptr, "IDLE_chat", nullptr, LOOP);
     add(40, EMOTION, TR("Кричать", "Yell"), "RIOT", nullptr, "RIOT_shout", nullptr, 0);
     add(41, EMOTION, TR("Средний палец двумя руками", "Both middle fingers"), "RIOT", nullptr, "RIOT_FUKU", nullptr, 0);
-    add(43, EMOTION, TR("Шлёпнуть", "Slap on the bottom"), "SWEET", nullptr, "sweet_ass_slap", nullptr, 0);
+    add(43, EMOTION, TR("Шлёпнуть", "Slap"), "SWEET", nullptr, "sweet_ass_slap", nullptr, 0);
     add(45, EMOTION, TR("Почесаться", "Scratch"), "MISC", nullptr, "Scratchballs_01", nullptr, 0);
     add(46, EMOTION, TR("Сжаться от страха", "Cower"), "ped", nullptr, "cower", nullptr, LOOP);
     add(47, EMOTION, TR("Скорбеть", "Mourn"), "GRAVEYARD", nullptr, "mrnM_loop", nullptr, LOOP);
@@ -255,12 +255,13 @@ void BuildList() {
     add(57, EMOTION, TR("Посмотреть на часы", "Check the watch"), "CLOTHES", nullptr, "CLO_Pose_Watch", nullptr, 0);
     add(58, EMOTION, TR("Осмотреть обувь", "Look at the shoes"), "CLOTHES", nullptr, "CLO_Pose_Shoes", nullptr, 0);
     add(59, EMOTION, TR("Осмотреть одежду", "Look at the clothes"), "CLOTHES", nullptr, "CLO_Pose_Torso", nullptr, 0);
-    add(60, EMOTION, TR("Вытянуть руку перед собой", "Arm out in front"), "SHOP", nullptr, "ROB_Loop_Threat", nullptr, LOOP);
-    add(61, EMOTION, TR("Закрыть лицо от ужаса", "Cover the face in horror"), "ON_LOOKERS", nullptr, "panic_hide", nullptr, LOOP);
+    add(60, EMOTION, TR("Вытянуть руку перед собой", "Hold an arm out"), "SHOP", nullptr, "ROB_Loop_Threat", nullptr, LOOP);
+    add(61, EMOTION, TR("Закрыть лицо руками от ужаса",
+                        "Cover the face in horror"), "ON_LOOKERS", nullptr, "panic_hide", nullptr, LOOP);
     add(63, EMOTION, TR("Попрощаться", "Say goodbye"), "ped", nullptr, "endchat_01", nullptr, PART);
     add(64, EMOTION, TR("Наклониться, чтобы расслышать", "Lean in to hear"), "BAR", nullptr, "Barserve_order", nullptr, 0);
     add(65, EMOTION, TR("Подглядывать", "Peek"), "SWAT", nullptr, "swt_wllpk_L", nullptr, LOOP);
-    add(66, EMOTION, TR("Размахивать руками", "Wave the arms about"), "BD_FIRE", nullptr, "BD_Panic_03", nullptr, LOOP);
+    add(66, EMOTION, TR("Размахивать руками", "Wave the arms around"), "BD_FIRE", nullptr, "BD_Panic_03", nullptr, LOOP);
     // poses: the body holds them until CJ moves
     add(101, POSE, TR("Прислониться", "Lean"), "GANGS", "leanIN", "leanIDLE", "leanOUT", LOOP);
     add(102, POSE, TR("Сесть на землю", "Sit on the ground"), "SUNBATHE", "ParkSit_M_in", "ParkSit_M_IdleA", "ParkSit_M_out", LOOP);
@@ -296,13 +297,13 @@ void BuildList() {
     add(142, POSE, TR("Стойка охранника", "Bouncer stance"), "ped", nullptr, "IDLE_HBHB", nullptr, LOOP);
     add(143, POSE, TR("Поднять руки", "Raise the hands"), "SHOP", nullptr, "SHP_Rob_HandsUp", nullptr, HOLD);
     add(144, POSE, TR("Пить стоя", "Drink standing"), "BAR", nullptr, "dnk_stndM_loop", nullptr, LOOP);
-    onGround(145, TR("Кашлять и упасть", "Cough and drop"), "ped", "gas_cwr", HOLD);
+    onGround(145, TR("Закашляться и упасть", "Cough and collapse"), "ped", "gas_cwr", HOLD);
     add(146, POSE, TR("Присесть и закрыть голову", "Crouch and cover the head"), "ped", nullptr, "DUCK_cower", nullptr, LOOP);
     add(147, POSE, TR("Стоять у стойки", "Stand at the bar"), "BAR", nullptr, "Barcustom_loop", nullptr, LOOP);
     add(148, POSE, TR("Поза вратаря", "Goalkeeper stance"), "BSKTBALL", nullptr, "BBALL_def_loop", nullptr, LOOP);
     add(149, POSE, TR("Говорить сидя", "Talk seated"), "MISC", nullptr, "Seat_talk_01", "SEAT_up", LOOP, nullptr, 0.0f, "ped");
     add(150, POSE, TR("Говорить сидя 2", "Talk seated 2"), "MISC", nullptr, "Seat_talk_02", "SEAT_up", LOOP, nullptr, 0.0f, "ped");
-    add(151, POSE, TR("Женское курение", "Smoke, woman's way"), "SMOKING", nullptr, "F_smklean_loop", nullptr, LOOP);
+    add(151, POSE, TR("Курить по-женски", "Smoke, feminine"), "SMOKING", nullptr, "F_smklean_loop", nullptr, LOOP);
     // actions
     add(201, ACTION, TR("Курить", "Smoke"), "SMOKING", "M_smk_in", "M_smk_loop", "M_smk_out", LOOP);
     add(202, ACTION, TR("Читать рэп", "Rap"), "RAPPING", "RAP_A_IN", "RAP_A_Loop", "RAP_A_OUT", LOOP);
@@ -317,7 +318,7 @@ void BuildList() {
     add(217, ACTION, TR("Стучать в окно", "Bang on a window"), "MISC", nullptr, "bng_wndw", nullptr, 0);
     add(218, ACTION, TR("Говорить по телефону", "Talk on the phone"), "ped", "phone_in", "phone_talk", "phone_out", LOOP);
     add(219, ACTION, TR("Есть", "Eat"), "FOOD", nullptr, "EAT_Burger", nullptr, 0);
-    add(222, ACTION, TR("Стошнить", "Vomit"), "FOOD", nullptr, "EAT_Vomit_P", nullptr, 0);
+    add(222, ACTION, TR("Рвота", "Vomit"), "FOOD", nullptr, "EAT_Vomit_P", nullptr, 0);
     add(223, ACTION, TR("Пить из банки", "Drink from a can"), "VENDING", nullptr, "VEND_Drink_P", nullptr, 0);
     add(224, ACTION, TR("Есть из кармана", "Eat from the pocket"), "VENDING", nullptr, "VEND_Eat_P", nullptr, 0);
     add(225, ACTION, TR("Пить пиво", "Drink a beer"), "GANGS", nullptr, "drnkbr_prtl", nullptr, PART);
@@ -330,7 +331,7 @@ void BuildList() {
     add(239, ACTION, TR("Регулировщик: проезжайте", "Traffic: go on"), "POLICE", nullptr, "CopTraf_Away", nullptr, LOOP);
     add(240, ACTION, TR("Толкать машину", "Push a car"), "GANGS", nullptr, "shake_cara", nullptr, LOOP);
     add(252, ACTION, TR("Справить нужду", "Take a leak"), "PAULNMAC", "Piss_in", "Piss_loop", "Piss_out", LOOP);
-    add(253, ACTION, TR("Работать за стойкой", "Tend the bar"), "BAR", nullptr, "Barserve_loop", nullptr, LOOP);
+    add(253, ACTION, TR("Работать за стойкой", "Tend bar"), "BAR", nullptr, "Barserve_loop", nullptr, LOOP);
     add(255, ACTION, TR("Пьяная походка", "Walk drunk"), "ped", nullptr, "WALK_drunk", nullptr, LOOP | MOVES);
     add(257, ACTION, TR("Сделать заказ", "Place an order"), "BAR", nullptr, "Barcustom_order", nullptr, 0);
     add(258, ACTION, TR("Выбирать товар", "Look over the goods"), "INT_SHOP", "shop_in", "shop_loop", "shop_out", LOOP);
@@ -341,8 +342,8 @@ void BuildList() {
     add(263, ACTION, TR("Снимать с колена", "Take a photo kneeling"), "CAMERA", "piccrch_in", "piccrch_take", "piccrch_out", LOOP);
     add(264, ACTION, TR("Подложить бомбу", "Plant a bomb"), "BOMBER", "BOM_Plant_In", "BOM_Plant_Loop", "BOM_Plant_2Idle", LOOP);
     add(265, ACTION, TR("Надеть маску", "Put on a mask"), "goggles", nullptr, "goggles_put_on", nullptr, PART);
-    add(266, ACTION, TR("Взять что-то и рассмотреть", "Pick something up and look at it"), "INT_SHOP", nullptr, "shop_lookA", nullptr, 0);
-    add(267, ACTION, TR("Толкнуть боком", "Shove with the shoulder"), "GANGS", nullptr, "shake_carSH", nullptr, 0);
+    add(266, ACTION, TR("Взять что-то и рассмотреть", "Pick up and examine"), "INT_SHOP", nullptr, "shop_lookA", nullptr, 0);
+    add(267, ACTION, TR("Толкнуть плечом", "Shove with the shoulder"), "GANGS", nullptr, "shake_carSH", nullptr, 0);
     add(268, ACTION, TR("Предложить наркотики", "Offer drugs"), "DEALER", nullptr, "DEALER_DEAL", nullptr, 0);
     // dances
     add(301, DANCE, TR("Танец 1", "Dance 1"), "DANCING", nullptr, "dnce_M_a", nullptr, LOOP);
@@ -359,7 +360,8 @@ void BuildList() {
     add(312, DANCE, TR("Танец 9", "Dance 9"), "DANCING", nullptr, "DAN_Left_A", nullptr, LOOP);
     add(313, DANCE, TR("Танец 10", "Dance 10"), "DANCING", nullptr, "DAN_Right_A", nullptr, LOOP);
     add(314, DANCE, TR("Танец 11", "Dance 11"), "DANCING", nullptr, "DAN_Up_A", nullptr, LOOP);
-    add(315, DANCE, TR("Элемент восточного танца", "Eastern dance move"), "BSKTBALL", nullptr, "BBALL_react_score", nullptr, LOOP);
+    add(315, DANCE, TR("Движение восточного танца",
+                       "Eastern dance move"), "BSKTBALL", nullptr, "BBALL_react_score", nullptr, LOOP);
     // pairs: the asker plays main, the other one `other`; as far apart as the game's scripts put the two
     add(401, PAIR, TR("Рукопожатие", "Handshake"), "GANGS", nullptr, "hndshkfa", nullptr, 0, nullptr, 1.0f);
     add(402, PAIR, TR("Приветствие банды 1", "Gang greeting 1"), "GANGS", nullptr, "hndshkaa", nullptr, 0, nullptr, 1.0f);
@@ -579,7 +581,8 @@ void StartStages(CPlayerPed* me) {
         Cmd(0x01B9).I(GetPedRef(me)).I(0).Run();  // SET_CURRENT_CHAR_WEAPON: put away, a gun in a dancing hand floats
     }
     if (Lasting() && !std::exchange(g_toldEnds, true))
-        ui::TheChat().AddSystem(TR("Пробел или F останавливают анимацию.", "Space or F stops the animation."));
+        ui::TheChat().AddSystem(TR("Нажмите пробел или F, чтобы остановить анимацию.",
+                                   "Press Space or F to stop the animation."));
     g_run.calm = false;
     if (model >= 0 && (g_run.flags & PART) && g_run.in.empty() &&
         Hold(me, *prop, model, g_run.main.c_str(), g_run.block.c_str())) {  // the hold task plays it
@@ -666,7 +669,7 @@ void Update() {
             int bi = Call<0x4D3990, int>(g_run.block.c_str());
             auto lacks = [bi](const std::string& name) { return !name.empty() && !anim::Find(bi, AnimKey(name)); };
             if (lacks(g_run.main) || lacks(g_run.in)) {
-                ui::TheChat().AddError(TR("Этой анимации нет в вашей игре.", "This animation is not in your game."));
+                ui::TheChat().AddError(TR("В вашей игре нет этой анимации.", "Your game does not have this animation."));
                 return End(true, true);
             }
             // its thing in memory, as long as the blocks are given at most: without it after that
@@ -901,7 +904,8 @@ public:
         Update();
         ReleaseBlocks();
         if (g_asked.who != 0xFF && NowMs() >= g_asked.until) {
-            ui::TheChat().AddSystem(Format(TR("Нет ответа от игрока %s.", "No answer from %s."), Net().PeerName(g_asked.who).c_str()));
+            ui::TheChat().AddSystem(Format(TR("Игрок %s не ответил.",
+                                              "%s did not answer."), Net().PeerName(g_asked.who).c_str()));
             g_asked = {};
         }
     }
@@ -928,19 +932,21 @@ public:
             if (g_asked.who == from) g_asked = {};  // both asked at once: ours gives way
             g_asking = {from, id, NowMs() + kAnswerMs};
             BlockReady(e->block);  // in memory by the answer
-            ui::TheChat().AddSystem(Format(TR("%s предлагает анимацию вдвоём: %s.", "%s offers a pair animation: %s."), name.c_str(),
+            ui::TheChat().AddSystem(Format(TR("%s предлагает анимацию вдвоём: %s.",
+                                              "%s suggests an animation for two: %s."), name.c_str(),
                                            e->name.c_str()));
             LOGI("Pair emote %u offered by %s", id, name.c_str());
         } else if (op == OP_NO && g_asked.who == from) {
             g_asked = {};
-            ui::TheChat().AddSystem(Format(TR("%s отказывается.", "%s says no."), name.c_str()));
+            ui::TheChat().AddSystem(Format(TR("%s отказывается.", "%s declines."), name.c_str()));
         } else if (op == OP_BUSY && g_asked.who == from) {
             g_asked = {};
-            ui::TheChat().AddSystem(Format(TR("%s сейчас отвечает на другое приглашение.", "%s is answering another invitation now."),
+            ui::TheChat().AddSystem(Format(TR("%s сейчас отвечает на другое приглашение.",
+                                              "%s is answering another invitation right now."),
                                            name.c_str()));
         } else if (op == OP_WITHDRAW && g_asking.who == from) {
             g_asking = {};
-            ui::TheChat().AddSystem(Format(TR("%s отменяет приглашение.", "%s takes the invitation back."), name.c_str()));
+            ui::TheChat().AddSystem(Format(TR("%s отменяет приглашение.", "%s cancels the invitation."), name.c_str()));
         } else if (op == OP_GO && g_asked.who == from && g_asked.id == id && e) {
             g_asked = {};
             if (std::string why = WhyNot(); !why.empty()) {
@@ -971,17 +977,17 @@ const char* KindName(Kind k) {
         case POSE: return TR("Позы", "Poses");
         case ACTION: return TR("Действия", "Actions");
         case DANCE: return TR("Танцы", "Dances");
-        case PAIR: return TR("Вдвоём", "Together");
+        case PAIR: return TR("Вдвоём", "For two");
         case PACKS: return TR("Паки", "Packs");
-        default: return TR("Свои", "Own");
+        default: return TR("Свои", "My own");
     }
 }
 
 const std::vector<Emote>& List() {
     size_t custom = g_customBroken ? 0 : g_custom.size() + (g_packs.size() << 16);
-    if (g_list.empty() || g_listEnglish != Cfg().english || g_listCustom != custom) {
+    if (g_list.empty() || g_listLang != i18n::Current() || g_listCustom != custom) {
         BuildList();
-        g_listEnglish = Cfg().english;
+        g_listLang = i18n::Current();
         g_listCustom = custom;
     }
     return g_list;
@@ -996,12 +1002,12 @@ const Emote* Find(uint16_t id) {
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
     if (!me) return TR("Игра ещё не началась.", "The game has not started yet.");
-    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is on.");
-    if (Scripted()) return TR("Сейчас CJ управляет игра.", "The game controls CJ right now.");
-    if (me->InVehicle()) return TR("В машине анимации не включаются.", "Animations do not work in a vehicle.");
+    if (CutsceneOn()) return TR("Сейчас идёт катсцена.", "A cutscene is playing.");
+    if (Scripted()) return TR("Сейчас игра сама управляет CJ.", "The game is controlling CJ right now.");
+    if (me->InVehicle()) return TR("В машине анимации не работают.", "Animations do not work in a vehicle.");
     if (me->IsDucking()) return TR("Сначала встаньте.", "Stand up first.");
     if (!(me->PedFlags() & 1) || me->IsInTheAir() || FindTask(me, TASK_SIMPLE_SWIM))  // CPed::bIsStanding
-        return TR("CJ должен стоять на земле.", "CJ must stand on the ground.");
+        return TR("CJ должен стоять на земле.", "CJ has to stand on the ground.");
     int task = ActivePrimaryTaskType(me);
     // a thing of the game in the hands (a crate, a tray); our emote's own thing goes with the next emote, and a hold task
     // left holding nothing ends by itself next frame
@@ -1026,19 +1032,22 @@ bool Play(const Emote& e, std::string& why) {
     why = WhyNot();
     if (!why.empty()) return false;
     if ((e.kind == CUSTOM || e.kind == PACKS) && g_customBroken)
-        return why = TR("Анимации из файлов отключены, подробности в логе.", "Animations from files are off, see the log."), false;
+        return why = TR("Анимации из файлов отключены. Подробности в логе.",
+                        "Animations from files are off. See the log for details."), false;
     if (e.kind != PAIR) {
         Start(e, e.main, 0xFF, 0);
         return true;
     }
     CPlayerPed* me = FindPlayerPed(0);
     const RemotePlayer* rp = Net().Online() ? Partner(me) : nullptr;
-    if (!rp) return why = TR("Подойдите к напарнику ближе.", "Come closer to your partner."), false;
-    if (g_asked.who != 0xFF) return why = TR("Приглашение уже отправлено. Ждём ответа.", "The invitation is sent. Waiting for the answer."), false;
+    if (!rp) return why = TR("Подойдите ближе к напарнику.", "Get closer to your partner."), false;
+    if (g_asked.who != 0xFF) return why = TR("Приглашение уже отправлено. Ждём ответа.",
+                                             "The invitation has been sent. Waiting for an answer."), false;
     Send(OP_ASK, rp->id, e.id);
     g_asked = {rp->id, e.id, NowMs() + kAnswerMs};
     BlockReady(e.block);
-    ui::TheChat().AddSystem(Format(TR("Приглашение отправлено игроку %s.", "Invitation sent to %s."), Net().PeerName(rp->id).c_str()));
+    ui::TheChat().AddSystem(Format(TR("Приглашение отправлено игроку %s.",
+                                      "The invitation to %s has been sent."), Net().PeerName(rp->id).c_str()));
     LOGI("Pair emote %u offered to %s", e.id, Net().PeerName(rp->id).c_str());
     return true;
 }
@@ -1065,9 +1074,9 @@ bool Key(bool yes) {
     const RemotePlayer* rp = Players::Instance().Get(a.who);
     CVector spot;
     float heading = 0;
-    if (why.empty() && (!e || !rp || Partner(me) != rp)) why = TR("Подойдите к напарнику ближе.", "Come closer to your partner.");
+    if (why.empty() && (!e || !rp || Partner(me) != rp)) why = TR("Подойдите ближе к напарнику.", "Get closer to your partner.");
     if (why.empty() && !Spot(*rp, e->apart, spot, heading))
-        why = TR("Здесь тесно. Отойдите на свободное место.", "There is no room here. Move to an open spot.");
+        why = TR("Здесь тесно. Отойдите на свободное место.", "There is not enough room here. Move to an open spot.");
     if (!why.empty()) {
         Send(OP_NO, a.who, a.id);
         ui::TheChat().AddError(why);
@@ -1088,7 +1097,7 @@ std::string Text(std::string& hint) {
     if (g_asking.who == 0xFF || NowMs() >= g_asking.until || !Net().Peers().count(g_asking.who)) return "";
     const Emote* e = Find(g_asking.id);
     hint = ui::AnswerHint(TR("да", "yes"), TR("нет", "no"));
-    return Format(TR("%s предлагает: %s", "%s offers: %s"), Net().PeerName(g_asking.who).c_str(), e ? e->name.c_str() : "?");
+    return Format(TR("%s предлагает: %s", "%s suggests: %s"), Net().PeerName(g_asking.who).c_str(), e ? e->name.c_str() : "?");
 }
 
 bool IsCustomBlock(int block) {

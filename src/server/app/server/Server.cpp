@@ -564,7 +564,7 @@ void Server::HandleCommand(Player* p, const std::string& text) {
         else if (admin || m_cfg.partnerTeleport)
             reply(kColorServer, "В игре: /tp (переместиться к напарнику), /tphere (позвать напарника к себе). Напарник отвечает Y или N",
                   "In the game: /tp (go to your partner), /tphere (bring your partner to you). Your partner answers Y or N");
-        reply(kColorServer, "F2: игроки, у кого сколько денег, перевод денег", "F2: the players, their money, giving money");
+        reply(kColorServer, "F2: игроки, их деньги и перевод денег", "F2: the players, their money, giving money");
         reply(kColorServer, "U: анимации. F4: скины", "U: animations. F4: skins");
     } else if (cmd == "players" || cmd == "status") {
         for (auto& o : m_players) {
@@ -595,7 +595,7 @@ void Server::HandleCommand(Player* p, const std::string& text) {
         Player* t = FindByName(parts[1]);
         if (!t && parts[1].find_first_not_of("0123456789") == std::string::npos) t = FindById(atoi(parts[1].c_str()));
         if (!t || !t->joined) return reply(kColorError, "Нет такого игрока.", "There is no such player.");
-        if (t == p) return reply(kColorError, "Себя выгнать нельзя.", "You cannot kick yourself.");
+        if (t == p) return reply(kColorError, "Нельзя выгнать самого себя.", "You cannot kick yourself.");
         std::string reason = Trim(rest.substr(parts[1].size()));
         while (!reason.empty() && reason.back() == '.') reason.pop_back();  // the message adds its own period
         Kick(*t, reason);
@@ -606,7 +606,7 @@ void Server::HandleCommand(Player* p, const std::string& text) {
     } else if (cmd == "tp" || cmd == "tphere" || cmd == "voice" || cmd == "save" || cmd == "skin") {
         // handled by the game client locally; nothing to do on the server
     } else {
-        reply(kColorError, "Такой команды нет. Чтобы увидеть список команд, напишите /help.",
+        reply(kColorError, "Такой команды нет. Напишите /help, чтобы увидеть список команд.",
               "There is no such command. Type /help to see the commands.");
     }
 }

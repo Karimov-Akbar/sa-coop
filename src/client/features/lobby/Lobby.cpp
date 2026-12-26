@@ -70,7 +70,7 @@ void Announce() {
     lobby::Game g = g_session.game;
     g.players = Players();
     g.max = Cfg().maxPlayers;
-    g.language = Cfg().english ? "en" : "ru";
+    g.language = lobby::KnownLanguage(Cfg().lobbyLanguage) ? Cfg().lobbyLanguage : i18n::Code(i18n::Current());
     g.version = Format("%s/%u", COOP_VERSION_STR, (unsigned)kProtocolVersion);
     g.host = Cfg().nickname;
     g.mission = g_mission;
@@ -182,8 +182,8 @@ std::string Text(std::string& hint) {
     std::lock_guard<std::mutex> lock(g_mutex);
     DropStale();
     if (g_asks.empty()) return "";
-    hint = ui::AnswerHint(TR("принять", "let in"), TR("отказать", "refuse"));
-    return Format(TR("%s просится в игру", "%s asks to join the game"), g_asks.front().ask.nickname.c_str());
+    hint = ui::AnswerHint(TR("принять", "let in"), TR("отказать", "decline"));
+    return Format(TR("%s хочет войти в вашу игру", "%s wants to join your game"), g_asks.front().ask.nickname.c_str());
 }
 
 void Shown() {
@@ -213,7 +213,8 @@ bool Key(bool yes) {
     if (g_asks.empty() || g_asks.front().ask.reply != g_shownReply || now - g_shownMs > 250) return false;
     if (now - g_shownSince < kAnswerAfterMs) return true;  // on screen: the key is not the game's either
     SendAnswer(g_asks.front().ask, yes);
-    if (yes) ui::TheChat().AddSystem(Format(TR("%s получил код и сейчас войдёт.", "%s got the code and joins now."), g_asks.front().ask.nickname.c_str()));
+    if (yes) ui::TheChat().AddSystem(Format(TR("Игрок %s получил код и сейчас войдёт.",
+                                               "%s has the code and is joining now."), g_asks.front().ask.nickname.c_str()));
     g_asks.pop_front();
     return true;
 }

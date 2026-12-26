@@ -48,6 +48,7 @@ struct VehicleState {
     float gear = 0;     // X_GEAR, CPlane::m_fLandingGearStatus: 0 down, 1 up, negative while going down
     float turretYaw = 0, turretPitch = 0;  // X_TURRET: Rhino, SWAT van, fire truck
     game::CVector lightTarget;             // X_LIGHT: a helicopter's searchlight, CHeli::m_vecSearchLightTarget
+    static constexpr float kScriptLight = 254.0f / 255.0f;  // lightPower of a script's light, narrower than its own
     float lightPower = 0;                  // and CHeli::m_fSearchLightIntensity (0..1)
     uint16_t tower = 0;                    // X_TOW: net id of the vehicle towing this one (CVehicle::m_pTowingVehicle)
     float lean = 0, leanFwd = 0;           // X_BIKE: CBike's lean (+0x648) and its rider's weight forward (+0x650)

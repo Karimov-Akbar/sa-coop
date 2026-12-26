@@ -56,10 +56,10 @@ void WatchStart(std::wstring dir, bool own, FILETIME started, HANDLE process) {
 
 }  // namespace
 
-std::wstring Start(Mode mode, const std::string& address, const std::string& password) {
+std::wstring Start(Mode mode, const std::string& address, const std::string& password, bool listed) {
     const std::wstring& dir = game::CurrentDir();
     const game::Check& c = game::Current();
-    if (dir.empty() || c.exe.empty()) return TR(L"Игра не найдена.", L"The game is not found.");
+    if (dir.empty() || c.exe.empty()) return TR(L"Игра не найдена.", L"Game not found.");
     if (c.mod.empty()) return TR(L"Мод не установлен.", L"The mod is not installed.");
     if (game::Running(dir)) return TR(L"Игра уже запущена.", L"The game is already running.");
     if (g_watching) return TR(L"Игра ещё запускается.", L"The game is still starting.");
@@ -76,12 +76,13 @@ std::wstring Start(Mode mode, const std::string& address, const std::string& pas
         if (mode == Mode::Join) {
             ini.Set("connect", "host", address);
             ini.Set("connect", "password", password);
+            if (listed) ini.Set("connect", "listed", address);
         }
     }
     bool watch = want || own;  // «Играть одному» with the player's own auto_connect: off for this start only
     if (watch) {
         ini.SetInt("connect", "auto_connect", want ? 1 : 0);
-        if (!ini.Save(path)) return TR(L"Не получилось записать coop.ini.", L"Could not write coop.ini.");
+        if (!ini.Save(path)) return TR(L"Не удалось записать coop.ini.", L"Could not write coop.ini.");
         std::string marker = WideToUtf8(dir) + "\n" + (own ? "1" : "0");
         WriteFileBytes(Pending(), marker.data(), marker.size());
     }

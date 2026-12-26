@@ -71,19 +71,25 @@ void CheckScripts() {
     g_scriptsFull = full;
 }
 
-// The pool of col models ran out once (05.11, see Patches.cpp), and nothing told how near it was or whether it only grows:
-// the log has its use as it climbs.
-uint64_t g_colCheckMs = 0;
-int g_colTold = 0;
-void CheckColModels() {
-    if (NowMs() - g_colCheckMs < 10000) return;
-    g_colCheckMs = NowMs();
-    auto* pool = game::Ref<game::CPoolHeader*>(0xB744A4);  // CPools::ms_pColModelPool
-    int used = 0;
-    for (int i = 0; pool && i < pool->size; ++i) used += pool->byteMap[i] >= 0;
-    if (used < g_colTold + 50) return;
-    g_colTold = used;
-    LOGI("Col models: %d of %d", used, pool->size);
+// The pools of col models and entry info nodes ran out (05.11; 21.12 beside a limit adjuster, see Patches.cpp), and nothing
+// told how near they were or whether they only grow: the log has their use as it climbs.
+uint64_t g_poolCheckMs = 0;
+int g_poolTold[2] = {};
+void CheckPools() {
+    if (NowMs() - g_poolCheckMs < 10000) return;
+    g_poolCheckMs = NowMs();
+    static const struct {
+        uintptr_t pool;
+        const char* name;
+    } kPools[] = {{0xB744A4, "Col models"}, {0xB7448C, "Entry info nodes"}};  // CPools::ms_pColModelPool, ms_pEntryInfoNodePool
+    for (int k = 0; k < 2; ++k) {
+        auto* pool = game::Ref<game::CPoolHeader*>(kPools[k].pool);
+        int used = 0;
+        for (int i = 0; pool && i < pool->size; ++i) used += pool->byteMap[i] >= 0;
+        if (!pool || used < g_poolTold[k] + 50) continue;
+        g_poolTold[k] = used;
+        LOGI("%s: %d of %d", kPools[k].name, used, pool->size);
+    }
 }
 
 // A cutscene starts only when every one of its models is in memory (CCutsceneMgr::LoadCutsceneData_loading looks each
@@ -149,7 +155,7 @@ public:
     void OnPostProcess() override {
         if (!core::IsPlayerReady()) return;
         CheckScripts();
-        CheckColModels();
+        CheckPools();
         CheckCutsceneLoad();
         CheckPauseMenu();
     }

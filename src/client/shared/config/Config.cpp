@@ -38,7 +38,7 @@ bool ClientConfig::Load(const std::wstring& coopDirectory) {
 
     nickname = SanitizeNickname(ini.Get("player", "name", nickname));
     if (nickname.size() < 2) nickname = "Player";
-    english = ToLower(ini.Get("player", "language", "ru")) == "en";  // configs made before the switch were Russian
+    i18n::Use(i18n::FromCode(ini.Get("player", "language", "ru")));  // configs made before the switch were Russian
     skin = ini.Get("player", "skin", skin);
 
     autoConnect = ini.GetBool("connect", "auto_connect", autoConnect);
@@ -56,7 +56,9 @@ bool ClientConfig::Load(const std::wstring& coopDirectory) {
     lastJoin = ini.Get("connect", "last_join", "");
     lastPassword = ini.Get("connect", "last_password", "");
     lastPort = ini.GetInt("connect", "last_port", kDefaultPort);
+    listedCode = ini.Get("connect", "listed", "");
     lobbyPublic = ini.GetBool("lobby", "public", lobbyPublic);
+    lobbyLanguage = ini.Get("lobby", "language", "");
 
     windowed = ini.GetBool("game", "windowed", windowed);
     windowedStrict = ini.GetBool("game", "windowed_strict", windowedStrict);
@@ -75,7 +77,7 @@ bool ClientConfig::Load(const std::wstring& coopDirectory) {
     partnerBlip = ini.GetBool("game", "partner_blip", partnerBlip);
     markColour = ini.Get("game", "mark_colour", "");
     partnerArrow = ini.GetBool("game", "partner_arrow", partnerArrow);
-    nameTags = ini.GetBool("game", "name_tags", nameTags);
+    nameTags = ini.Get("game", "name_tags", "") == "2" ? TAGS_HEALTH : ini.GetBool("game", "name_tags", true) ? TAGS_ALL : TAGS_NONE;
     gps = ini.GetBool("game", "gps", gps);
 
     voiceEnabled = ini.GetBool("voice", "enabled", voiceEnabled);

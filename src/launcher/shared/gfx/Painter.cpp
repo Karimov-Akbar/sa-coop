@@ -5,11 +5,13 @@
 #include <gdiplus.h>
 
 #include <algorithm>
+#include <bitset>
 #include <map>
 #include <memory>
 #include <tuple>
 #include <vector>
 
+#include "common/lib/i18n/I18n.h"
 #include "common/lib/log/Log.h"
 #include "shared/lib/res/Resources.h"
 
@@ -36,7 +38,9 @@ struct State {
     ULONG_PTR token = 0;
     std::unique_ptr<G::PrivateFontCollection> collection;
     std::unique_ptr<G::FontFamily> family[4];
-    std::map<std::pair<int, int>, std::unique_ptr<G::Font>> fonts;  // (face, size in 1/100 px)
+    std::unique_ptr<G::FontFamily> system;  // Windows' own, for the characters the game's fonts lack (Chinese, ß)
+    std::bitset<0x10000> has[4];            // the characters of each family
+    std::map<std::pair<int, int>, std::unique_ptr<G::Font>> fonts;  // (face, size in 1/100 px); past the faces: the system's
     std::unique_ptr<G::Bitmap> pics[(size_t)Pic::Count];  // decoded when first drawn (eight characters of 2x: 0.3 s)
     std::map<std::tuple<int, int, int>, Scaled> scaled;  // (pic, device w, h): pictures drawn at their pixel size
     std::unique_ptr<G::StringFormat> format;
@@ -59,11 +63,60 @@ G::Font* FontOf(const Style& s) {
     return f.get();
 }
 
+G::Font* SystemFontOf(const Style& s) {
+    auto& f = s_.fonts[std::make_pair(-1, (int)(s.size * 100))];
+    if (!f) f = std::make_unique<G::Font>(s_.system.get(), s.size, G::FontStyleBold, G::UnitPixel);
+    return f.get();
+}
+
 std::wstring Shown(const Style& s, std::wstring_view text) {
     std::wstring t(text);
-    if (s.upper && !t.empty()) CharUpperBuffW(t.data(), (DWORD)t.size());
+    if (!s.upper || t.empty()) return t;
+    if (i18n::Current() == i18n::Lang::Tr) std::replace(t.begin(), t.end(), L'i', (wchar_t)0x130);  // its capital has the dot, İ
+    for (size_t at = 0; (at = t.find((wchar_t)0xDF, at)) != std::wstring::npos;) t.replace(at, 1, L"SS");  // ß
+    CharUpperBuffW(t.data(), (DWORD)t.size());
     return t;
 }
+
+// A line cut where the game's font has no such character: a piece of its own font, then one of the system's.
+struct Run {
+    std::wstring_view text;
+    bool own;
+};
+std::vector<Run> Runs(const Style& s, std::wstring_view t) {
+    const auto& has = s_.has[(int)s.face];
+    std::vector<Run> out;
+    size_t from = 0;
+    bool own = true;
+    for (size_t i = 0; i < t.size(); ++i) {
+        bool mine = t[i] == L' ' ? own : has[(uint16_t)t[i]];
+        if (mine != own && i > from) out.push_back({t.substr(from, i - from), own}), from = i;
+        own = mine;
+    }
+    out.push_back({t.substr(from), own});
+    return out;
+}
+
+// The characters of a font of the exe, read through GDI: GDI+ does not tell them
+void ReadCharacters(int face, std::string_view bytes) {
+    DWORD count = 0;
+    HANDLE added = AddFontMemResourceEx((void*)bytes.data(), (DWORD)bytes.size(), nullptr, &count);
+    HDC dc = CreateCompatibleDC(nullptr);
+    HFONT font = CreateFontW(-20, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
+                             DEFAULT_QUALITY, DEFAULT_PITCH, kFontName[face]);
+    HGDIOBJ old = SelectObject(dc, font);
+    std::vector<uint8_t> buf(GetFontUnicodeRanges(dc, nullptr));
+    auto* set = (GLYPHSET*)buf.data();
+    if (!buf.empty() && GetFontUnicodeRanges(dc, set))
+        for (DWORD i = 0; i < set->cRanges; ++i)
+            for (USHORT k = 0; k < set->ranges[i].cGlyphs; ++k) s_.has[face].set((uint16_t)(set->ranges[i].wcLow + k));
+    SelectObject(dc, old);
+    DeleteObject(font);
+    DeleteDC(dc);
+    if (added) RemoveFontMemResourceEx(added);
+}
+
+float Ascent(const G::FontFamily& fam, float size, INT style) { return size * fam.GetCellAscent(style) / fam.GetEmHeight(style); }
 
 // Where a line of the style is drawn so that its glyphs sit in the middle of the line box, as CSS places them.
 float LineTop(const Style& s, float y) {
@@ -167,6 +220,9 @@ bool Painter::Init() {
             return false;
         }
     }
+    for (int i = 0; i < 4; ++i) ReadCharacters(i, res::Bytes(kFontRes[i]));
+    s_.system = std::make_unique<G::FontFamily>(L"Microsoft YaHei");
+    if (s_.system->GetLastStatus() != G::Ok) s_.system.reset(G::FontFamily::GenericSansSerif()->Clone());
     for (size_t i = 0; i < (size_t)Pic::Count; ++i) {
         if (res::Bytes(kPicRes[i]).empty()) {
             LOGE("Picture %u is missing", (unsigned)i);
@@ -184,6 +240,7 @@ void Painter::Shutdown() {
     s_.scaled.clear();
     s_.fonts.clear();
     for (auto& f : s_.family) f.reset();
+    s_.system.reset();
     for (auto& p : s_.pics) p.reset();
     s_.format.reset();
     s_.collection.reset();
@@ -322,8 +379,12 @@ float Painter::Width(const Style& s, std::wstring_view text) {
         probe = std::make_unique<G::Graphics>(probeDc);
         g = probe.get();
     }
-    g->MeasureString(t.c_str(), (INT)t.size(), FontOf(s), G::PointF(0, 0), s_.format.get(), &box);
-    return box.Width;
+    float w = 0;
+    for (const Run& r : Runs(s, t)) {
+        g->MeasureString(r.text.data(), (INT)r.text.size(), r.own ? FontOf(s) : SystemFontOf(s), G::PointF(0, 0), s_.format.get(), &box);
+        w += box.Width;
+    }
+    return w;
 }
 
 void Painter::Text(const Style& s, float x, float y, std::wstring_view text, Colour c, Edge edge, Align align) {
@@ -333,16 +394,31 @@ void Painter::Text(const Style& s, float x, float y, std::wstring_view text, Col
         float w = Width(s, text);
         x -= align == Align::Center ? w * 0.5f : w;
     }
-    G::Font* font = FontOf(s);
-    float top = LineTop(s, y);
+    std::vector<Run> runs = Runs(s, t);
+    if (runs.size() > 1 || !runs[0].own) {  // the pieces side by side, on one baseline
+        const float own = LineTop(s, y), ascent = Ascent(*s_.family[(int)s.face], s.size, G::FontStyleRegular),
+                    down = ascent - Ascent(*s_.system, s.size, G::FontStyleBold);
+        for (const Run& r : runs) {
+            Draw(r.text, r.own ? FontOf(s) : SystemFontOf(s), x, r.own ? own : own + down, c, edge);
+            G::RectF box;
+            s_.g->MeasureString(r.text.data(), (INT)r.text.size(), r.own ? FontOf(s) : SystemFontOf(s), G::PointF(0, 0), s_.format.get(), &box);
+            x += box.Width;
+        }
+        return;
+    }
+    Draw(t, FontOf(s), x, LineTop(s, y), c, edge);
+}
+
+void Painter::Draw(std::wstring_view t, void* fontOf, float x, float top, Colour c, Edge edge) {
+    auto* font = (G::Font*)fontOf;
     if (edge != Edge::None) {
         float e = edge == Edge::Bold ? 3.0f : 1.5f;  // 2u and 1u of the 1280x720 canvas
         G::SolidBrush black(G::Color((BYTE)(c >> 24), 0, 0, 0));
         const float d[8][2] = {{e, 0}, {-e, 0}, {0, e}, {0, -e}, {e, e}, {-e, e}, {e, -e}, {-e, -e}};
-        for (auto& o : d) s_.g->DrawString(t.c_str(), (INT)t.size(), font, G::PointF(x + o[0], top + o[1]), s_.format.get(), &black);
+        for (auto& o : d) s_.g->DrawString(t.data(), (INT)t.size(), font, G::PointF(x + o[0], top + o[1]), s_.format.get(), &black);
     }
     G::SolidBrush brush(ToColor(c));
-    s_.g->DrawString(t.c_str(), (INT)t.size(), font, G::PointF(x, top), s_.format.get(), &brush);
+    s_.g->DrawString(t.data(), (INT)t.size(), font, G::PointF(x, top), s_.format.get(), &brush);
 }
 
 std::wstring Painter::Fit(const Style& s, std::wstring text, float maxW, bool front) {
@@ -371,12 +447,13 @@ float Painter::Wrapped(const Style& s, float x, float y, float w, std::wstring_v
         }
         std::wstring line;
         size_t at = 0;
-        bool any = false;
+        bool any = false, space = false;
         while (at <= para.size()) {
-            size_t sp = para.find(L' ', at);
-            if (sp == std::wstring_view::npos) sp = para.size();
+            size_t sp = at;  // up to a space or, in Chinese, up to where a line may end without one
+            while (sp < para.size() && para[sp] != L' ' && (sp == at || !i18n::MayBreak(para[sp - 1], para[sp]))) ++sp;
             std::wstring_view word = para.substr(at, sp - at);
-            std::wstring tried = line.empty() ? std::wstring(word) : line + L" " + std::wstring(word);
+            std::wstring tried = line.empty() ? std::wstring(word) : line + (space ? L" " : L"") + std::wstring(word);
+            space = sp >= para.size() || para[sp] == L' ';
             if (!line.empty() && Width(s, tried) > w - indent) {
                 if (draw) Text(s, x + indent, y, line, c);
                 y += lh, any = true;
@@ -384,7 +461,7 @@ float Painter::Wrapped(const Style& s, float x, float y, float w, std::wstring_v
             } else {
                 line = std::move(tried);
             }
-            at = sp + 1;
+            at = sp + space;
         }
         if (!line.empty() || !any) {
             if (draw) Text(s, x + indent, y, line, c);

@@ -84,7 +84,7 @@ public:
         std::wstring startLabel = TR(L"Начать игру", L"Start game");
         ui::PageId startTo = ui::PageId::Start;
         if (game::CurrentDir().empty() || !game.files || game.exeKind == game::Exe::Missing || game.exeKind == game::Exe::Other) {
-            startLabel = TR(L"Выбрать папку", L"Choose the folder"), startTo = ui::PageId::Folders;
+            startLabel = TR(L"Выбрать папку", L"Choose a folder"), startTo = ui::PageId::Folders;
         } else if (game.mod.empty()) {
             startLabel = TR(L"Установить", L"Install"), startTo = ui::PageId::Install;
         }
@@ -97,8 +97,8 @@ public:
         // the news: the newest release's list, as the site shows it
         if (const release::Release* r = release::Latest()) {
             std::vector<std::wstring> items;
-            for (auto& i : release::Titles(*r, English())) items.push_back(Utf8ToWide(i));
-            std::wstring title = TR(L"Что нового в ", L"What is new in ") + Utf8ToWide(r->version);
+            for (auto& i : release::Titles(*r, i18n::Current() != i18n::Lang::Ru)) items.push_back(Utf8ToWide(i));
+            std::wstring title = TR(L"Что нового в ", L"What's new in ") + Utf8ToWide(r->version);
             if (widgets::News(ui, 60, 302, 460, title, items)) ui.Go(ui::PageId::Updates);
         }
         if (up.phase == update::Phase::Done && !m_bannerShown) {
@@ -128,9 +128,9 @@ private:
     }
 
     static std::wstring Problem(const game::Check& c) {
-        if (game::CurrentDir().empty() || !c.files) return TR(L"Игра не найдена", L"The game is not found");
-        if (c.exeKind == game::Exe::Other) return TR(L"Нужна GTA SA 1.0 US", L"GTA SA 1.0 US is needed");
-        if (c.inModloader) return TR(L"Уберите coop.asi из modloader", L"Take coop.asi out of modloader");
+        if (game::CurrentDir().empty() || !c.files) return TR(L"Игра не найдена", L"Game not found");
+        if (c.exeKind == game::Exe::Other) return TR(L"Нужна GTA SA 1.0 US", L"GTA SA 1.0 US is required");
+        if (c.inModloader) return TR(L"Уберите coop.asi из modloader", L"Remove coop.asi from modloader");
         return L"";
     }
 
@@ -163,7 +163,8 @@ private:
             if (!game.mod.empty() && ui.Link(TR(L"Обновить", L"Update"), x, top - 30)) update::Run(false);
             break;
         default:
-            widgets::Status(ui, x, y, kStatusW, game.mod.empty() ? TR(L"Мод не установлен", L"The mod is not installed") : TR(L"Всё готово", L"All set"),
+            widgets::Status(ui, x, y, kStatusW, game.mod.empty() ? TR(L"Мод не установлен",
+                                                            L"Mod not installed") : TR(L"Всё готово", L"All set"),
                             game.mod.empty() ? colour::kError : colour::kSelected, version, game.mod.empty() ? 0 : 1);
         }
     }

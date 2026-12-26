@@ -2,6 +2,7 @@
 // games: the other game applies the same cheat (CCheat::ApplyCheat), a switch only when its own state differs. Cheats
 // for the player alone (weapons, money, health, wanted level, vehicles, body, skills) stay in the game where they were
 // typed, and so do a theme's clothes and katana. The host may turn the partners' cheat codes off.
+// "Everyone fights" is also undone when it is switched off and in a save made with it (EndMayhem).
 #include <cstring>
 
 #include "common/api/protocol/Protocol.h"
@@ -72,6 +73,63 @@ void __cdecl HookCheatCounted(uint16_t stat, float value) {
     LOGI("Cheat %d typed: sent", id);
 }
 
+// "Everyone fights" (CCheat::MayhemCheat, 0x439B20) writes hate for the ped types 0-19 to the types 4-22 and for 4-22 to
+// everybody alive; switched off, it only drops its flag. The types' table goes into the save (CPedType::Save, 0x5D3CD0),
+// so people fought in that game forever, and a mission whose scene needs them alive never went on (22.12).
+constexpr int kMayhem = 14;
+constexpr uintptr_t kPedTypes = 0xC0BBE8;  // CPedType::ms_apPedTypes
+struct Relations {                         // CAcquaintance: a bit is a ped type
+    uint32_t word[5];                      // respect, like, ignore, dislike, hate
+    constexpr uint32_t Hate() const { return word[4]; }
+    // Hate for every type from civilians to firemen: nobody has it in ped.dat or from a script. A type that hated one of
+    // them before is passed over whole by the cheat (CAcquaintance::SetAsAcquaintance, 0x608DA0): the police, the gangs. The
+    // players' bits do not count, a script moves them (SET_RELATIONSHIP for civilians in one of the missions).
+    constexpr bool Raging() const { return (Hate() & 0xFFFF0) == 0xFFFF0; }
+    // The bits of the mask that are still hate, back where `from` has them: the others were moved by a script since
+    constexpr void Calm(const Relations& from, uint32_t mask) {
+        mask &= Hate();
+        for (int i = 0; i < 5; ++i) word[i] = (word[i] & ~mask) | (from.word[i] & mask);
+    }
+    constexpr bool operator==(const Relations&) const = default;
+};
+static_assert([] {
+    constexpr Relations civil{{0x30, 0, 0, 0, 0}};
+    Relations saved{{0, 0, 0, 0, 0x010FFFFF}}, liked{{0, 1, 0, 0, 0xFFFFE}}, gang{{0x80, 0, 0, 0, 0x1FF00}};
+    if (!saved.Raging() || !liked.Raging() || gang.Raging()) return false;
+    saved.Calm(civil, 0xFFFFF), liked.Calm(civil, 0xFFFFF);
+    return saved == Relations{{0x30, 0, 0, 0, 0x01000000}} && liked == Relations{{0x30, 1, 0, 0, 0}};
+}());
+
+// The table as ped.dat has it, taken before a save is read over it. ped.dat may be another mod's.
+Relations g_pedDat[32];
+bool g_pedDatRead = false, g_mayhem = false;  // g_mayhem: the cheat was on
+void(__cdecl* g_origLoadPedData)() = nullptr;
+void __cdecl HookLoadPedData() {
+    g_origLoadPedData();
+    memcpy(g_pedDat, Ref<void*>(kPedTypes), sizeof g_pedDat);
+    g_pedDatRead = true;
+}
+
+// Only after a world load and when the cheat goes off, not every frame: a mod may set people on each other on purpose
+void EndMayhem() {
+    auto* types = Ref<Relations*>(kPedTypes);
+    if (!types || !g_pedDatRead) return;
+    int rows = 0, people = 0;
+    for (int t = PED_TYPE_CIVMALE; t <= PED_TYPE_PROSTITUTE; ++t)
+        if (types[t].Raging()) types[t].Calm(g_pedDat[t], 0xFFFFF), ++rows;
+    CPoolHeader* pool = PedPool();
+    for (int i = 0; pool && i < pool->size; ++i) {
+        if (pool->byteMap[i] < 0) continue;
+        auto* ped = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
+        auto& own = Field<Relations>(ped, 0x4E0);  // CPed::m_acquaintances
+        if (ped->IsPlayer() || (uint32_t)ped->PedType() >= 32 || !own.Raging()) continue;
+        // made with the cheat on: its type's row, the hate for all four player types in it. Alive before it: the types 4-22
+        // alone, and hate for the player is the mission's own.
+        own.Calm(types[ped->PedType()], (own.Hate() & 0xE) == 0xE ? 0x7FFFFF : 0x7FFFF0), ++people;
+    }
+    if (rows || people) LOGI("Everyone fights: off, %d ped types and %d people calmed down", rows, people);
+}
+
 class Cheats : public Module {
 public:
     const char* Name() const override { return "Cheats"; }
@@ -81,10 +139,17 @@ public:
     // in 6 keys or more. The host's world cheats are still taken (G_CHEAT): a 0.3.5 or phone host bans only partners.
     void OnPreProcess() override {
         if (Net().Online() && !Net().PartnerCheats()) memset((void*)kCheatString, 0, 30);
+        if (Active(kMayhem)) g_mayhem = true;
+        else if (g_mayhem) g_mayhem = false, EndMayhem();
+    }
+
+    void OnGameStarted() override {
+        if (!Active(kMayhem)) g_mayhem = false, EndMayhem();
     }
 
     void OnInstallHooks() override {
         mem::RedirectCallFn(0x438565, &HookCheatCounted, &g_origIncrementStat);  // in CCheat::AddToCheatString
+        mem::RedirectCallFn(0x608EC8, &HookLoadPedData, &g_origLoadPedData);     // in CPedType::Initialise
         Net().SetHandler(proto::G_CHEAT, [](uint8_t from, Reader& r) {
             int id = r.U8();
             bool on = r.U8() != 0;
@@ -95,6 +160,7 @@ public:
             CPedClothesDesc look = *me->ClothesDesc();
             int melee = me->Weapons()[1].type, current = me->ActiveWeapon().type;  // the hand weapon's slot
             if (OneShot(id) || Active(id) != on) Call<0x438370>(id);  // CCheat::ApplyCheat
+            if (id == kMayhem && on) g_mayhem = true;                 // off again may come in the same frame
             // A theme dresses whoever applies it (the beach party, the gimp suit, the funhouse, country) and the ninja one
             // arms him with a katana: the theme is the world's, the look and the katana the typing player's (issue #43)
             if (memcmp(me->ClothesDesc(), &look, sizeof look) != 0) {
@@ -109,7 +175,7 @@ public:
                 LOGD("Cheat %d: its katana taken back (%d in hand)", id, current);
             }
             ui::TheChat().AddSystem(
-                Format(TR("Чит-код от %s действует и у вас.", "The cheat %s entered works for you too."), Net().PeerName(from).c_str()));
+                Format(TR("Чит-код игрока %s сработал и у вас.", "%s's cheat works for you too."), Net().PeerName(from).c_str()));
             LOGI("Cheat %d from player %d applied", id, from);
         });
     }

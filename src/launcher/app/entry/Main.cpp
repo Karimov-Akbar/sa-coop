@@ -49,7 +49,8 @@ int Shot(int argc, wchar_t** argv) {
     app::Router router;
     router.Open(kPages.at(argv[2]));  // first: what the page starts (a check, the list of games) runs during the wait
     for (int i = 1; i < argc; ++i) {
-        if (wcscmp(argv[i], L"--en") == 0) SetEnglish(true);
+        if (wcscmp(argv[i], L"--en") == 0) i18n::Use(i18n::Lang::En);
+        if (wcscmp(argv[i], L"--lang") == 0 && i + 1 < argc) i18n::Use(i18n::FromCode(WideToUtf8(argv[i + 1])));
         if (wcscmp(argv[i], L"--size") == 0 && i + 2 < argc) w = _wtoi(argv[i + 1]), h = _wtoi(argv[i + 2]);
         if (wcscmp(argv[i], L"--wait") == 0 && i + 1 < argc) {
             DWORD until = GetTickCount() + (DWORD)_wtoi(argv[i + 1]);
@@ -94,6 +95,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool shot = argc > 1 && wcscmp(argv[1], L"--shot") == 0;
+    i18n::Use(i18n::OfSystem(GetUserDefaultUILanguage()));  // until a game folder says its own
 
     // --link <sacoop://join?...>: an invite link from the browser. The game takes it when it runs, else the launcher does.
     std::string link = argc > 2 && wcscmp(argv[1], L"--link") == 0 ? WideToUtf8(argv[2]) : "";

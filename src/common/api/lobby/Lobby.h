@@ -26,12 +26,22 @@ constexpr size_t kMaxName = 20, kMaxMission = 48;
 
 constexpr size_t kSecretLen = 16, kCommitLen = 8;
 
+// The languages a host may name for its game in the list (#223), so that players find their own: "es". RU and EN go in
+// the message as they always did. Another one goes as EN with its tag before the mission ("[ES] Big Smoke"): the games of
+// 0.3.6 know the two only, and show that text as it stands.
+constexpr const char* kLanguages[] = {"ru", "en", "es", "pt", "de", "fr", "it", "pl", "uk", "tr", "zh", "id"};
+bool KnownLanguage(const std::string& code);
+std::string LanguageTag(const std::string& code);   // "ES"
+std::string LanguageName(const std::string& code);  // "Español" (UTF-8), as its speakers write it
+// the next one in that order, round to the first
+std::string NextLanguage(const std::string& code, int step);
+
 struct Game {
     std::string id;                     // 16 hex digits of the key and the commitment (IdOf): the requests' topic
     uint8_t pub[crypto::kPubLen] = {};  // the host's key for the session: only its answers open
     uint8_t commit[kCommitLen] = {};    // of the host's end secret: only the host can end its game in the list
     int players = 1, max = 2;
-    std::string language;               // "ru" or "en": the host's
+    std::string language;               // one of kLanguages: the host's
     std::string version;                // the host's mod ("0.3.6")
     std::string host, mission;          // the host's nickname, its mission's title or a new game's (UTF-8)
 };

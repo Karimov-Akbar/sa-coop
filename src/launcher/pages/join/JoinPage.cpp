@@ -33,7 +33,8 @@ bool IsAddress(const std::string& s) {
     return nat::Endpoint::Parse(s.find(':') == std::string::npos ? s + ":7788" : s, ep);
 }
 
-const wchar_t* BadLink() { return TR(L"Эта ссылка не подходит. Попросите у хоста новую.", L"This link does not work. Ask the host for a new one."); }
+const wchar_t* BadLink() { return TR(L"Эта ссылка не работает. Попросите у хоста новую.",
+                                     L"This link does not work. Ask the host for a new one."); }
 
 constexpr float kRowH = 40;
 const float kCols[] = {220, 0, 150, 80};  // host, mission (the rest), players, language: the kit's «Game row»
@@ -65,13 +66,14 @@ public:
 
     void Frame(ui::Ui& ui) override {
         auto& g = ui.g;
-        widgets::Screen(ui, TR(L"Подключиться", L"Join a game"), Pic::Back6, TR(L"Enter или щелчок - выбрать", L"Return or click - select"));
+        widgets::Screen(ui, TR(L"Подключиться", L"Join a game"), Pic::Back6, TR(L"Enter или щелчок - выбрать",
+                                                            L"Enter or click - select"));
         if (m_byLink) return ByLink(ui);
         if (GetTickCount64() - m_refreshed > 20000 && games::Asked() != games::Answer::Waiting) {
             games::Refresh();
             m_refreshed = GetTickCount64();
         }
-        bool enter = ui.Field(TR(L"Код или адрес", L"Invite code or address"), m_address, 90, 148, 480, 256,
+        bool enter = ui.Field(TR(L"Код или адрес", L"Code or address"), m_address, 90, 148, 480, 256,
                               L"XXXXX-XXXXX-XXXXX-XXXXX");
         enter |= ui.Field(TR(L"Пароль", L"Password"), m_password, 620, 148, 280, 32, TR(L"Нет", L"None"));
         float under = 148 + g.LineHeight(style::kLabel) + 6 + g.LineHeight(style::kInput) + 9 + 6;
@@ -88,7 +90,7 @@ private:
     // an invite link's page: no form and no list, only how its request goes
     void ByLink(ui::Ui& ui) {
         if (std::exchange(m_askNow, false)) Ask(m_link);
-        ui.g.Text(style::kLabel, 90, 148, TR(L"Приглашение по ссылке", L"Invite by a link"), colour::kDim);
+        ui.g.Text(style::kLabel, 90, 148, TR(L"Приглашение по ссылке", L"Invite link"), colour::kDim);
         if (m_error.empty()) Request(ui, 178);
         else ui.g.Wrapped(style::kBody, 90, 178, std::min(820.0f, ui.W - 130), m_error, colour::kError);
         if (!m_byLink) return ui.Again();  // the game starts: the form for the next time
@@ -101,21 +103,23 @@ private:
 
     void Connect(ui::Ui& ui) {
         std::string address = Trim(WideToUtf8(m_address));
-        if (address.empty()) return void(m_error = TR(L"Вставьте код или адрес.", L"Paste the invite code or the address."));
+        if (address.empty()) return void(m_error = TR(L"Вставьте код или адрес.", L"Paste the code or the address."));
         if (int link = lobby::ParseLink(address, m_link)) {  // the field takes a link too, when the browser did not open it
             if (link < 0) return void(m_error = BadLink());
             m_byLink = m_askNow = true;
             return ui.Again();
         }
         if (nat::IsOldInviteCode(address))
-            return void(m_error = TR(L"Это код прошлой версии мода. Попросите хоста обновить мод.", L"This is a code of an older version of the mod. Ask the host to update it."));
+            return void(m_error = TR(L"Это код от старой версии мода. Попросите хоста обновить мод.",
+                                     L"This code is from an older version of the mod. Ask the host to update the mod."));
         Start(ui, address, WideToUtf8(m_password));
     }
 
     void Ask(const games::Game& game) {
         // the host's yes would go to a launcher that cannot start the game
         if (game::Running(game::CurrentDir()))
-            return void(m_error = TR(L"Игра уже запущена. Подключиться можно в ней, в окне F9.", L"The game is already running. Join from its F9 window."));
+            return void(m_error = TR(L"Игра уже запущена. Подключиться можно в самой игре, в окне F9.",
+                                     L"The game is already running. Join from the F9 window in the game."));
         if (game::CurrentDir().empty() || game::Current().mod.empty())
             return void(m_error = TR(L"Мод не установлен.", L"The mod is not installed."));
         m_error.clear();
@@ -123,8 +127,8 @@ private:
         ui::Play(ui::Sound::Select);
     }
 
-    void Start(ui::Ui& ui, const std::string& address, const std::string& password) {
-        m_error = launch::Start(launch::Mode::Join, address, password);
+    void Start(ui::Ui& ui, const std::string& address, const std::string& password, bool listed = false) {
+        m_error = launch::Start(launch::Mode::Join, address, password, listed);
         if (!m_error.empty()) return ui.Again();  // after the host's yes nothing else draws the page again
         m_byLink = false;
         launch::AfterStart(ui);
@@ -149,8 +153,10 @@ private:
         std::vector<games::Game> list = games::List();
         if (list.empty()) {
             const wchar_t* empty = games::Status() == games::State::Loading ? TR(L"Загружаем список...", L"Loading the list...")
-                                   : games::Status() == games::State::Failed ? TR(L"Список не загрузился. Нет связи с сервером списка.", L"The list did not load. No connection to its server.")
-                                                                             : TR(L"Открытых игр пока нет.", L"No open games yet.");
+                                   : games::Status() == games::State::Failed ? TR(L"Не удалось загрузить список: нет связи с его сервером.",
+                                                            L"Could not load the list: no connection to its server.")
+                                                                             : TR(L"Открытых игр пока нет.",
+                                                            L"There are no open games yet.");
             g.Text(style::kBody, x + 60, y + 8, empty, colour::kDim);
             return;
         }
@@ -169,16 +175,17 @@ private:
             g.Unclip();
             tx += kCols[0];
             std::wstring what = game.Compatible() ? Utf8ToWide(game.mission.empty() ? "-" : game.mission)
-                                                  : TR(L"Другая версия мода: ", L"Another version of the mod: ") + Utf8ToWide(game.modVersion);
+                                                  : TR(L"Другая версия мода: ",
+                                                       L"Different mod version: ") + Utf8ToWide(game.modVersion);
             g.Clip(tx, y, mission - 12, kRowH);
             g.Text(style::kBody, tx, ty - 1, what, c);
             g.Unclip();
             tx += mission;
             g.Text(style::kCard, tx, ty, std::to_wstring(game.players) + TR(L" из ", L" of ") + std::to_wstring(game.max), c);
             tx += kCols[2];
-            g.Text(style::kCard, tx, ty, game.language == "en" ? L"EN" : L"RU", c);
+            g.Text(style::kCard, tx, ty, Utf8ToWide(lobby::LanguageTag(game.language)), c);
             if (chosen && game.Compatible() && games::Asked() != games::Answer::Waiting) {
-                if (game.players >= game.max) m_error = TR(L"В этой игре нет мест.", L"This game is full.");
+                if (game.players >= game.max) m_error = TR(L"В этой игре нет свободных мест.", L"This game is full.");
                 else Ask(game);
             }
             y += kRowH;
@@ -193,23 +200,26 @@ private:
         switch (games::Asked()) {
         case games::Answer::None: return;
         case games::Answer::Waiting:
-            line = m_byLink ? TR(L"Заявка отправлена. Игра откроется, когда хост вас впустит.", L"The request is sent. The game opens when the host lets you in.")
-                            : TR(L"Заявка отправлена. Ждём ответа хоста ", L"The request is sent. Waiting for the host ") + host + L".";
+            line = m_byLink ? TR(L"Заявка отправлена. Игра откроется, когда хост вас впустит.",
+                                 L"The request has been sent. The game will open when the host lets you in.")
+                            : TR(L"Заявка отправлена. Ждём ответа хоста ",
+                                 L"The request has been sent. Waiting for the host ") + host + L".";
             break;
         case games::Answer::Yes: {
             std::string code = games::Code(), password = games::Password();
             games::Forget();
             ui::Play(ui::Sound::Start);
-            Start(ui, code, password);
+            Start(ui, code, password, !m_byLink);
             return;
         }
         case games::Answer::No:
-            line = host + TR(L" не принял заявку.", L" did not let you in."), c = colour::kError;
+            line = host + TR(L" отклонил вашу заявку.", L" declined your request."), c = colour::kError;
             break;
         case games::Answer::Silent:
-            line = host + (m_byLink ? TR(L" не ответил. Попробуйте ещё раз. Если не поможет, попросите код.",
-                                         L" did not answer. Try again. If that does not help, ask for the code.")
-                                    : TR(L" не ответил. Возможно, он сейчас в миссии.", L" did not answer. Maybe the host is in a mission."));
+            line = host + (m_byLink ? TR(L" не ответил. Попробуйте ещё раз или попросите код.",
+                                         L" did not answer. Try again or ask for the code.")
+                                    : TR(L" не ответил. Возможно, он сейчас на миссии.",
+                                         L" did not answer. They may be on a mission."));
             c = colour::kError;
             break;
         }

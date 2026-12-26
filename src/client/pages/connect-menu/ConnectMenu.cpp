@@ -96,8 +96,8 @@ void LoadFields() {
 bool ApplyNick() {
     std::string nick = SanitizeNickname(Narrow(g_nick));
     if (nick.size() < 2) {
-        g_formError = TR("В нике должно быть от 2 до 20 символов (буквы, цифры, знаки _-.[]).",
-                         "A nickname needs 2 to 20 characters (letters, digits, _-.[]).");
+        g_formError = TR("В нике должно быть от 2 до 20 символов: буквы, цифры и знаки _-.[]",
+                         "A nickname must have 2 to 20 characters: letters, digits and _-.[]");
         w::SetFocus("nick");
         return false;
     }
@@ -124,6 +124,7 @@ bool LinkAsked() { return opengames::Asked() != opengames::Answer::None && openg
 // the host said yes: its code starts the join at once
 void JoinAccepted() {
     std::string code = opengames::Code(), password = opengames::Password();
+    if (!LinkAsked()) Cfg().listedCode = code;  // a stranger's, off the list; the join saves it
     opengames::Forget();
     g_gamesPage = false;
     flow::Join(code, (uint16_t)Cfg().port, password);
@@ -136,7 +137,8 @@ void JoinTyped() {
     int link = lobby::ParseLink(addr, game);
     if (!link) return flow::Join(addr, PortValue(), Narrow(g_password));
     if (link < 0) {
-        g_formError = TR("Эта ссылка не подходит. Попросите у хоста новую.", "This link does not work. Ask the host for a new one.");
+        g_formError = TR("Эта ссылка не работает. Попросите у хоста новую.",
+                         "This link does not work. Ask the host for a new one.");
         return;
     }
     AskByLink(game);
@@ -218,8 +220,8 @@ bool OpenInviteLink(const std::string& text) {
     opengames::Game game;
     if (lobby::ParseLink(text, game) != 1) return false;
     if (Net().Online() || flow::GetPhase() != flow::Phase::Idle) {
-        TheChat().AddSystem(TR("Вы уже в игре по сети. Отключитесь и откройте ссылку снова.",
-                               "You are in a network game already. Disconnect and open the link again."));
+        TheChat().AddSystem(TR("Вы уже в сетевой игре. Отключитесь и откройте ссылку ещё раз.",
+                               "You are already in a network game. Disconnect and open the link again."));
         return true;
     }
     SetConnectMenuVisible(false);  // open on another page, or waiting for another host: begun anew
@@ -271,18 +273,12 @@ void RenderConnectMenu() {
     float cy = w::Panel(x, y, W, H, "SA:COOP") + 8 * s;
     float vx = x + W - 52 * s;
     g.Text(FONT_MENU_SMALL, vx, y + 36 * s, "v" COOP_VERSION_STR, kSaSlate, TEXT_RIGHT);
-    // the language switch left of the version, the active one lit; the choice is saved at once
-    float lx = vx - g.TextWidth(FONT_MENU_SMALL, "v" COOP_VERSION_STR) - 34 * s;
-    for (int en = 1; en >= 0; --en) {
-        const char* label = en ? "EN" : "RU";
-        float tw = g.TextWidth(FONT_MENU_SMALL, label);
-        lx -= tw;
-        if (w::Tab(en ? "lang1" : "lang0", lx - 6 * s, y + 32 * s, tw + 12 * s, ch + 8 * s, label, Cfg().english == (en != 0), true)) {
-            Cfg().english = en != 0;
-            flow::SaveConnectSettings();
-            RefreshSlots();
-        }
-        lx -= 52 * s;  // the space before EN
+    // the language switch left of the version; the choice is saved at once
+    float lw = 200 * s, lx = vx - g.TextWidth(FONT_MENU_SMALL, "v" COOP_VERSION_STR) - 28 * s - lw;
+    if (int d = w::Selector("lang", lx, y + 28 * s, lw, ch + 14 * s, i18n::Name(i18n::Current()))) {
+        i18n::Use(i18n::Next(i18n::Current(), d));
+        flow::SaveConnectSettings();
+        RefreshSlots();
     }
 
     auto caption = [&](float px, const std::string& text) { g.Text(FONT_MENU_SMALL, px, cy, text, kSaMuted); };
@@ -313,13 +309,14 @@ void RenderConnectMenu() {
             cy += rowH + 10 * s;
         }
         cy += 14 * s;
-        caption(cx, TR("Голосовая связь", "Voice chat"));
+        caption(cx, TR("Голосовой чат", "Voice chat"));
         cy += ch + 6 * s;
         auto& cfg = Cfg();
         int mode = !cfg.voiceEnabled ? 3 : cfg.voiceAlwaysOn ? 2 : cfg.voiceToggle ? 1 : 0;
         const char* modes[] = {TR("пока клавиша зажата", "while the key is held"),
-                               TR("нажатие включает и выключает", "a press turns it on and off"), TR("всегда включена", "always on"),
-                               TR("выключена", "off")};
+                               TR("нажатие включает и выключает", "press to turn on and off"), TR("всегда включён",
+                                                            "always on"),
+                               TR("выключен", "off")};
         if (int d = w::Selector("voice", cx, cy, cw, rowH, modes[mode])) {
             mode = (mode + d + 4) % 4;
             cfg.voiceEnabled = mode != 3;
@@ -331,7 +328,7 @@ void RenderConnectMenu() {
     } else if (online) {
         // ---- in a session: who we are, the code for the friend, the players
         bool host = net.IsHost();
-        g.Text(FONT_BIG, cx, cy, host ? TR("Сервер запущен", "Server running") : TR("Вы в игре", "Connected"), kSaBlue,
+        g.Text(FONT_BIG, cx, cy, host ? TR("Сервер запущен", "Server running") : TR("Вы в игре", "In the game"), kSaBlue,
                TEXT_SHADOW);
         cy += bh + 2 * s;
         if (!host) para(Format(TR("Сервер «%s»", "Server \"%s\""), net.ServerName().c_str()), kSaMuted, FONT_NORMAL);
@@ -343,7 +340,8 @@ void RenderConnectMenu() {
             // (a Russian build drew 2QMY as "2qmy")
             const std::string& code = net.InviteCode();
             if (code.empty()) {
-                g.Text(FONT_NORMAL, cx, cy, TR("Узнаём внешний адрес...", "Finding out the external address..."), kSaMuted, TEXT_SHADOW);
+                g.Text(FONT_NORMAL, cx, cy, TR("Узнаём внешний адрес...",
+                                               "Finding your external address..."), kSaMuted, TEXT_SHADOW);
                 cy += bh;
             } else {
                 // the code's 20 characters are wider than the window's column in the big capitals: the menu's then
@@ -377,7 +375,7 @@ void RenderConnectMenu() {
                 uint32_t ip = nat::LocalIp();
                 lan = ip && nat::IsPrivateIp(ip) ? Format("%s:%d", nat::IpToString(ip).c_str(), Cfg().port) : std::string();
             }
-            if (!lan.empty()) para(Format(TR("В той же сети: %s", "In the same network: %s"), lan.c_str()), kSaMuted);
+            if (!lan.empty()) para(Format(TR("В вашей сети: %s", "On your network: %s"), lan.c_str()), kSaMuted);
             cy += 20 * s;
         }
         caption(cx, host ? Format(TR("Игроки: %d из %d", "Players: %d of %d"), 1 + (int)net.Peers().size(), Cfg().maxPlayers)
@@ -402,7 +400,7 @@ void RenderConnectMenu() {
             lobbyhost::Shown();
             float rh = lh + 14 * s, right = cx + cw - 8 * s;
             g.Rect(cx, cy, cw, rh, 0xFF16202A);
-            const char* answers[] = {TR("Отказать", "Refuse"), TR("Принять", "Let in")};
+            const char* answers[] = {TR("Отказать", "Decline"), TR("Принять", "Let in")};
             for (int yes = 0; yes < 2; ++yes) {
                 float tw = g.TextWidth(FONT_MENU_SMALL, answers[yes]) + 20 * s;
                 right -= tw;
@@ -424,7 +422,7 @@ void RenderConnectMenu() {
             int i = 0;
             while (i < 5 && Cfg().markColour != kColours[i]) ++i;  // 5: a colour of one's own (RRGGBB)
             cy += 18 * s;
-            caption(cx, TR("Цвет вашей метки у напарника", "Your mark's colour for your partner"));
+            caption(cx, TR("Цвет вашей метки у напарника", "Your marker's colour for your partner"));
             cy += ch + 6 * s;
             if (int d = w::Selector("blip", cx, cy, 360 * s, rowH, i < 5 ? names[i] : Cfg().markColour))
                 Players::Instance().SetMarkColour(kColours[((i < 5 ? i : 0) + d + 5) % 5]);
@@ -432,23 +430,24 @@ void RenderConnectMenu() {
         }
     } else if (g_gamesPage && LinkAsked()) {
         // ---- an invite link: only how its request goes
-        g.Text(FONT_BIG, cx, cy, TR("Вход по ссылке", "Join by a link"), kSaBlue, TEXT_SHADOW);
+        g.Text(FONT_BIG, cx, cy, TR("Вход по ссылке", "Joining by link"), kSaBlue, TEXT_SHADOW);
         cy += bh + 22 * s;
         opengames::Answer answer = opengames::Asked();
         if (answer == opengames::Answer::Yes) {
             JoinAccepted();
         } else if (answer == opengames::Answer::Waiting) {
-            para(TR("Заявка отправлена. Ждём ответа хоста.", "The request is sent. Waiting for the host."), kText, FONT_NORMAL);
+            para(TR("Заявка отправлена. Ждём ответа хоста.",
+                    "The request has been sent. Waiting for the host."), kText, FONT_NORMAL);
             cy += 10 * s;
             if (inGame)
-                para(TR("Текущая игра закроется. Вместо неё загрузится мир друга.",
-                        "Your current game will close, and your friend's world will load instead."),
+                para(TR("Мир друга загрузится вместо вашей текущей игры.",
+                        "Your friend's world will replace your current game."),
                      kSaMuted, FONT_SMALL);
         } else {
             para(answer == opengames::Answer::No
-                     ? TR("Хост не принял заявку.", "The host did not let you in.")
-                     : TR("Хост не ответил. Попробуйте ещё раз. Если не поможет, попросите код.",
-                          "The host did not answer. Try again. If that does not help, ask for the code."),
+                     ? TR("Хост отклонил заявку.", "The host declined your request.")
+                     : TR("Хост не ответил. Попробуйте ещё раз или попросите у него код.",
+                          "The host did not answer. Try again or ask them for the code."),
                  kSaRed, FONT_NORMAL);
             cy += 18 * s;
             if (item("again", cx, cy, TR("Попробовать ещё раз", "Try again"))) AskByLink(g_link);
@@ -478,9 +477,9 @@ void RenderConnectMenu() {
         float statusY = bodyBottom - 2 * lh - 8 * s;  // two lines for the request's state
         if (list.empty()) {
             para(state == opengames::State::Loading  ? TR("Загружаем список...", "Loading the list...")
-                 : state == opengames::State::Failed ? TR("Список не загрузился. Нет связи с сервером списка.",
-                                                          "The list did not load. No connection to its server.")
-                                                     : TR("Открытых игр пока нет.", "No open games yet."),
+                 : state == opengames::State::Failed ? TR("Не удалось загрузить список: нет связи с его сервером.",
+                                                          "Could not load the list: no connection to its server.")
+                                                     : TR("Открытых игр пока нет.", "There are no open games yet."),
                  kSaMuted, FONT_NORMAL);
         } else {
             auto& st = In().State();
@@ -495,9 +494,10 @@ void RenderConnectMenu() {
                 uint32_t c = !can ? 0xFF4A5560 : hover ? kSaBlue : kText;
                 float ty = cy + (rh - lh) * 0.5f;
                 std::string what = can ? (game.mission.empty() ? "-" : game.mission)
-                                       : TR("Другая версия мода: ", "Mod version ") + game.modVersion;  // the English one fits its narrower column
+                                       : TR("Другая версия мода: ",
+                                            "Mod version ") + game.modVersion;  // the English one fits its narrower column
                 const std::string cells[] = {game.host, what, Format(TR("%d из %d", "%d of %d"), game.players, game.max),
-                                             game.language == "en" ? "EN" : "RU"};
+                                             lobby::LanguageTag(game.language)};
                 const float widths[] = {colHost, colMission, colPlayers, colLang};
                 for (int k = 0; k < 4; ++k) {  // a stranger's name or title as long as the list lets it: inside its column
                     g.Clip(colX[k], cy, widths[k] - 12 * s, rh);
@@ -507,7 +507,7 @@ void RenderConnectMenu() {
                 }
                 if (hover && st.lmbPressed && opengames::Asked() != opengames::Answer::Waiting) {
                     if (game.players >= game.max) {
-                        g_gamesError = TR("В этой игре нет мест.", "This game is full.");
+                        g_gamesError = TR("В этой игре нет свободных мест.", "This game is full.");
                     } else if (!ApplyNick()) {
                         g_gamesError = g_formError;
                     } else {
@@ -526,17 +526,19 @@ void RenderConnectMenu() {
                 if (!g_gamesError.empty()) para(g_gamesError, kSaRed, FONT_NORMAL);
                 break;
             case opengames::Answer::Waiting:
-                para(Format(TR("Заявка отправлена. Ждём ответа хоста %s.", "The request is sent. Waiting for the host %s."), host.c_str()), kSaBlue,
+                para(Format(TR("Заявка отправлена. Ждём ответа хоста %s.",
+                               "The request has been sent. Waiting for the host %s."), host.c_str()), kSaBlue,
                      FONT_NORMAL);
                 break;
             case opengames::Answer::Yes:
                 JoinAccepted();
                 break;
             case opengames::Answer::No:
-                para(Format(TR("%s не принял заявку.", "%s did not let you in."), host.c_str()), kSaRed, FONT_NORMAL);
+                para(Format(TR("Хост %s отклонил вашу заявку.", "%s declined your request."), host.c_str()), kSaRed, FONT_NORMAL);
                 break;
             case opengames::Answer::Silent:
-                para(Format(TR("%s не ответил. Возможно, он сейчас в миссии.", "%s did not answer. Maybe the host is in a mission."), host.c_str()),
+                para(Format(TR("Хост %s не ответил. Возможно, он сейчас на миссии.",
+                               "%s did not answer. They may be on a mission."), host.c_str()),
                      kSaRed, FONT_NORMAL);
                 break;
         }
@@ -559,10 +561,11 @@ void RenderConnectMenu() {
         nat::Endpoint ep;
         uint64_t secret = 0;
         if (phase == flow::Phase::Connecting && nat::ParseInviteCode(Cfg().host, ep, secret))  // the field may hold a link
-            para(TR("Подключение по коду может занять до 20 секунд.", "Connecting by code can take up to 20 seconds."), kSaMuted,
+            para(TR("Подключение по коду занимает до 20 секунд.", "Connecting by code can take up to 20 seconds."), kSaMuted,
                  FONT_SMALL, true);
         if (phase == flow::Phase::WaitingWorld && p < 0)
-            para(TR("Хост сохраняет мир. Скоро он загрузится у вас.", "The host is saving the world. It will load for you soon."),
+            para(TR("Хост сохраняет мир. Скоро он загрузится и у вас.",
+                    "The host is saving the world. It will load for you soon."),
                  kSaMuted, FONT_SMALL, true);
     } else {
         // ---- the form: the tabs are menu items, the active one lit
@@ -584,8 +587,9 @@ void RenderConnectMenu() {
             const auto& cfg = Cfg();
             float rh = ch + 12 * s;
             if (!cfg.lastJoin.empty()) {
-                std::string back = cfg.lastHost.empty() ? TR("Вернуться в прошлую игру", "Back to the last game")
-                                                        : Format(TR("Вернуться к %s", "Back to %s"), cfg.lastHost.c_str());
+                std::string back = cfg.lastHost.empty() ? TR("Вернуться в прошлую игру", "Return to the last game")
+                                                        : Format(TR("Вернуться к %s",
+                                                            "Return to %s"), cfg.lastHost.c_str());
                 if (w::Tab("back", cx - 8 * s, cy, g.TextWidth(FONT_MENU_SMALL, back) + 16 * s, rh, back, false, true) && ApplyNick())
                     flow::Join(cfg.lastJoin, (uint16_t)cfg.lastPort, cfg.lastPassword,
                                steam::RouteFor(cfg.lastJoin));  // the way it went: Steam's, if this game joined so
@@ -659,7 +663,16 @@ void RenderConnectMenu() {
             if (w::Checkbox("cheats", cx, cy, TR("Запретить чит-коды всем", "No cheat codes for anyone"), noCheats))
                 Cfg().partnerCheats = !noCheats;
             // the launcher's list of open games (features/lobby): strangers ask, the host lets them in with Y
-            w::Checkbox("lobby", cx + cw * 0.5f, cy, TR("В списке игр", "In the games list"), Cfg().lobbyPublic);
+            const char* listed = TR("В списке игр", "In the games list");
+            w::Checkbox("lobby", cx + cw * 0.5f, cy, listed, Cfg().lobbyPublic);
+            if (Cfg().lobbyPublic) {  // and the language the list names beside it, for the players of that one (#223)
+                std::string& lang = Cfg().lobbyLanguage;
+                if (!lobby::KnownLanguage(lang)) lang = i18n::Code(i18n::Current());
+                float lx = cx + cw * 0.5f + lh * 0.8f + 10 * s + g.TextWidth(FONT_NORMAL, listed) + 16 * s;
+                float lw = std::min(120 * s, cx + cw - lx);
+                if (int d = w::Selector("lobbylang", lx, cy - 5 * s, lw, lh * 0.8f + 10 * s, lobby::LanguageTag(lang)))
+                    lang = lobby::NextLanguage(lang, d);
+            }
             cy += lh * 0.8f + 22 * s;
         }
 
@@ -675,16 +688,24 @@ void RenderConnectMenu() {
         cy += bh + 10 * s + 14 * s;
 
         std::string error = !g_formError.empty() ? g_formError : flow::LastError();
-        if (!error.empty()) para(error, kSaRed, FONT_NORMAL, true);
-        else if (g_tab == 0 && inGame)
-            para(TR("Текущая игра закроется. Вместо неё загрузится мир друга.",
-                    "Your current game will close, and your friend's world will load instead."),
+        if (!error.empty()) {
+            para(error, kSaRed, FONT_NORMAL, true);
+            if (g_tab == 0 && g_formError.empty() && flow::CanLoadAnyway()) {
+                cy += 6 * s;
+                if (w::Button("anyway", cx, cy, cw, rowH, TR("Загрузить всё равно", "Load anyway"), true, true) && ApplyNick())
+                    flow::LoadAnyway();
+                cy += rowH + 4 * s;
+                para(TR("Игра может вылететь.", "The game may crash."), kSaMuted, FONT_SMALL, true);
+            }
+        } else if (g_tab == 0 && inGame)
+            para(TR("Мир друга загрузится вместо вашей текущей игры.",
+                    "Your friend's world will replace your current game."),
                  kSaMuted, FONT_SMALL, true);
         else if (g_tab == 1 && !inGame && !hostSlot)
             para(TR("В этом слоте нет сохранения.", "This slot has no save."), kSaMuted, FONT_SMALL, true);
         else if (g_tab == 1 && !inGame && hostSlot < 0)
-            para(TR("Пролог вы пройдёте сами, а друг появится рядом, когда CJ сядет на велосипед.",
-                    "You play the prologue alone, and your friend appears next to you when CJ gets on the bike."),
+            para(TR("Пролог вы пройдёте сами. Друг появится рядом, когда CJ сядет на велосипед.",
+                    "You play the prologue alone. Your friend appears next to you when CJ gets on the bike."),
                  kSaMuted, FONT_SMALL, true);
     }
 
