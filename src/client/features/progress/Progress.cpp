@@ -316,9 +316,14 @@ int AssetPickups() {
     for (const Asset& a : kAssets) {
         if (!Global(a.done)) continue;
         bool there = false;
-        for (int i = 0; i < 620 && !there; ++i) {
-            uintptr_t pu = 0x9788C0 + (uintptr_t)i * 0x20;  // CPickups::aPickUps: +0x10 x/y/z in eighths, +0x1C type
-            CVector at{Ref<int16_t>(pu + 0x10) / 8.0f, Ref<int16_t>(pu + 0x12) / 8.0f, Ref<int16_t>(pu + 0x14) / 8.0f};
+        // CPickups::aPickUps: +0x10 x/y/z in eighths, +0x1C type; with a limit adjuster's pickups (0x2C bytes each, the
+        // place as int32 at +0x20) the array is its own: base, end and size from CPickups::Update (see Pickups.cpp)
+        uintptr_t base = Ref<uint32_t>(0x4590CC), each = Ref<uint8_t>(0x4590E1) == 0x2C ? 0x2C : 0x20;
+        int count = (int)((Ref<uint32_t>(0x4590E4) - base) / each);
+        for (int i = 0; i < count && !there; ++i) {
+            uintptr_t pu = base + (uintptr_t)i * each;
+            CVector at = each == 0x2C ? CVector{Ref<int32_t>(pu + 0x20) / 8.0f, Ref<int32_t>(pu + 0x24) / 8.0f, Ref<int32_t>(pu + 0x28) / 8.0f}
+                                      : CVector{Ref<int16_t>(pu + 0x10) / 8.0f, Ref<int16_t>(pu + 0x12) / 8.0f, Ref<int16_t>(pu + 0x14) / 8.0f};
             there = Ref<uint8_t>(pu + 0x1C) == 16 && (at - CVector{a.x, a.y, a.z}).Length() < 3.0f;  // PICKUP_ASSET_REVENUE
         }
         if (there) continue;
