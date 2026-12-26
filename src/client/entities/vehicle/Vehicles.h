@@ -39,6 +39,7 @@ struct NetVehicle {
     uint16_t model = 0;
     bool createdByUs = false;  // we created it as a mirror (delete it when the owner removes it)
     bool gaveWay = false;      // owned: the copy of another game's car made here cleared it off its spot (SpawnMirror)
+    uint64_t keptMs = 0;       // owned: this game kept it then, as its last owner deleted it by us (0: it did not, or a player used it since or ours went away)
     bool script = false;       // a script's car in the game that announced it
     uint8_t origBy = 0;        // what this game had it created by before it became a mirror here (0: spawned as one)
     bool heldHere = false;     // a script of this game held it when it became a mirror here
@@ -159,6 +160,7 @@ private:
     uint8_t m_keptLeaver = 0xFF;
     uint64_t m_keptMs = 0;
     std::map<game::CVehicle*, uint8_t> m_giveAway;  // to hand over after the population code (vehicle -> player)
+    std::map<int, uint64_t> m_keptAt;                // kept from an owner who deleted it (handle -> when), till it is announced
     std::set<int> m_local;                           // handles of KeepLocal's cars
     uint16_t m_nextId = 1;
     uint64_t m_lastScan = 0;

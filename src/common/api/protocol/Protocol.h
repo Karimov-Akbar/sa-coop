@@ -89,7 +89,8 @@ enum MsgId : uint8_t {
                               // own animation file, by the block's name (Anims.cpp)
 
     G_VEH_CREATE = 80,
-    G_VEH_REMOVE = 81,        // reliable: u16 netId, u8 1: the copy of another player's car cleared it off its spot (kept by none)
+    G_VEH_REMOVE = 81,        // reliable: u16 netId, u8 1: the copy of another player's car cleared it off its spot, or the
+                              // sender had kept it itself less than a minute before and deleted it too (kept by none)
     G_VEH_SYNC = 82,          // unreliable
     G_VEH_OWNER = 83,         // ownership change request/announce
     G_VEH_STATUS = 84,        // reliable: damage, colours, mods, locks, siren

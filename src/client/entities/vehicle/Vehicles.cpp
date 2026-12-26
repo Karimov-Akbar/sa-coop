@@ -228,6 +228,10 @@ NetVehicle* Vehicles::Find(CVehicle* v) {
 
 bool Vehicles::IsMirror(const NetVehicle& nv) const { return nv.owner != Net().MyId(); }
 
+// a car kept when its owner deleted it changes games by that once in this time (HandleRemove, OnPreProcess)
+constexpr uint64_t kKeptOnceMs = 60000;
+constexpr float kKeepNear = 80.0f;  // our player is by a car: kept when its owner deletes it (KeepsWhenDeleted)
+
 NetVehicle* Vehicles::EnsureNetworked(CVehicle* v) {
     // a train is the Trains module's (CREATE_CAR made a train off its rails in the other game): a player getting into its
     // cab announced it as a car
@@ -245,6 +249,10 @@ NetVehicle* Vehicles::EnsureNetworked(CVehicle* v) {
     nv.owner = Net().MyId();
     nv.model = v->ModelIndex();
     nv.lastChangeMs = NowMs();
+    if (auto it = m_keptAt.find(nv.handle); it != m_keptAt.end()) {
+        nv.keptMs = it->second;
+        m_keptAt.erase(it);
+    }
     m_byPtr[v] = id;
     Announce(nv);
     LOGI("Vehicle %04X (model %d) is now networked", id, nv.model);
@@ -710,7 +718,7 @@ bool Vehicles::KeepsWhenDeleted(const NetVehicle& nv) const {
     if (!Net().IsHost() && HostMissionRecent(0)) return false;
     int type = v->VehicleSubClass();
     bool aircraft = type == VEHICLE_TYPE_HELI || type == VEHICLE_TYPE_PLANE || type == VEHICLE_TYPE_FHELI || type == VEHICLE_TYPE_FPLANE;
-    constexpr float kNear = 80.0f;
+    constexpr float kNear = kKeepNear;
     if (aircraft || type == VEHICLE_TYPE_TRAIN || v->AreaCode() != me->AreaCode() || (v->GetPosition() - me->GetPosition()).Length() >= kNear)
         return false;
     // One game keeps it: the host's if its player is by it, between the others the lowest id's (as HandleOwner), the rest
@@ -724,7 +732,7 @@ bool Vehicles::KeepsWhenDeleted(const NetVehicle& nv) const {
 
 void Vehicles::HandleRemove(uint8_t from, Reader& r) {
     uint16_t id = r.U16();
-    bool gaveWay = r.U8() != 0;  // the copy of another game's car took its spot there (SpawnMirror): that car stands here
+    bool gaveWay = r.U8() != 0;  // the copy of another game's car took its spot there (SpawnMirror): that car stands here; or kept there and deleted again (OnPreProcess)
     if (!r.Ok()) return;
     m_pending.erase(id);
     NetVehicle* nv = Find(id);
@@ -740,9 +748,10 @@ void Vehicles::HandleRemove(uint8_t from, Reader& r) {
             return Forget(id, true);
         }
     }
-    if (gaveWay) LOGI("Vehicle %04X (model %d): it gave way to the copy of another player's car there: gone", id, nv->model);
+    if (gaveWay) LOGI("Vehicle %04X (model %d): not wanted in its owner's game any more, or another player's car took its spot there: gone", id, nv->model);
     else if (KeepsWhenDeleted(*nv)) {
         LOGI("Vehicle %04X (model %d): its owner deleted it by us: kept", id, nv->model);
+        m_keptAt[nv->handle] = NowMs();
         return TakeOver(*nv, from);
     }
     // Its owner deleted it with our player riding inside ("Home Invasion" deletes the van at the lockup): ours stayed in
@@ -907,6 +916,7 @@ void Vehicles::HandleOwner(uint8_t from, Reader& r) {
     }
     bool wasMine = nv->owner == Net().MyId();
     nv->owner = owner;
+    nv->keptMs = 0;
     nv->handedUntil = 0, nv->handedTo = 0xFF;  // another game has it under this number: nothing to wait for
     nv->hasState = false;
     if (owner == Net().MyId()) {
@@ -1163,9 +1173,15 @@ void Vehicles::OnPreProcess() {
     for (uint16_t id : dead) {
         NetVehicle* nv = Find(id);
         if (nv && !IsMirror(*nv)) {
+            // Kept here when its last owner deleted it, and now this game deletes it too: neither wants it. Kept there again
+            // it went from game to game for as long as something deleted it in both, twice a second.
+            bool unwanted = nv->keptMs && NowMs() - nv->keptMs < kKeptOnceMs;
+            if (unwanted && !nv->gaveWay)
+                LOGI("Vehicle %04X (model %d): kept by us %d s ago and deleted here too: gone for every game", id, nv->model,
+                     (int)((NowMs() - nv->keptMs) / 1000));
             Writer w(proto::G_VEH_REMOVE);
             w.U16(id);
-            w.U8(nv->gaveWay);
+            w.U8(nv->gaveWay || unwanted);
             Net().Send(proto::CH_RELIABLE, w);
         }
         if (nv) Unlink(nv->veh, id);
@@ -1215,6 +1231,9 @@ void Vehicles::ScanTraffic() {
         Forget(id, false);
     }
     for (auto it = m_local.begin(); it != m_local.end();) it = GetVehicle(*it) ? std::next(it) : m_local.erase(it);
+    // announced within one scan; one whose partners were far then is no longer the car both were by
+    for (auto it = m_keptAt.begin(); it != m_keptAt.end();)
+        it = GetVehicle(it->first) && NowMs() - it->second < 2000 ? std::next(it) : m_keptAt.erase(it);
     for (int i = 0; i < pool->size; ++i) {
         if (pool->byteMap[i] < 0) continue;
         auto* v = (CVehicle*)(pool->objects + (size_t)i * kVehiclePoolElemSize);
@@ -1345,6 +1364,12 @@ void Vehicles::OnPostProcess() {
             }
             continue;
         }
+        // in use again, or our player went away from it and it is dropped here by distance: one still by it may keep it
+        // (not one deleted in this frame: it stays listed until OnPreProcess, its place means nothing any more)
+        if (nv.keptMs && me && Alive(nv) &&
+            (HasPlayerInside(nv.veh) || nv.veh->AreaCode() != me->AreaCode() ||
+             (nv.veh->GetPosition() - me->GetPosition()).Length() >= kKeepNear))
+            nv.keptMs = 0;
         // owned: mod shop changes; repeated every 10 s for mirrors that were still streaming their model
         if (now - nv.lookCheckMs >= 1000) {
             nv.lookCheckMs = now;
@@ -1403,6 +1428,7 @@ void Vehicles::OnSessionEnd() {
     m_byId.clear();
     m_byPtr.clear();
     m_pending.clear();
+    m_keptAt.clear();
 }
 
 void Vehicles::OnPeerLeave(uint8_t id) {
@@ -1469,6 +1495,7 @@ void Vehicles::OnGameStarted() {
     m_byId.clear();
     m_byPtr.clear();
     m_pending.clear();
+    m_keptAt.clear();
     m_giveAway.clear();
     m_local.clear();
 }
