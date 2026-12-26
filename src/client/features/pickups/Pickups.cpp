@@ -32,8 +32,23 @@ using namespace game;
 
 // CPickups::aPickUps[620], 0x20 bytes: +0 revenue, +4 object, +8 ammo/money, +0xC regeneration time, +0x10 int16 x/y/z
 // (eighths of a metre), +0x16 money per day, +0x18 model, +0x1A reference index, +0x1C type, +0x1D flags (1 disabled)
-constexpr uintptr_t kPickups = 0x9788C0;
-constexpr int kNumPickups = 620;
+// A limit adjuster (fastman92's "Pickups = 1020") moves the array and repoints the game's code at its own: the base and
+// the end are read from CPickups::Update's loop (mov esi, aPickUps at 0x4590CB; cmp esi, its end at 0x4590E2). Read at
+// the game's own address 0x9788C0, no pickup of the other game was ever found here with such a mod: what one player
+// took stayed for the others, and a mission's collected pickup was never recorded (15.12).
+// Its pickups are 0x2C bytes there (add esi, 0x2C at 0x4590DF), the place as three int32 at +0x20 (eighths of a metre
+// still; the int16 at +0x10 stay empty), the rest where the game has it.
+uintptr_t PickupsBase() { return Ref<uint32_t>(0x4590CC); }
+int Stride() {
+    int s = Ref<uint8_t>(0x4590E1);
+    return s == 0x2C ? 0x2C : 0x20;
+}
+int NumPickups() {
+    uint32_t bytes = Ref<uint32_t>(0x4590E4) - Ref<uint32_t>(0x4590CC), each = (uint32_t)Stride();
+    return bytes % each == 0 && bytes / each >= 620 && bytes / each <= 20000 ? (int)(bytes / each) : 620;
+}
+#define kPickups PickupsBase()
+#define kNumPickups NumPickups()
 constexpr uintptr_t kTags = 0xA9A8C0;     // CTagManager::ms_tagDesc: {CEntity*, uint8 alpha}, 8 bytes
 constexpr uintptr_t kNumTags = 0xA9AD70;  // CTagManager::ms_numTags
 enum : uint8_t {
@@ -43,10 +58,19 @@ enum : uint8_t {
 enum : uint8_t { EV_TAKEN = 1, EV_TAKINGS = 2, EV_PHOTOGRAPHED = 3, EV_TAG = 4, EV_STATE = 5, EV_TAG_AREA = 6, EV_GONE = 7 };
 constexpr int kModelInfo = 1239, kModelSave = 1277;  // info icon, save disk
 
-uintptr_t Pickup(int i) { return kPickups + (uintptr_t)i * 0x20; }
+uintptr_t Pickup(int i) { return kPickups + (uintptr_t)i * (uintptr_t)Stride(); }
 uint8_t& Type(uintptr_t p) { return Ref<uint8_t>(p + 0x1C); }
 int16_t Model(uintptr_t p) { return Ref<int16_t>(p + 0x18); }
-int16_t* Pos(uintptr_t p) { return &Ref<int16_t>(p + 0x10); }
+struct Place {
+    int16_t v[3];
+    int16_t operator[](int k) const { return v[k]; }
+};
+Place Pos(uintptr_t p) {
+    Place at{};
+    for (int k = 0; k < 3; ++k)
+        at.v[k] = Stride() == 0x2C ? (int16_t)std::clamp(Ref<int32_t>(p + 0x20 + k * 4), -32768, 32767) : Ref<int16_t>(p + 0x10 + k * 2);
+    return at;
+}
 int16_t ModelIndexVar(uintptr_t a) { return Ref<int16_t>(a); }  // CModelInfo MI_* variables
 
 bool g_applying = false;               // this module creates or takes a pickup itself
@@ -67,7 +91,7 @@ int Find(int model, const int16_t* pos, uint8_t type) {
     for (int i = 0; i < kNumPickups; ++i) {
         uintptr_t p = Pickup(i);
         if (!Type(p) || Model(p) != model || (Type(p) == PU_SNAPSHOT) != (type == PU_SNAPSHOT)) continue;
-        int16_t* q = Pos(p);
+        Place q = Pos(p);
         int d = std::max({std::abs(q[0] - pos[0]), std::abs(q[1] - pos[1]), std::abs(q[2] - pos[2])});
         if (d < bestDist) best = i, bestDist = d;
     }
@@ -90,8 +114,8 @@ bool __fastcall HookPickupUpdate(void* pickup, void* edx, CPlayerPed* player, CV
     auto p = (uintptr_t)pickup;
     uint8_t type = Type(p);
     float takings = Ref<float>(p);
-    uint8_t before[0x20];
-    memcpy(before, pickup, sizeof(before));  // Remove() clears the type and the object
+    uint8_t before[0x2C];
+    memcpy(before, pickup, (size_t)Stride());  // Remove() clears the type and the object
     bool taken = g_origPickupUpdate(pickup, edx, player, veh, playerId);
     if (!flow::InSharedWorld() || g_applying || player != FindPlayerPed(0) || !Shared(type, Model((uintptr_t)before)))
         return taken;
@@ -110,7 +134,7 @@ void __cdecl HookPictureTaken() {
     std::vector<std::pair<int, std::vector<uint8_t>>> snapshots;
     for (int i = 0; i < kNumPickups; ++i)
         if (Type(Pickup(i)) == PU_SNAPSHOT)
-            snapshots.emplace_back(i, std::vector<uint8_t>((uint8_t*)Pickup(i), (uint8_t*)Pickup(i) + 0x20));
+            snapshots.emplace_back(i, std::vector<uint8_t>((uint8_t*)Pickup(i), (uint8_t*)Pickup(i) + Stride()));
     g_origPictureTaken();
     if (!flow::InSharedWorld()) return;
     for (auto& [i, bytes] : snapshots)
@@ -314,7 +338,7 @@ void ApplyState(Reader& r) {
         if (!Type(p) || !Collectible(p)) continue;
         bool there = false;
         for (const Left& l : left) {
-            const int16_t* q = Pos(p);
+            Place q = Pos(p);
             there = there || (l.model == Model(p) && std::max({std::abs(q[0] - l.pos[0]), std::abs(q[1] - l.pos[1]), std::abs(q[2] - l.pos[2])}) < 13);
         }
         if (there) continue;
@@ -362,7 +386,7 @@ void HandleEvent(uint8_t from, Reader& r) {
         if (!r.Ok() || from != Net().HostId() || Net().IsHost() || !core::IsPlayerReady()) return;
         for (int i = 0; i < kNumPickups; ++i) {
             uintptr_t p = Pickup(i);
-            const int16_t* q = Pos(p);
+            Place q = Pos(p);
             if (!Type(p) || Model(p) != model || std::max({std::abs(q[0] - pos[0]), std::abs(q[1] - pos[1]), std::abs(q[2] - pos[2])}) >= 13)
                 continue;
             g_applying = true;
