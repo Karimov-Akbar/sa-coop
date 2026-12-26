@@ -137,10 +137,24 @@ void PutBackOwnTraces() {
     g_ownTraces.clear();
 }
 
+// Called on every command a mission script runs (StoryMission -> HostOnMission) and per mission ped: with a few hundred
+// CLEO scripts in the active list the walk took half of the host's frame time. The answer is kept while the frame and
+// both list heads stay the same: a new script heads the active list, an ended one heads the idle list.
+constexpr uintptr_t kIdleScripts = 0xA8B428;  // CTheScripts::pIdleScripts
 void* FindMissionScript() {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (Field<uint8_t>(s, 0xDC)) return s;  // m_bIsMission
-    return nullptr;
+    static void* cached = nullptr;
+    static void* activeHead = nullptr;
+    static void* idleHead = nullptr;
+    static uint32_t frame = 0xFFFFFFFF;
+    void* head = Ref<void*>(kActiveScripts);
+    void* idle = Ref<void*>(kIdleScripts);
+    uint32_t now = Ref<uint32_t>(addr::FrameCounter);
+    if (now == frame && head == activeHead && idle == idleHead && (!cached || Field<uint8_t>(cached, 0xDC))) return cached;
+    cached = nullptr;
+    for (void* s = head; s; s = Field<void*>(s, 0x00))
+        if (Field<uint8_t>(s, 0xDC)) { cached = s; break; }  // m_bIsMission
+    frame = now, activeHead = head, idleHead = idle;
+    return cached;
 }
 
 // The threads that start only side activities, no story missions: as in a game of one's own for either player (the
