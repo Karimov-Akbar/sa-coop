@@ -18,7 +18,7 @@ namespace {
 std::wstring g_crashPath;
 LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
 volatile LONG g_firstChanceReports = 0, g_unhandledReports = 0;  // apart: first-chance ones used up the real crash's
-volatile LONG g_inFilter = 0;
+volatile LONG g_filterThread = 0;  // the thread whose crash the filter reports (0: none yet)
 volatile LONG g_heartbeat = 0;
 volatile LONG g_watchAll = 0;  // WatchAllModules
 uintptr_t g_exeBase = 0, g_exeEnd = 0, g_selfBase = 0, g_selfEnd = 0;
@@ -128,7 +128,20 @@ LONG WINAPI VectoredHandler(EXCEPTION_POINTERS* ep) {
 
 LONG WINAPI UnhandledFilter(EXCEPTION_POINTERS* ep) {
     // a plugin's filter put over ours may call ours as its previous one (ReclaimCrashFilter): no loop
-    if (InterlockedExchange(&g_inFilter, 1)) return EXCEPTION_CONTINUE_SEARCH;
+    LONG me = (LONG)GetCurrentThreadId();
+    // Another thread crashed while the first crash is being reported (memory overwritten by a plugin breaks several
+    // threads within a second: a driver's thread, then the sound mixer's, 21.12). Sent on, it went to Windows Error
+    // Reporting, which ended the process under the crash screen being made: no screen, no CrashInfo log, and Windows
+    // named the second crash. It is written to crash.log (Windows no longer names it) and waits here: the first
+    // thread's report ends the process. Should a plugin's filter have the first thread go on instead, the filter is
+    // free again (below) and this one's crash is reported in its turn.
+    for (bool told = false;;) {
+        LONG owner = InterlockedCompareExchange(&g_filterThread, me, 0);
+        if (owner == 0) break;
+        if (owner == me) return EXCEPTION_CONTINUE_SEARCH;
+        if (!told) WriteReport(ep, false), told = true;
+        Sleep(100);
+    }
     if (Quitting()) {
         LOGW("The game crashed while closing (exception %08X): it was closing anyway", (unsigned)ep->ExceptionRecord->ExceptionCode);
         TerminateProcess(GetCurrentProcess(), 0);
@@ -139,6 +152,7 @@ LONG WINAPI UnhandledFilter(EXCEPTION_POINTERS* ep) {
     // was gone while its process stayed, with the server it started still on the port (the next game connected to that
     // old server: "wrong password"). The report is written: the process ends here.
     if (r == EXCEPTION_CONTINUE_SEARCH) TerminateProcess(GetCurrentProcess(), ep->ExceptionRecord->ExceptionCode);
+    if (r == EXCEPTION_CONTINUE_EXECUTION) InterlockedExchange(&g_filterThread, 0);  // the thread goes on: the next crash is reported
     return r;
 }
 
