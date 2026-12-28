@@ -345,7 +345,7 @@ public:
     void OnInstallHooks() override {
         mem::HookFn(0x5B02A0, &HookCreateCutsceneObject, &g_origCreateCsObject, "CCutsceneMgr::CreateCutsceneObject");
         mem::HookFn(0x5B0390, &HookSetCutsceneAnim, &g_origSetCsAnim, "CCutsceneMgr::SetCutsceneAnim");
-        g_origCsPreRender = (PreRenderFn)mem::SwapVTable((void**)0x868A60, 17, (void*)&HookCsPreRender);  // CCutsceneObject
+        g_origCsPreRender = (PreRenderFn)mem::SwapVTableKey(0x868A60, 17, (void*)&HookCsPreRender, "CCutsceneObject");  // CCutsceneObject
     }
 
     void OnPostProcess() override {

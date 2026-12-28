@@ -1386,7 +1386,7 @@ void Apply() {
     mem::HookFn(0x5A81E0, &HookConstructPedModel, &g_origConstructPedModel, "CClothes::ConstructPedModel");
     mem::HookFn(0x5A5F70, &HookTxdTexture, &g_origTxdTexture, "GetTextureFromTxdAndLoadNextTxd");
     mem::HookFn(0x5A4220, &HookRequestTxd, &g_origRequestTxd, "CClothesBuilder::RequestTxd");
-    g_origObjectDelete = (ObjectDeleteFn)mem::SwapVTable((void**)0x866F60, 0, (void*)&HookObjectDelete);  // CObject's vtable
+    g_origObjectDelete = (ObjectDeleteFn)mem::SwapVTableKey(0x866F60, 0, (void*)&HookObjectDelete, "CObject");  // CObject's vtable
     mem::HookFn(0x615DC0, &HookManageObject, &g_origManageObject, "CPopulation::ManageObject");
     mem::HookFn(0x5A1910, &HookDeleteAllMissionObjects, &g_origDeleteMissionObjects, "CObject::DeleteAllMissionObjects");
     mem::HookFn(0x4CF190, &HookForAllFrames, &g_origForAllFrames, "CAnimBlendClumpData::ForAllFrames");
@@ -1400,9 +1400,9 @@ void Apply() {
     mem::HookFn(0x5D4940, &HookSaveObjects, &g_origSaveObjects, "CPools::SaveObjectPool");
     mem::HookFn(0x6B7F90, &HookFixHandsToBars, &g_origFixHands, "CBike::FixHandsToBars");
     // through the tasks' tables, as the task manager calls them: scripts and SetPedInCarDirect call them straight with a car
-    g_origSetInDriver = (CarStepFn)mem::SwapVTable((void**)0x86EE28, 7, (void*)&HookSetInDriver);
-    g_origSetInPassenger = (CarStepFn)mem::SwapVTable((void**)0x86EE04, 7, (void*)&HookSetInPassenger);
-    g_origSetOut = (CarStepFn)mem::SwapVTable((void**)0x86EEB8, 7, (void*)&HookSetOut);
+    g_origSetInDriver = (CarStepFn)mem::SwapVTableKey(0x86EE28, 7, (void*)&HookSetInDriver, "CTaskSimpleCarSetPedInAsDriver");
+    g_origSetInPassenger = (CarStepFn)mem::SwapVTableKey(0x86EE04, 7, (void*)&HookSetInPassenger, "CTaskSimpleCarSetPedInAsPassenger");
+    g_origSetOut = (CarStepFn)mem::SwapVTableKey(0x86EEB8, 7, (void*)&HookSetOut, "CTaskSimpleCarSetPedOut");
     if (cfg.windowed) {
         InstallWindowedMode();
         for (uintptr_t at : {0x574509, 0x57D096, 0x57D16E, 0x57D2B2}) mem::RedirectCallFn(at, &HookSetVideoMode, &g_origSetVideoMode);

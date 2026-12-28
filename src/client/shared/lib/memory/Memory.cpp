@@ -213,6 +213,20 @@ void* SwapVTable(void** vtable, int index, void* fn) {
     return old;
 }
 
+void* SwapVTableKey(uintptr_t addr, int index, void* fn, const char* name) {
+    uintptr_t resolved = game::binding::Modern() ? game::binding::Resolve(addr) : addr;
+    if (!resolved) {
+        LOGW("SwapVTableKey %s: no symbol for %08X", name ? name : "?", (unsigned)addr);
+        return nullptr;
+    }
+    void** vtable = (void**)resolved;
+    if (index < 0 || index >= 256 || !IsReadable(vtable + index, sizeof(void*)) || !vtable[index] || !IsCode(vtable[index])) {
+        LOGW("SwapVTableKey %s: invalid slot %d at %p", name ? name : "?", index, (void*)vtable);
+        return nullptr;
+    }
+    return SwapVTable(vtable, index, fn);
+}
+
 bool Check(uintptr_t addr, const void* expected, size_t size) { return memcmp((void*)addr, expected, size) == 0; }
 
 bool IsCode(const void* addr) {

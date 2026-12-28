@@ -66,6 +66,8 @@ inline bool RedirectCallFn(uintptr_t addr, F detour, F* previous) {
 
 // Replaces a vtable slot, returns the previous function.
 void* SwapVTable(void** vtable, int index, void* fn);
+// Resolves a legacy vtable address (on x64 through the catalog), validates the slot, and swaps it.
+void* SwapVTableKey(uintptr_t addr, int index, void* fn, const char* name = nullptr);
 
 // Checks that the expected bytes are at addr (used to detect other versions / conflicting mods).
 bool Check(uintptr_t addr, const void* expected, size_t size);
