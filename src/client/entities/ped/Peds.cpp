@@ -323,7 +323,7 @@ void __cdecl HookTellGangMembersTo(bool ending) {
 using VehCollisionFn = void(__fastcall*)(void*, void*, void*, void*, void*);
 VehCollisionFn g_origVehCollision = nullptr;
 void __fastcall HookVehCollisionResponse(void* handler, void* edx, void* e, void* active, void* simplest) {
-    auto* v = e ? Field<CVehicle*>(e, 0x14) : nullptr;  // CEventPotentialGetRunOver::m_Vehicle
+    auto* v = e ? Field<CVehicle*>(e, GAME_FIELD_OFFSET("CEventPotentialGetRunOver", "m_pThreatVehicle", 0x14)) : nullptr;  // CEventPotentialGetRunOver::m_Vehicle
     bool asPlayer = Net().Online() && v && v->Status() == 3 /* STATUS_PHYSICS */ && v->Driver() &&
                     Players::Instance().FindByPed(v->Driver());
     if (asPlayer) v->SetStatus(0);  // STATUS_PLAYER

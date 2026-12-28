@@ -88,7 +88,7 @@ inline uintptr_t kCamShakeStart() { return addr::TheCamera + 0x5C; }
 
 // CPad::Mode, the control set. The game's is 0; GInput puts its second one here (ControlsSet=2, GTA IV's: a gun fires with
 // R2 and aims with L2, R2 and L2 drive) and reads the buttons by it in the CPad functions it replaces.
-uint16_t& PadMode(CPad* pad) { return Field<uint16_t>(pad, 0x10A); }
+uint16_t& PadMode(CPad* pad) { return Field<uint16_t>(pad, GAME_FIELD_OFFSET("CPad", "Mode", 0x10A)); }
 
 struct LocalContext {
     uint8_t stats[kStatsKeptSize];
@@ -774,7 +774,7 @@ void* __fastcall HookGetRealTimeShadow(void* manager, void* edx, CPed* e) {  // 
 using VehicleAudioFn = void(__fastcall*)(void*, void*);
 VehicleAudioFn g_origVehicleAudio = nullptr;
 void __fastcall HookVehicleAudioService(void* audio, void* edx) {
-    auto* veh = Field<CVehicle*>(audio, 0x4);  // CAEAudioEntity::m_pEntity
+    auto* veh = Field<CVehicle*>(audio, GAME_FIELD_OFFSET("CAEAudioEntity", "m_pGameEntity", 0x4));  // CAEAudioEntity::m_pEntity
     CPed* driver = veh ? veh->Driver() : nullptr;
     bool remote = driver && driver->PedType() == PED_TYPE_PLAYER1 && driver != FindPlayerPed(0);
     if (remote) driver->PedType() = PED_TYPE_PLAYER_NETWORK;
