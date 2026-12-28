@@ -204,7 +204,7 @@ void ApplyRemote(RemotePlayer& rp) {
         void* mind = rp.ped->Intelligence();
         bool feet = rp.mode == RemotePlayer::Mode::OnFoot && mind && !CallMethod<0x601070, void*>(mind) &&
                     !CallMethod<0x601110, void*>(mind);
-        sprint::Follow(rp.sprintKeep, Field<float>(rp.ped->PlayerData(), 0x18), feet ? rp.state.moveState : 0,
+        sprint::Follow(rp.sprintKeep, Field<float>(rp.ped->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_fSprintEnergy", 0x18)), feet ? rp.state.moveState : 0,
                        rp.ped->MoveState(), feet && rp.padNew.ButtonCross != 0, NowMs());
     }
     // A task walks its owner (the walk-in through a shop's door, a script's go-to) while its pad is still: the copy slid
@@ -229,12 +229,12 @@ void ApplyRemote(RemotePlayer& rp) {
         // flags at 0x18 of the task's weapon info at 0x30, bits 1 and 2): those walk by the camera.
         void* mind = rp.ped->Intelligence();
         void* gun = mind && stick > 0.0f ? CallMethod<0x600F70, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskUseGun
-        void* info = gun ? Field<void*>(gun, 0x30) : nullptr;
+        void* info = gun ? Field<void*>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_pWeaponInfo", 0x30)) : nullptr;
         if (info && !(Field<uint8_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nFlags", 0x18)) & 6)) {
             float h = rp.state.rotation, vx = rp.state.vel.x, vy = rp.state.vel.y;
             float along = -std::sin(h) * vx + std::cos(h) * vy, aside = std::cos(h) * vx + std::sin(h) * vy;
-            Field<float>(gun, 0x14) = aside / speed, Field<float>(gun, 0x18) = -along / speed;
-            Field<uint8_t>(gun, 0x0A) = 1;
+            Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14)) = aside / speed, Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14) + 0x4) = -along / speed;
+            Field<uint8_t>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_bMoveControl", 0x0A)) = 1;
         }
     }
 }
@@ -378,7 +378,7 @@ bool UsesModelWalk(CPed* ped) {
     const RemotePlayer* copy = ours ? nullptr : Players::Instance().FindByPed(ped);
     if (Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nPedType", 0x598)) != 1 && (!(ours || copy) || ped->ModelIndex() == 0)) return false;  // PLAYER2
     void* mi = ModelInfoOf(ped->ModelIndex());
-    int set = mi ? Field<int32_t>(mi, 0x24) : -1;  // CPedModelInfo::m_nAnimType
+    int set = mi ? Field<int32_t>(mi, GAME_FIELD_OFFSET("CPedModelInfo", "m_motionAnimGroup", 0x24)) : -1;  // CPedModelInfo::m_nAnimType
     bool own = PedWalkGroup(set);
     static int told[8] = {-2, -2, -2, -2, -2, -2, -2, -2};  // ours [0] and each copy's, logged as it changes
     int& last = told[copy ? 1 + copy->id % 7 : 0];
@@ -439,7 +439,7 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     // let go: the task's own way out, command 7 (m_nNextCommand; a player's pad sets only 1 and 2 below 4). The rest of
     // the lean-out animation brings the passenger back in, and the task finishes when it is over. Finishing it at once
     // (m_bIsFinished) left the passenger leaning out of the window with the gun until two clicks.
-    if (ours != g_ourDriveBy.end() && !(Passenger(ped) ? AimFromSeat(GetPad(0)) : DriverAiming(ped))) Field<int8_t>(task, 0x0F) = 7;
+    if (ours != g_ourDriveBy.end() && !(Passenger(ped) ? AimFromSeat(GetPad(0)) : DriverAiming(ped))) Field<int8_t>(task, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_nNextCommand", 0x0F)) = 7;
     bool done = g_origGangDriveBy(task, edx, ped);
     if (player && !done) gunInHand();  // taken away in the task's own step: the frame is drawn with it (#35)
     // Our driver leaning out: the aim camera (CCam::Process_AimWeapon) takes a driver's aim back to the car's nose once
@@ -607,7 +607,7 @@ void __cdecl HookRestorePlayer(CPlayerPed* player, CVector pos, float heading) {
     // player's copy is a PLAYER1 ped, whose katana does (29.10: both came back headless)
     if (player == FindPlayerPed(0) && (player->PedFlags() & 0x8000u)) {
         player->PedFlags() &= ~0x8000u;
-        Field<int8_t>(player, 0x754) = -1;  // as the constructor sets it
+        Field<int8_t>(player, GAME_FIELD_OFFSET("CPed", "m_nLimbRemoveIndex", 0x754)) = -1;  // as the constructor sets it
         LOGI("Respawn: the head is back");
     }
     g_origRestore(player, pos, heading);
@@ -718,7 +718,7 @@ using UseGunPositionFn = bool(__fastcall*)(void*, void*, CPed*);
 UseGunPositionFn g_origUseGunPosition = nullptr;
 bool __fastcall HookUseGunPosition(void* task, void* edx, CPed* ped) {
     // m_IsFiringGunRightHandThisFrame, m_IsFiringGunLeftHandThisFrame
-    RemotePlayer* rp = g_inRemoteContext || !(Field<uint8_t>(task, 0x0D) & 3) ? nullptr : Players::Instance().FindByPed(ped);
+    RemotePlayer* rp = g_inRemoteContext || !(Field<uint8_t>(task, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_nFireGunThisFrame", 0x0D)) & 3) ? nullptr : Players::Instance().FindByPed(ped);
     if (!rp || !rp->ped) return g_origUseGunPosition(task, edx, ped);
     LocalContext saved;
     SaveLocal(saved);
@@ -980,11 +980,11 @@ using PedExtractFn = void(__fastcall*)(uint8_t*, void*, CPed*);
 PedExtractFn g_origPedExtract = nullptr;
 void __fastcall HookPedExtract(uint8_t* s, void* edx, CPed* ped) {
     for (int i = 0; i < 13; ++i)  // CPedSaveStructure::m_aWeapons: CWeapon, type first
-        if (int32_t& type = Field<int32_t>(s, 0x14 + i * 0x1C); !WeaponInTable(type)) {
+        if (int32_t& type = Field<int32_t>(s, GAME_FIELD_OFFSET("CPedSaveStructure", "m_WeaponSlots", 0x14) + i * 0x1C); !WeaponInTable(type)) {
             LOGW("A loaded player had weapon type %d in slot %d: left out", type, i);
             type = 0;
         }
-    if (int8_t& slot = Field<int8_t>(s, 0x181); slot < -1 || slot > 12) slot = 0;  // the weapon in hand (SetCurrentWeapon)
+    if (int8_t& slot = Field<int8_t>(s, GAME_FIELD_OFFSET("CPedSaveStructure", "m_nCurrentWeapon", 0x181)); slot < -1 || slot > 12) slot = 0;  // the weapon in hand (SetCurrentWeapon)
     g_origPedExtract(s, edx, ped);
 }
 
@@ -1423,23 +1423,23 @@ void Players::OnInstallHooks() {
 // came from 0x34, bit 0 of 0x35 its victim is the driver, bit 1 forced, type 0x36, the vehicle 0x38
 void Players::TellKnockOff(void* ev, CPed* ped) {
     RemotePlayer* rp = Net().Online() ? FindByPed(ped) : nullptr;
-    CVehicle* veh = Field<CVehicle*>(ev, 0x38);
-    if (!rp || !veh || (Field<uint8_t>(ev, 0x35) & 1)) return;  // a copy at the wheel: its own game throws it
+    CVehicle* veh = Field<CVehicle*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38));
+    if (!rp || !veh || (Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_bWasDriver", 0x35)) & 1)) return;  // a copy at the wheel: its own game throws it
     NetVehicle* nv = Vehicles::Instance().Find(veh);
     if (!nv || Vehicles::Instance().IsMirror(*nv)) return;  // only off a vehicle this game runs
-    const CVector &move = Field<CVector>(ev, 0x0C), &impact = Field<CVector>(ev, 0x18);
+    const CVector &move = Field<CVector>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_vecColSpeed", 0x0C)), &impact = Field<CVector>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_vecColNormal", 0x18));
     Writer w(proto::G_KNOCK_OFF);
     w.U8(rp->id);
     w.U16(nv->netId);
     w.Vec({move.x, move.y, move.z});
     w.Vec({impact.x, impact.y, impact.z});
-    w.F32(Field<float>(ev, 0x24));
-    w.F32(Field<float>(ev, 0x28));
-    w.U8(Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)));
-    w.U8(Field<uint8_t>(ev, 0x34));
+    w.F32(Field<float>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_fCollisionImpulse", 0x24)));
+    w.F32(Field<float>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_fPedDamage", 0x28)));
+    w.U8(Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_eWeaponUsed", 0x36)));
+    w.U8(Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_nDirn", 0x34)));
     Net().Send(proto::CH_RELIABLE, w);
     LOGI("Player %d's copy is thrown off our vehicle %04X (type %d, side %d): told to its game", rp->id, nv->netId,
-         Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)), Field<uint8_t>(ev, 0x34));
+         Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_eWeaponUsed", 0x36)), Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_nDirn", 0x34)));
 }
 
 // The game that runs the bike we ride behind threw our copy off it there (TellKnockOff): our player comes off the same
@@ -1508,15 +1508,15 @@ bool Players::SetModel(CPlayerPed* ped, int model) {
     // and voice, and its sex from its ped type); CJ's again on model 0. A model with no voice keeps the one we had.
     // The others hear it as they hear all our lines: PedSpeech sends the line, not the voice.
     if (ped == FindPlayerPed(0)) {
-        auto* speech = (uint8_t*)ped + 0x294;  // CPed::m_pedSpeech, 0x100 bytes
+        auto* speech = &Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedSpeechAudioEntity", 0x294));  // CPed::m_pedSpeech, 0x100 bytes
         CallMethod<0x4E3FB0>(speech);         // StopCurrentSpeech: its slot freed
         uint8_t kept[0x100];
         memcpy(kept, speech, sizeof kept);
         CallMethod<0x4E68D0>(speech, (void*)ped);  // CAEPedSpeechAudioEntity::Initialise
-        bool voiced = Field<uint8_t>(speech, 0x90) != 0;  // m_IsInitialized
+        bool voiced = Field<uint8_t>(speech, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "b_Initialised", 0x90)) != 0;  // m_IsInitialized
         if (!voiced) memcpy(speech, kept, sizeof kept);
         LOGI("Our speech: model %d's%s (type %d, voice %d)", model, voiced ? "" : " has none, the one before kept",
-             Field<int16_t>(speech, 0x92), Field<int16_t>(speech, 0x94));
+             Field<int16_t>(speech, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_PedType", 0x92)), Field<int16_t>(speech, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_VoiceID", 0x94)));
     }
     return true;
 }
@@ -1699,7 +1699,7 @@ void Players::DestroyRemote(RemotePlayer& rp) {
             Cmd(0x0362).I(rp.pedHandle).F(p.x).F(p.y).F(p.z + 1.0f).Run();  // WARP_CHAR_FROM_CAR_TO_COORD
         }
         if (PlayerInfo(kRemoteSlot)->ped == ped) PlayerInfo(kRemoteSlot)->ped = nullptr;
-        if (CPlayerPed* me = FindPlayerPed(0); me && Field<CEntity*>(me, 0x128) == ped) Field<CEntity*>(me, 0x128) = nullptr;  // KeepApart
+        if (CPlayerPed* me = FindPlayerPed(0); me && Field<CEntity*>(me, GAME_FIELD_OFFSET("CPhysical", "m_pNOCollisionVehicle", 0x128)) == ped) Field<CEntity*>(me, GAME_FIELD_OFFSET("CPhysical", "m_pNOCollisionVehicle", 0x128)) = nullptr;  // KeepApart
         // What it holds goes out of the world with its hold task (CTaskSimpleHoldEntity's destructor sets m_bRemoveFromWorld)
         // though a script of ours made it: POOL2's cue of the bar's opponent in a game for two, and POOL2 crashed on its next
         // look at it (31.10, GET_OBJECT_COORDINATES at 0x47D582). Dropped first, it stays.
@@ -2403,7 +2403,7 @@ void Players::GroupRides(CPlayerPed* me) {
     if (car != m_rideCar) m_rideSinceMs = now;
     m_rideCar = car;
     void* pd = ride && now - m_rideSinceMs >= 3000 ? me->PlayerData() : nullptr;
-    if (!pd || (Field<uint32_t>(pd, 0x34) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
+    if (!pd || (Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_bGroupNeverFollow", 0x34)) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
     uint32_t id = Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_PlayerGroup", 0x38));                        // CPlayerPedData::m_nPlayerGroup
     if (id >= 8 || !Ref<uint8_t>(0xC098E0 + id)) return;             // CPedGroups::ms_activeGroups
     uintptr_t group = 0xC09920 + id * 0x2D4;                         // CPedGroups::ms_groups
@@ -2729,15 +2729,15 @@ void Players::KeepApart(RemotePlayer& rp) {
     float apart = Ref<uint8_t>(0xA444A8) ? 1.5f : 0.4f;
     bool touching = me && !me->InVehicle() && !other->InVehicle() && d.x * d.x + d.y * d.y < apart * apart && std::fabs(d.z) < 1.5f;
     if (!touching) return;
-    Field<CEntity*>(me, 0x128) = other;
-    Field<CEntity*>(other, 0x128) = me;
+    Field<CEntity*>(me, GAME_FIELD_OFFSET("CPhysical", "m_pNOCollisionVehicle", 0x128)) = other;
+    Field<CEntity*>(other, GAME_FIELD_OFFSET("CPhysical", "m_pNOCollisionVehicle", 0x128)) = me;
 }
 
 // A call's phone goes away only as phone_out passes 1.57 s of its 2 (CTaskComplexUseMobilePhone): cut before that (a
 // fight, a button), the phone stayed in the hand with no call, the gun not given back, in this game and on the copy
 // (28.10). Put away as the task does; only that task puts model 330 in a hand.
 void Players::PutAwayStuckPhone(CPlayerPed* me) {
-    if (Field<int32_t>(me, 0x740) != kCellphone || Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)) == 55 || !me->Intelligence() ||  // m_nSavedWeapon
+    if (Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "WeaponModelInHand", 0x740)) != kCellphone || Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)) == 55 || !me->Intelligence() ||  // m_nSavedWeapon
         CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, 1600))  // FindActiveTaskByType: the phone task
         return;
     CallStd<0x6348F0>((CPed*)me);  // CPed__removeCellphone: the model off, the saved gun back
@@ -2752,8 +2752,8 @@ bool OwnPersonWants(CVehicle* v, int seat, CPed* me) {
         auto* p = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
         if (p == me || p->IsPlayer() || !p->Intelligence()) continue;
         void* t = CallMethod<0x681740, void*>((uint8_t*)p->Intelligence() + 4, TASK_ENTER_CAR_AS_PASSENGER);  // FindActiveTaskByType
-        if (!t || Field<CVehicle*>(t, 0x0C) != v) continue;  // CTaskComplexEnterCar::m_Car
-        int door = Field<int32_t>(t, 0x14) ? Field<int32_t>(t, 0x14) : Field<int32_t>(t, 0x1C);  // m_TargetDoor, m_TargetSeat
+        if (!t || Field<CVehicle*>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) != v) continue;  // CTaskComplexEnterCar::m_Car
+        int door = Field<int32_t>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) ? Field<int32_t>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) : Field<int32_t>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetSeat", 0x1C));  // m_TargetDoor, m_TargetSeat
         if (door && SeatOfTargetDoor(door) == seat) return true;
     }
     return false;
@@ -2819,7 +2819,7 @@ void Players::TakeWheelForScript(CPlayerPed* me) {
     for (const auto& [id, rp] : m_remote)
         if (rp.hasState && NowMs() - rp.stateRecvMs < 1500 && rp.mode == RemotePlayer::Mode::Driver && rp.vehNetId == nv->netId)
             return;
-    Field<uint8_t>(v, 0x42A) |= 2;  // CVehicle::bHasBeenOwnedByPlayer: else the seat reports a car theft on us (0x64BBBA)
+    Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x2) |= 2;  // CVehicle::bHasBeenOwnedByPlayer: else the seat reports a car theft on us (0x64BBBA)
     CallMethod<0x6D1610>(v, (CPed*)me);  // CVehicle::RemovePassenger
     alignas(4) uint8_t set[0x1C];
     CallMethod<0x6470E0>((void*)set, v, (void*)nullptr);  // CTaskSimpleCarSetPedInAsDriver
@@ -2941,11 +2941,11 @@ void Players::OnPostProcess() {
         m_deathSent = false;
     } else if (!m_deathSent && me->Intelligence()) {
         void* die = CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, 217);  // FindActiveTaskByType: COMPLEX_DIE
-        if (die && Field<int32_t>(die, 0x10) == 0) {
+        if (die && Field<int32_t>(die, GAME_FIELD_OFFSET("CTaskComplexDie", "m_animGroup", 0x10)) == 0) {
             Writer w(proto::G_PLAYER_DEATH);
-            w.I16((int16_t)Field<int32_t>(die, 0x14));
+            w.I16((int16_t)Field<int32_t>(die, GAME_FIELD_OFFSET("CTaskComplexDie", "m_animID", 0x14)));
             Net().Send(proto::CH_RELIABLE, w);
-            LOGI("Died with animation %d", Field<int32_t>(die, 0x14));
+            LOGI("Died with animation %d", Field<int32_t>(die, GAME_FIELD_OFFSET("CTaskComplexDie", "m_animID", 0x14)));
         }
         m_deathSent = die != nullptr;
     }
@@ -3234,7 +3234,7 @@ bool Players::TeleportAllowed(const RemotePlayer& other, bool bring) {
 bool OwnCarFrozen() {
     CPlayerPed* me = FindPlayerPed(0);
     CVehicle* v = me && me->InVehicle() ? me->Vehicle() : nullptr;
-    return v && (Field<uint32_t>(v, 0x40) & 0x2000);  // CPhysical: bDontApplySpeed, set by FREEZE_CAR_POSITION only
+    return v && (Field<uint32_t>(v, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)) & 0x2000);  // CPhysical: bDontApplySpeed, set by FREEZE_CAR_POSITION only
 }
 
 void Players::GoToPlayer(const RemotePlayer& other) {
@@ -3337,7 +3337,7 @@ void Players::SetAvatar(uint8_t id, int pedHandle) {
         for (void* a = anim::First(clump); a; a = anim::Next(a))
             if (anim::Hierarchy(a) == rp->avatarAnim && anim::BlendDelta(a) >= 0.0f) anim::FadeOut(a);
         // its stance under it: a ped left with no animation crashes the game (see Peds.cpp)
-        Call<0x4D4610, void*>(clump, Field<int32_t>(rp->ped, 0x4D4), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
+        Call<0x4D4610, void*>(clump, Field<int32_t>(rp->ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
     }
     // FREEZE_CHAR_POSITION: placed where the person stands (with no collision, that one stands in the table's edge)
     if (rp->ped) Cmd(0x04D7).I(rp->pedHandle).I(pedHandle >= 0 ? 1 : 0).Run();
