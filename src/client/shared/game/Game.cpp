@@ -13,12 +13,37 @@ CPoolHeader* PedPool() { return Ref<CPoolHeader*>(addr::PedPool); }
 CPoolHeader* VehiclePool() { return Ref<CPoolHeader*>(addr::VehiclePool); }
 CPoolHeader* ObjectPool() { return Ref<CPoolHeader*>(addr::ObjectPool); }
 
+#ifdef _WIN64
+namespace {
+int PoolRef(CPoolHeader* pool, const void* p, int elemSize) {
+    if (!pool || !p) return -1;
+    uintptr_t off = (uintptr_t)p - (uintptr_t)pool->objects;
+    if (off % (uintptr_t)elemSize) return -1;
+    int idx = (int)(off / (uintptr_t)elemSize);
+    if (idx < 0 || idx >= pool->size) return -1;
+    return (idx << 8) + (uint8_t)pool->byteMap[idx];
+}
+void* PoolGet(CPoolHeader* pool, int handle, int elemSize) {
+    if (!pool || handle < 0) return nullptr;
+    int idx = handle >> 8;
+    if (idx < 0 || idx >= pool->size || (uint8_t)pool->byteMap[idx] != (uint8_t)(handle & 0xFF)) return nullptr;
+    return pool->objects + (size_t)idx * elemSize;
+}
+}  // namespace
+int GetPedRef(CPed* p) { return PoolRef(PedPool(), p, kPedPoolElemSize); }
+CPed* GetPed(int h) { return (CPed*)PoolGet(PedPool(), h, kPedPoolElemSize); }
+int GetVehicleRef(CVehicle* v) { return PoolRef(VehiclePool(), v, kVehiclePoolElemSize); }
+CVehicle* GetVehicle(int h) { return (CVehicle*)PoolGet(VehiclePool(), h, kVehiclePoolElemSize); }
+int GetObjectRef(CObject* o) { return PoolRef(ObjectPool(), o, kObjectPoolElemSize); }
+CObject* GetObject(int h) { return (CObject*)PoolGet(ObjectPool(), h, kObjectPoolElemSize); }
+#else
 int GetPedRef(CPed* ped) { return ped ? Call<0x54FF60, int>(ped) : -1; }
 CPed* GetPed(int handle) { return handle < 0 ? nullptr : Call<0x54FF90, CPed*>(handle); }
 int GetVehicleRef(CVehicle* v) { return v ? Call<0x54FFC0, int>(v) : -1; }
 CVehicle* GetVehicle(int handle) { return handle < 0 ? nullptr : Call<0x54FFF0, CVehicle*>(handle); }
 int GetObjectRef(CObject* o) { return o ? Call<0x550020, int>(o) : -1; }
 CObject* GetObject(int handle) { return handle < 0 ? nullptr : Call<0x550050, CObject*>(handle); }
+#endif
 
 static bool IsInPool(CPoolHeader* pool, void* p, int elemSize) {
     if (!pool || !p) return false;

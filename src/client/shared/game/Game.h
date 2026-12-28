@@ -619,9 +619,16 @@ inline CVehicle* FindPlayerVehicle(int id = -1, bool includeRemote = false) {
 CPoolHeader* PedPool();
 CPoolHeader* VehiclePool();
 CPoolHeader* ObjectPool();
+#ifdef _WIN64
+// Storage stride of CPool<CPed,CCopPed>, CPool<CVehicle,char[3136]> and CPool<CObject,CCutsceneObject> in sa_modern.
+constexpr int kPedPoolElemSize = 2504;
+constexpr int kVehiclePoolElemSize = 3136;
+constexpr int kObjectPoolElemSize = 536;
+#else
 constexpr int kPedPoolElemSize = 0x7C4;
 constexpr int kVehiclePoolElemSize = 0xA18;
 constexpr int kObjectPoolElemSize = 0x19C;
+#endif
 
 int GetPedRef(CPed* ped);
 CPed* GetPed(int handle);

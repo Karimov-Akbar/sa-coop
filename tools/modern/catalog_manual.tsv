@@ -142,3 +142,29 @@
 0x00464C20	?StartNewScript@CTheScripts@@SAPEAVCRunningScript@@PEAE@Z	# CTheScripts::StartNewScript
 0x00B6EC2E	?m_bUseMouse3rdPerson@CCamera@@2_NA	# CCamera::m_bUseMouse3rdPerson
 0x00BC1C78	?gOldClothesState@@3VCPedClothesDesc@@A	# CClothes::PlayerClothes (static in sa_modern)
+0x00B74490	?ms_pPedPool@CPools@@2PEAV?$CPool@VCPed@@VCCopPed@@@@EA	# manual binding
+0x00B74494	?ms_pVehiclePool@CPools@@2PEAV?$CPool@VCVehicle@@$$BY0MEA@D@@EA	# manual binding
+0x00B7449C	?ms_pObjectPool@CPools@@2PEAV?$CPool@VCObject@@VCCutsceneObject@@@@EA	# manual binding
+0x00B74498	?ms_pBuildingPool@CPools@@2PEAV?$CPool@VCBuilding@@V1@@@EA	# manual binding
+0x00B744A0	?ms_pDummyPool@CPools@@2PEAV?$CPool@VCDummy@@V1@@@EA	# manual binding
+0x00B744A4	?ms_pColModelPool@CPools@@2PEAV?$CPool@VCColModel@@V1@@@EA	# manual binding
+0x00B7448C	?ms_pEntryInfoNodePool@CPools@@2PEAV?$CPool@VCEntryInfoNode@@V1@@@EA	# manual binding
+0x00B74488	?ms_pPtrNodeDoubleLinkPool@CPools@@2PEAV?$CPool@VCPtrNodeDoubleLink@@V1@@@EA	# manual binding
+0x0096A7D8	?mp_poolEntryExits@CEntryExitManager@@2PEAV?$CPool@VCEntryExit@@V1@@@EA	# manual binding
+0x00A9A888	?mp_poolStuntJumps@CStuntJumpManager@@2PEAV?$CPool@VCStuntJump@@V1@@@EA	# manual binding
+0x0096A738	?ms_visibleEntityList@CEntryExitManager@@0PAPEAVCEntity@@A	# manual binding
+0x0096A7DC	?ms_numVisibleEntities@CEntryExitManager@@2HA	# manual binding
+0x0096A734	?ms_oldAreaCode@CEntryExitManager@@0HA	# manual binding
+0x00C8800C	?ms_pTxdPool@CTxdStore@@0PEAV?$CPool@UTxdDef@@U1@@@EA	# manual binding
+0x00B5D4A0	?ms_aAnimBlocks@CAnimManager@@2PAVCAnimBlock@@A	# manual binding
+0x00B4EA40	?ms_aAnimations@CAnimManager@@2PAVCAnimBlendHierarchy@@A	# manual binding
+0x004087E0	?RequestModel@CStreaming@@SAXHH@Z	# manual binding
+0x0040EA10	?LoadAllRequestedModels@CStreaming@@SAX_N@Z	# manual binding
+0x00409C10	?SetModelIsDeletable@CStreaming@@SAXH@Z	# manual binding
+0x0056E210	?FindPlayerPed@@YAPEAVCPlayerPed@@H@Z	# manual binding
+0x0056E0D0	?FindPlayerVehicle@@YAPEAVCVehicle@@H_N@Z	# manual binding
+0x00743C60	?GetWeaponInfo@CWeaponInfo@@SAPEAV1@W4eWeaponType@@C@Z	# manual binding
+0x0054FF60	?GetPedRef@CPools@@SAHPEAVCPed@@@Z	# manual binding
+0x00550020	?GetObjectRef@CPools@@SAHPEAVCObject@@@Z	# manual binding
+0x00532450	?FindItem@CDirectory@@QEAA_NIAEAI0@Z	# manual binding
+0x005324D0	?FindItem@CDirectory@@QEAA_NPEBDAEAI1@Z	# manual binding

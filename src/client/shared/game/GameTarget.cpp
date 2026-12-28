@@ -44,6 +44,15 @@ bool LoadModernWithHash(const std::string& hash, uintptr_t moduleBase, const std
         out.error = "the symbols file describes " + out.symbols.Kind() + ", which this process cannot run";
         return false;
     }
+    // A supplemental symbols file sits beside the layout file: coop\layouts\<sha>.txt -> coop\symbols\<sha>.txt.
+    {
+        size_t slash = layoutsPath.find_last_of(L"\\/");
+        size_t slash2 = slash == std::wstring::npos ? std::wstring::npos : layoutsPath.find_last_of(L"\\/", slash - 1);
+        if (slash != std::wstring::npos && slash2 != std::wstring::npos) {
+            std::wstring extra = layoutsPath.substr(0, slash2 + 1) + L"symbols\\" + layoutsPath.substr(slash + 1);
+            if (GetFileAttributesW(extra.c_str()) != INVALID_FILE_ATTRIBUTES) out.symbols.LoadExtra(extra, moduleBase);
+        }
+    }
     if (Lower(out.symbols.Sha256()) != Lower(hash)) {
         out.error = coop::WideToUtf8(symbolsPath) + " belongs to another build of the game (sha256 " + hash + " != " +
                     out.symbols.Sha256() + ")";

@@ -105,6 +105,49 @@ bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
     return true;
 }
 
+bool Symbols::LoadExtra(const std::wstring& path, uintptr_t moduleBase) {
+    std::vector<uint8_t> bytes;
+    if (!coop::ReadFileBytes(path, bytes) || bytes.empty()) return false;
+    const std::string_view text((const char*)bytes.data(), bytes.size());
+    struct Pending { std::string name; uintptr_t address; };
+    std::vector<Pending> added;
+    size_t pos = 0;
+    auto nextLine = [&]() -> std::string_view {
+        size_t eol = text.find('\n', pos);
+        if (eol == std::string_view::npos) eol = text.size();
+        std::string_view line = text.substr(pos, eol - pos);
+        pos = eol < text.size() ? eol + 1 : text.size();
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        return line;
+    };
+    while (pos < text.size()) {
+        std::string_view line = nextLine();
+        if (line.empty() || line[0] == '#') continue;
+        size_t space = line.find(' ');
+        if (space == std::string_view::npos) return false;
+        uint64_t at = 0;
+        if (!HexValue(line.substr(0, space), at)) return false;
+        if (at < m_header.base) return false;
+        uint64_t delta = at - m_header.base;
+        if (delta > (uint64_t)UINTPTR_MAX - moduleBase) return false;
+        std::string_view rest = line.substr(space + 1);
+        size_t tab = rest.find('\t');
+        std::string_view name = Trim(rest.substr(0, tab));
+        if (name.empty()) return false;
+        added.push_back({std::string(name), (uintptr_t)(moduleBase + (uintptr_t)delta)});
+    }
+    for (auto& a : added) {
+        m_names.push_back({std::move(a.name), a.address, false});
+        m_addresses.push_back(a.address);
+    }
+    std::sort(m_addresses.begin(), m_addresses.end());
+    m_addresses.erase(std::unique(m_addresses.begin(), m_addresses.end()), m_addresses.end());
+    std::stable_sort(m_names.begin(), m_names.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
+    m_names.erase(std::unique(m_names.begin(), m_names.end(), [](const Entry& a, const Entry& b) { return a.name == b.name; }),
+                  m_names.end());
+    return true;
+}
+
 uintptr_t Symbols::Find(std::string_view name) const {
     auto it = std::lower_bound(m_names.begin(), m_names.end(), name,
                                [](const Entry& e, std::string_view n) { return std::string_view(e.name) < n; });

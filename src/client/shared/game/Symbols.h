@@ -27,6 +27,9 @@ public:
     // Reads the symbols file at path for an executable loaded at moduleBase. Returns false when the file cannot
     // be read or its header or a line does not parse; Error() then says why.
     bool Load(const std::wstring& path, uintptr_t moduleBase);
+    // Adds supplemental "address name" entries (no header) in the same address space as the loaded file, e.g. PDB
+    // public symbols omitted from the shipped symbol map. Failure leaves the loaded symbols unchanged.
+    bool LoadExtra(const std::wstring& path, uintptr_t moduleBase);
 
     // Address in this process of the function or datum named name, matched against either the linker's
     // decorated name or the readable demangled name where the file has one. Returns 0 when the file names neither.
