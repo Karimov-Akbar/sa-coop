@@ -30,6 +30,7 @@ bool HexValue(std::string_view s, uint64_t& out) {
 
 bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
     m_names.clear();
+    m_addresses.clear();
     m_header = BuildHeader{};
     m_error.clear();
 
@@ -87,11 +88,16 @@ bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
         }
     }
     m_names.reserve(pending.size());
+    m_addresses.clear();
     for (Pending& p : pending) {
         uint64_t delta = p.atBase - base;
         if (delta > (uint64_t)UINTPTR_MAX - moduleBase) return fail("address does not fit this process: " + p.name);
-        m_names.push_back({std::move(p.name), (uintptr_t)(moduleBase + (uintptr_t)delta)});
+        uintptr_t address = (uintptr_t)(moduleBase + (uintptr_t)delta);
+        m_names.push_back({std::move(p.name), address});
+        m_addresses.push_back(address);
     }
+    std::sort(m_addresses.begin(), m_addresses.end());
+    m_addresses.erase(std::unique(m_addresses.begin(), m_addresses.end()), m_addresses.end());
     std::stable_sort(m_names.begin(), m_names.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
     m_names.erase(std::unique(m_names.begin(), m_names.end(), [](const Entry& a, const Entry& b) { return a.name == b.name; }),
                   m_names.end());
@@ -103,6 +109,15 @@ uintptr_t Symbols::Find(std::string_view name) const {
                                [](const Entry& e, std::string_view n) { return std::string_view(e.name) < n; });
     if (it == m_names.end() || std::string_view(it->name) != name) return 0;
     return it->address;
+}
+
+bool Symbols::Extent(std::string_view name, uintptr_t& begin, uintptr_t& end) const {
+    begin = Find(name);
+    if (!begin) return false;
+    auto it = std::upper_bound(m_addresses.begin(), m_addresses.end(), begin);
+    if (it == m_addresses.end()) return false;
+    end = *it;
+    return true;
 }
 
 }  // namespace game

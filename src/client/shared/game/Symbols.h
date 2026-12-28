@@ -31,6 +31,9 @@ public:
     // Address in this process of the function or datum named name, matched against either the linker's
     // decorated name or the readable demangled name where the file has one. Returns 0 when the file names neither.
     uintptr_t Find(std::string_view name) const;
+    // The half-open range [begin, end) a named symbol's bytes occupy: begin is Find(name) and end is the next
+    // distinct symbol address in the file. False when the name is missing or nothing follows it.
+    bool Extent(std::string_view name, uintptr_t& begin, uintptr_t& end) const;
 
     const BuildHeader& Header() const { return m_header; }
     const std::string& Image() const { return m_header.image; }      // "gta_sa.exe"
@@ -47,7 +50,8 @@ private:
         uintptr_t address;
     };
 
-    std::vector<Entry> m_names;  // sorted by name, one line per name and alias
+    std::vector<Entry> m_names;         // sorted by name, one line per name and alias
+    std::vector<uintptr_t> m_addresses; // every distinct address, sorted ascending
     BuildHeader m_header;
     std::string m_error;
 };
