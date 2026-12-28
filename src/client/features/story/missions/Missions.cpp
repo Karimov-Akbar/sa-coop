@@ -4119,7 +4119,7 @@ void SendSpot(const scene::Spot& s, float at) {
 // built for the story's CJ (the host) from that ped's clothes, with no ped rebuilt.
 void DressCutsceneCj(CPlayerPed* cj) {
     auto* clothes = cj->ClothesDesc();
-    auto* built = (CPedClothesDesc*)0xBC1C78;  // PlayerClothes: what model 0 was built with last
+    auto* built = &game::Ref<CPedClothesDesc>(0xBC1C78);  // PlayerClothes: what model 0 was built with last
     MuscleFrom muscle(cj != FindPlayerPed(0) ? clothes : nullptr);  // the host's body on the partner's screen
     Call<0x5A81E0>(0u, clothes, built, false);  // CClothes::ConstructPedModel
     memcpy(built, clothes, sizeof(CPedClothesDesc));
@@ -4135,7 +4135,7 @@ void __cdecl HookRebuildCutscenePlayer(CPlayerPed* ped, int model) {
     // LoadCutsceneData has just rebuilt our own player if its body had changed (RebuildPlayerIfNeeded, 0x4D5E8B), with
     // our clothes' textures: the host's chain, watch, glasses or hat then had none and its mesh crashed the game (#72).
     // Model 0 is dressed for the host right before.
-    if (memcmp((const void*)0xBC1C78, g_cutsceneCj->ClothesDesc(), sizeof(CPedClothesDesc)) != 0) {  // PlayerClothes
+    if (memcmp(&game::Ref<CPedClothesDesc>(0xBC1C78), g_cutsceneCj->ClothesDesc(), sizeof(CPedClothesDesc)) != 0) {  // PlayerClothes
         static bool told = false;
         if (!told) LOGI("Cutscene CJ: the player's textures were of another look, dressed for the host again");
         told = true;
@@ -6208,7 +6208,13 @@ public:
 #endif
         mem::HookFn(0x4D5E80, &HookLoadCutscene, &g_origLoadCutscene, "CCutsceneMgr::LoadCutsceneData");
         mem::HookFn(0x5B1460, &HookStartCutscene, &g_origStartCutscene, "CCutsceneMgr::StartCutscene");
+#ifdef _WIN64
+        mem::RedirectCallIn("?LoadCutsceneData@CCutsceneMgr@@SAXPEBD@Z", "?RebuildCutscenePlayer@CClothes@@SAXPEAVCPlayerPed@@H@Z", 0,
+                            &HookRebuildCutscenePlayer, &g_origCutscenePlayer,
+                            "LoadCutsceneData -> CClothes::RebuildCutscenePlayer");
+#else
         mem::RedirectCallFn(0x4D5EA3, &HookRebuildCutscenePlayer, &g_origCutscenePlayer);  // in LoadCutsceneData
+#endif
 #ifdef _WIN64
         mem::RedirectCallIn("?Update_overlay@CCutsceneMgr@@CAXXZ", "?IsCutsceneSkipButtonBeingPressed@CCutsceneMgr@@SA_NXZ", 0,
                             &HookSkipButton, &g_origSkipButton, "Update_overlay -> IsCutsceneSkipButtonBeingPressed");

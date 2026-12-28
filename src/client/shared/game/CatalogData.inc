@@ -403,6 +403,7 @@
 {0x00BAB1FCu, "?Sprites@CHud@@2PAVCSprite2d@@A"},  // auto
 {0x00BAF670u, "?GetPedsInteriorGroup@InteriorManager_c@@QEAAPEAVInteriorGroup_c@@PEAVCPed@@@Z"},  // auto
 {0x00BB4A70u, "?nNoTempObjects@CObject@@2GA"},  // auto
+{0x00BC1C78u, "?gOldClothesState@@3VCPedClothesDesc@@A"},  // catalog_manual.tsv
 {0x00C098E0u, "?ms_activeGroups@CPedGroups@@2PA_NA"},  // auto
 {0x00C09920u, "?ms_groups@CPedGroups@@2PAVCPedGroup@@A"},  // auto
 {0x00C0B1E8u, "?ms_scriptedTasks@CPedScriptedTaskRecord@@2PAVCPedScriptedTaskRecordData@@A"},  // catalog_manual.tsv

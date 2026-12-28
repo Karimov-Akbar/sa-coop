@@ -141,3 +141,4 @@
 0x0053A050	?StartFire@CFireManager@@QEAAPEAVCFire@@PEAVCEntity@@0MEIC@Z	# CFireManager::StartFire (entity)
 0x00464C20	?StartNewScript@CTheScripts@@SAPEAVCRunningScript@@PEAE@Z	# CTheScripts::StartNewScript
 0x00B6EC2E	?m_bUseMouse3rdPerson@CCamera@@2_NA	# CCamera::m_bUseMouse3rdPerson
+0x00BC1C78	?gOldClothesState@@3VCPedClothesDesc@@A	# CClothes::PlayerClothes (static in sa_modern)
