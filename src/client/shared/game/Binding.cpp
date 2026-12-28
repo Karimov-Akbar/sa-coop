@@ -1,5 +1,7 @@
 #include "shared/game/Binding.h"
 
+#include <windows.h>
+
 #include <unordered_map>
 
 #include "common/lib/log/Log.h"
@@ -69,6 +71,15 @@ uintptr_t Symbol(std::string_view symbolName) {
 
 int FieldOffset(std::string_view cls, std::string_view member) {
     return g_modern ? g_target->layouts.Find(cls, member) : -1;
+}
+
+int RequiredFieldOffset(const char* cls, const char* member) {
+    int offset = FieldOffset(cls, member);
+    if (offset < 0) {
+        LOGE("layout has no %s::%s: this build's layout file does not describe the field", cls, member);
+        TerminateProcess(GetCurrentProcess(), 3);
+    }
+    return offset;
 }
 
 }  // namespace game::binding

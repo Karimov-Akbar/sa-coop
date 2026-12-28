@@ -54,6 +54,19 @@ inline R CallVirtual(C* self, Args... args) {
     return reinterpret_cast<R(__thiscall*)(C*, Args...)>(vt[Index])(self, args...);
 }
 
+// Offset of a game object's field. On the 32-bit target the original 1.0 US layout is the constant beside the
+// call; on x86-64 the offset comes from the running build's layout file by class and member name, looked up once
+// per accessor (the static local in the lambda) and fatal when the layout does not describe it.
+#ifdef _WIN64
+#define GAME_FIELD_OFFSET(cls, member, legacyOffset)                                                                 \
+    ([]() -> int {                                                                                                   \
+        static const int offset = ::game::binding::RequiredFieldOffset(cls, member);                                 \
+        return offset;                                                                                               \
+    }())
+#else
+#define GAME_FIELD_OFFSET(cls, member, legacyOffset) (legacyOffset)
+#endif
+
 // =====================================================================================
 //  Enumerations
 // =====================================================================================
@@ -245,16 +258,19 @@ int TakeOffUnknownClothes(CPedClothesDesc& d);
 struct CEntity {
     // CPlaceable
     void* vtable;                       // 0x00
-    CSimpleTransform& Placement() { return Field<CSimpleTransform>(this, 0x04); }
-    CMatrix*& Matrix() { return Field<CMatrix*>(this, 0x14); }
+    CSimpleTransform& Placement() { return Field<CSimpleTransform>(this, GAME_FIELD_OFFSET("CEntity", "m_transform", 0x04)); }
+    CMatrix*& Matrix() { return Field<CMatrix*>(this, GAME_FIELD_OFFSET("CEntity", "m_pMat", 0x14)); }
     // CEntity
-    void*& RwObject() { return Field<void*>(this, 0x18); }
-    uint32_t& Flags() { return Field<uint32_t>(this, 0x1C); }
-    uint16_t& ModelIndex() { return Field<uint16_t>(this, 0x22); }
-    int8_t& AreaCode() { return Field<int8_t>(this, 0x2F); }  // interior id
-    uint8_t Type() { return Field<uint8_t>(this, 0x36) & 7; }
-    uint8_t Status() { return Field<uint8_t>(this, 0x36) >> 3; }
-    void SetStatus(uint8_t s) { Field<uint8_t>(this, 0x36) = (uint8_t)((Field<uint8_t>(this, 0x36) & 7) | (s << 3)); }
+    void*& RwObject() { return Field<void*>(this, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18)); }
+    uint32_t& Flags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)); }
+    uint16_t& ModelIndex() { return Field<uint16_t>(this, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)); }
+    int8_t& AreaCode() { return Field<int8_t>(this, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x2F)); }  // interior id
+    uint8_t Type() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) & 7; }
+    uint8_t Status() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) >> 3; }
+    void SetStatus(uint8_t s) {
+        int off = GAME_FIELD_OFFSET("CEntity", "m_info", 0x36);
+        Field<uint8_t>(this, off) = (uint8_t)((Field<uint8_t>(this, off) & 7) | (s << 3));
+    }
 
     bool IsVisible() { return (Flags() >> 7) & 1; }
     void SetStreamingDontDelete(bool v) {
@@ -281,11 +297,11 @@ struct CEntity {
 };
 
 struct CPhysical : CEntity {
-    uint32_t& PhysicalFlags() { return Field<uint32_t>(this, 0x40); }
-    CVector& MoveSpeed() { return Field<CVector>(this, 0x44); }
-    CVector& TurnSpeed() { return Field<CVector>(this, 0x50); }
-    float& Mass() { return Field<float>(this, 0x8C); }
-    CPhysical*& AttachedTo() { return Field<CPhysical*>(this, 0xFC); }
+    uint32_t& PhysicalFlags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)); }
+    CVector& MoveSpeed() { return Field<CVector>(this, GAME_FIELD_OFFSET("CPhysical", "m_vecMoveSpeed", 0x44)); }
+    CVector& TurnSpeed() { return Field<CVector>(this, GAME_FIELD_OFFSET("CPhysical", "m_vecTurnSpeed", 0x50)); }
+    float& Mass() { return Field<float>(this, GAME_FIELD_OFFSET("CPhysical", "m_fMass", 0x8C)); }
+    CPhysical*& AttachedTo() { return Field<CPhysical*>(this, GAME_FIELD_OFFSET("CPhysical", "m_pAttachToEntity", 0xFC)); }
 
     // physical flag bits
     enum : uint32_t {
@@ -313,29 +329,29 @@ struct CPhysical : CEntity {
 struct CVehicle;
 
 struct CPed : CPhysical {
-    uint32_t& PedFlags() { return Field<uint32_t>(this, 0x46C); }
-    uint32_t& PedFlags2() { return Field<uint32_t>(this, 0x470); }
-    uint32_t& PedFlags3() { return Field<uint32_t>(this, 0x474); }
-    uint32_t& PedFlags4() { return Field<uint32_t>(this, 0x478); }
-    void*& Intelligence() { return Field<void*>(this, 0x47C); }
-    void*& PlayerData() { return Field<void*>(this, 0x480); }  // CPlayerPedData*, only for CPlayerPed
-    uint8_t& CreatedBy() { return Field<uint8_t>(this, 0x484); }
-    int32_t& PedState() { return Field<int32_t>(this, 0x530); }
-    int32_t& MoveState() { return Field<int32_t>(this, 0x534); }
-    float& Health() { return Field<float>(this, 0x540); }
-    float& MaxHealth() { return Field<float>(this, 0x544); }
-    int16_t& Money() { return Field<int16_t>(this, 0x756); }
-    float& Armour() { return Field<float>(this, 0x548); }
-    float& CurrentRotation() { return Field<float>(this, 0x558); }
-    float& AimingRotation() { return Field<float>(this, 0x55C); }
-    CVehicle*& Vehicle() { return Field<CVehicle*>(this, 0x58C); }
-    int32_t& PedType() { return Field<int32_t>(this, 0x598); }
-    CWeapon* Weapons() { return &Field<CWeapon>(this, 0x5A0); }
-    uint8_t& ActiveWeaponSlot() { return Field<uint8_t>(this, 0x718); }
-    uint8_t& WeaponAccuracy() { return Field<uint8_t>(this, 0x71A); }
-    CEntity*& TargetedObject() { return Field<CEntity*>(this, 0x71C); }
-    uint8_t& WeaponSkill() { return Field<uint8_t>(this, 0x72C); }
-    uint8_t& FightingStyle() { return Field<uint8_t>(this, 0x72D); }
+    uint32_t& PedFlags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x0); }
+    uint32_t& PedFlags2() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x470) + 0x4); }
+    uint32_t& PedFlags3() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x474) + 0x8); }
+    uint32_t& PedFlags4() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x478) + 0xC); }
+    void*& Intelligence() { return Field<void*>(this, GAME_FIELD_OFFSET("CPed", "m_pPedIntelligence", 0x47C)); }
+    void*& PlayerData() { return Field<void*>(this, GAME_FIELD_OFFSET("CPed", "m_pPlayerData", 0x480)); }  // CPlayerPedData*, only for CPlayerPed
+    uint8_t& CreatedBy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "CharCreatedBy", 0x484)); }
+    int32_t& PedState() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530)); }
+    int32_t& MoveState() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPed", "m_eMoveState", 0x534)); }
+    float& Health() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_nHealth", 0x540)); }
+    float& MaxHealth() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_nMaxHealth", 0x544)); }
+    int16_t& Money() { return Field<int16_t>(this, GAME_FIELD_OFFSET("CPed", "m_MoneyCarried", 0x756)); }
+    float& Armour() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_nArmour", 0x548)); }
+    float& CurrentRotation() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_fCurrentHeading", 0x558)); }
+    float& AimingRotation() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_fDesiredHeading", 0x55C)); }
+    CVehicle*& Vehicle() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)); }
+    int32_t& PedType() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedType", 0x598)); }
+    CWeapon* Weapons() { return &Field<CWeapon>(this, GAME_FIELD_OFFSET("CPed", "m_WeaponSlots", 0x5A0)); }
+    uint8_t& ActiveWeaponSlot() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nCurrentWeapon", 0x718)); }
+    uint8_t& WeaponAccuracy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nShootingAccuracy", 0x71A)); }
+    CEntity*& TargetedObject() { return Field<CEntity*>(this, GAME_FIELD_OFFSET("CPed", "m_pEntLockOnTarget", 0x71C)); }
+    uint8_t& WeaponSkill() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nWeaponSkill", 0x72C)); }
+    uint8_t& FightingStyle() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeCombo", 0x72D)); }
 
     bool InVehicle() { return (PedFlags() >> 8) & 1; }
     bool IsDucking() { return (PedFlags() >> 26) & 1; }
@@ -348,32 +364,32 @@ struct CPed : CPhysical {
 struct CPlayerPed : CPed {
     CPedClothesDesc* ClothesDesc() {
         void* pd = PlayerData();
-        return pd ? Field<CPedClothesDesc*>(pd, 0x04) : nullptr;
+        return pd ? Field<CPedClothesDesc*>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_pClothes", 0x04)) : nullptr;
     }
-    float& LookPitch() { return Field<float>(PlayerData(), 0x54); }
-    float& MoveBlendRatio() { return Field<float>(PlayerData(), 0x14); }
-    void*& Wanted() { return Field<void*>(PlayerData(), 0x00); }
+    float& LookPitch() { return Field<float>(PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_fLookPitch", 0x54)); }
+    float& MoveBlendRatio() { return Field<float>(PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_moveBlendRatio", 0x14)); }
+    void*& Wanted() { return Field<void*>(PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_Wanted", 0x00)); }
 };
 
 struct CVehicle : CPhysical {
-    uint32_t& VehicleFlagsLo() { return Field<uint32_t>(this, 0x428); }
-    uint32_t& VehicleFlagsHi() { return Field<uint32_t>(this, 0x42C); }
-    uint8_t* Colors() { return &Field<uint8_t>(this, 0x434); }  // primary, secondary, tertiary, quaternary
-    uint16_t* Upgrades() { return &Field<uint16_t>(this, 0x43A); }  // 15 slots
-    CPed*& Driver() { return Field<CPed*>(this, 0x460); }
-    CPed** Passengers() { return &Field<CPed*>(this, 0x464); }  // 8
-    uint8_t& NumPassengers() { return Field<uint8_t>(this, 0x484); }
-    uint8_t& MaxPassengers() { return Field<uint8_t>(this, 0x488); }
-    float& SteerAngle() { return Field<float>(this, 0x494); }
-    float& GasPedal() { return Field<float>(this, 0x49C); }
-    float& BrakePedal() { return Field<float>(this, 0x4A0); }
-    uint8_t& CreatedBy() { return Field<uint8_t>(this, 0x4A4); }
-    float& Health() { return Field<float>(this, 0x4C0); }
-    CVehicle*& Trailer() { return Field<CVehicle*>(this, 0x4C8); }
-    int32_t& DoorLock() { return Field<int32_t>(this, 0x4F8); }
-    int32_t& VehicleClass() { return Field<int32_t>(this, 0x590); }  // the base eVehicleType (0x594 is the exact one)
-    int32_t& VehicleSubClass() { return Field<int32_t>(this, 0x594); }  // eVehicleType
-    int16_t& RemapTxd() { return Field<int16_t>(this, 0x59A); }
+    uint32_t& VehicleFlagsLo() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x0); }
+    uint32_t& VehicleFlagsHi() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x42C) + 0x4); }
+    uint8_t* Colors() { return &Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_colour1", 0x434)); }  // primary, secondary, tertiary, quaternary
+    uint16_t* Upgrades() { return &Field<uint16_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_upgrades", 0x43A)); }  // 15 slots
+    CPed*& Driver() { return Field<CPed*>(this, GAME_FIELD_OFFSET("CVehicle", "pDriver", 0x460)); }
+    CPed** Passengers() { return &Field<CPed*>(this, GAME_FIELD_OFFSET("CVehicle", "pPassengers", 0x464)); }  // 8
+    uint8_t& NumPassengers() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nNumPassengers", 0x484)); }
+    uint8_t& MaxPassengers() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nMaxPassengers", 0x488)); }
+    float& SteerAngle() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_fSteerAngle", 0x494)); }
+    float& GasPedal() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_fGasPedal", 0x49C)); }
+    float& BrakePedal() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_fBrakePedal", 0x4A0)); }
+    uint8_t& CreatedBy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "VehicleCreatedBy", 0x4A4)); }
+    float& Health() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_nHealth", 0x4C0)); }
+    CVehicle*& Trailer() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)); }
+    int32_t& DoorLock() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_eDoorLockState", 0x4F8)); }
+    int32_t& VehicleClass() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_baseVehicleType", 0x590)); }  // the base eVehicleType (0x594 is the exact one)
+    int32_t& VehicleSubClass() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_vehicleType", 0x594)); }  // eVehicleType
+    int16_t& RemapTxd() { return Field<int16_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_newRemapTxdIndex", 0x59A)); }
 
     bool EngineOn() { return (VehicleFlagsLo() >> 4) & 1; }
     void SetEngineOn(bool v) { v ? VehicleFlagsLo() |= (1u << 4) : VehicleFlagsLo() &= ~(1u << 4); }

@@ -38,5 +38,8 @@ uintptr_t Resolve(uintptr_t legacyAddress);
 // 0 / -1 when there is no modern target or the item is missing.
 uintptr_t Symbol(std::string_view symbolName);
 int FieldOffset(std::string_view cls, std::string_view member);
+// FieldOffset, but a field the layout file does not describe is fatal: the error is logged and the process ends,
+// so a missing layout entry cannot turn into a read or write at the wrong offset.
+int RequiredFieldOffset(const char* cls, const char* member);
 
 }  // namespace game::binding
