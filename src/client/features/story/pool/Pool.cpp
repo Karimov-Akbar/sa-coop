@@ -238,8 +238,8 @@ void SendView(CPed* npc) {
     uintptr_t c = addr::TheCamera;
     CVector src, front;
     float fov;
-    if (Ref<uint8_t>(c + 0x58)) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
-        src = Ref<CVector>(c + 0x9A4), front = Ref<CVector>(c + 0x984), fov = Ref<float>(c + 0xEC);
+    if (Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_uiTransitionState", 0x58))) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
+        src = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "tx", 0x30)), front = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "xy", 0x10)), fov = Ref<float>(c + GAME_FIELD_OFFSET("CCamera", "FOVDuringInter", 0xEC));
     } else {
         src = cam::Source(), front = cam::Front(), fov = cam::Fov();
     }
@@ -810,9 +810,9 @@ void ApplyCamera() {
         g_join.shownFov += (g_join.fov - g_join.shownFov) * k;
     }
     g_join.shownFront = g_join.shownFront.Normalized();
-    Ref<CVector>(addr::TheCamera + 0xCE0) = g_join.shownSrc;                              // m_vecMoveLinear
-    Ref<CVector>(addr::TheCamera + 0xC80) = g_join.shownSrc + g_join.shownFront * 10.0f;  // m_vecTrackLinear
-    Ref<float>(addr::TheCamera + 0xCB8) = std::clamp(g_join.shownFov, 5.0f, 170.0f);      // m_fFOVNew
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorMoveScript", 0xCE0)) = g_join.shownSrc;                              // m_vecMoveLinear
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorTrackScript", 0xC80)) = g_join.shownSrc + g_join.shownFront * 10.0f;  // m_vecTrackLinear
+    Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_MyFOV", 0xCB8)) = std::clamp(g_join.shownFov, 5.0f, 170.0f);      // m_fFOVNew
 }
 
 void DrawSpin() {
@@ -830,7 +830,7 @@ void SendInput() {
     memcpy(v, &GetPad(0)->NewState, sizeof v);
     for (int i = 0; i < 20; ++i) w.I16(v[i]);
     w.U8(Cmd(0x0A4B).Run() ? 1 : 0);  // IS_PC_USING_JOYPAD: how we play
-    w.F32(Ref<float>(kMouse + 0x0C)), w.F32(Ref<float>(kMouse + 0x10));
+    w.F32(Ref<float>(kMouse + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C))), w.F32(Ref<float>(kMouse + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 4));
     Net().Send(proto::CH_STATE, w);
 }
 

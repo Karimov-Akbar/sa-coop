@@ -643,7 +643,7 @@ public:
                 ++it;
                 continue;
             }
-            if (PlayerFighting(Ref<CVector>(it->second.fire + 0x04))) {
+            if (PlayerFighting(Ref<CVector>(it->second.fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04)))) {
                 Writer w(proto::G_FIRE);
                 w.U8(FIRE_OUT);
                 w.U16(it->first);
