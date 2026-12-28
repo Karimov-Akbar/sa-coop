@@ -934,8 +934,8 @@ void Init(void* hModule) {
     // apart).
     mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "?Process@CGame@@SAXXZ", 0, &HookGameProcess, &g_origGameProcess,
                         "Idle -> CGame::Process");
-    mem::RedirectCallIn("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "?Process@CMenuManager@@QEAAXXZ", 0,
-                        &HookMenuProcess, &g_origMenuProcess, "AppEventHandler -> CMenuManager::Process");
+    mem::RedirectCallInShift<&HookMenuProcess>("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "?Process@CMenuManager@@QEAAXXZ", 0,
+                        &g_origMenuProcess, "AppEventHandler -> CMenuManager::Process");
     // FrontendIdle was inlined into AppEventHandler by the compiler; its RwCameraEndUpdate call lives there now.
     mem::RedirectCallIn("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "RwCameraEndUpdate", 0,
                         &HookEndUpdateMenu, &g_origEndUpdateMenu, "AppEventHandler -> RwCameraEndUpdate");
@@ -943,7 +943,7 @@ void Init(void* hModule) {
     // the legacy hook sat (DebugDisplayTextBuffer is folded/empty in sa_modern, so DrawOverlayIfMissed covers it).
     mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "RwCameraEndUpdate", 2, &HookEndUpdateIngame, &g_origEndUpdateIngame,
                         "Idle -> RwCameraEndUpdate");
-    mem::RedirectCallIn("?Render2dStuff@@YAXXZ", "?DisplayRadioStationName@CAudioEngine@@QEAAXXZ", 0, &HookRadioName,
+    mem::RedirectCallInShift<&HookRadioName>("?Render2dStuff@@YAXXZ", "?DisplayRadioStationName@CAudioEngine@@QEAAXXZ", 0,
                         &g_origRadioName, "Render2dStuff -> CAudioEngine::DisplayRadioStationName");
     mem::RedirectCallIn("WinMain", "?Shutdown@CGame@@SA_NXZ", 0, &HookGameShutdown, &g_origGameShutdown,
                         "WinMain -> CGame::Shutdown");

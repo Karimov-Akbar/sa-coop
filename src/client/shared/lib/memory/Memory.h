@@ -60,8 +60,8 @@ inline bool HookFn(uintptr_t addr, F detour, F* original, const char* name) {
     return Hook(addr, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(original), name);
 }
 
-#ifdef _WIN64
 namespace detail {
+#ifdef _WIN64
 // The 1.0 US hooks are written for 32-bit __fastcall methods: a dummy `void* edx` follows `this`. On Windows
 // x86-64 the dummy would shift every real argument by one register. ShiftHook adapts a detour written with the
 // dummy to the modern ABI on entry and adapts its saved original pointer back on the way out.
@@ -74,7 +74,10 @@ struct ShiftHook<Detour, R (*)(A0, A1, Rest...)> {
     static R Entry(A0 a0, Rest... rest) { return Detour(a0, A1{}, rest...); }
     static R OrigThunk(A0 a0, A1, Rest... rest) { return trampoline(a0, rest...); }
 };
+#endif
 }  // namespace detail
+
+#ifdef _WIN64
 template <auto Detour, typename F>
 inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
     using S = detail::ShiftHook<Detour, F>;
@@ -84,12 +87,29 @@ inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
     *original = reinterpret_cast<F>(&S::OrigThunk);
     return true;
 }
+template <auto Detour, typename F>
+inline bool RedirectCallInShift(const char* callerName, const char* calleeName, int occurrence, F* previous,
+                                const char* name = nullptr) {
+    using S = detail::ShiftHook<Detour, F>;
+    void* real = nullptr;
+    if (!RedirectCallIn(callerName, calleeName, occurrence, reinterpret_cast<const void*>(&S::Entry), &real, name))
+        return false;
+    S::trampoline = reinterpret_cast<typename S::Orig>(real);
+    *previous = reinterpret_cast<F>(&S::OrigThunk);
+    return true;
+}
 #else
 template <auto Detour, typename F>
 inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
-    return Hook(addr, reinterpret_cast<void*>(Detour), reinterpret_cast<void**>(original), name);
+    return HookFn(addr, Detour, original, name);
+}
+template <auto Detour, typename F>
+inline bool RedirectCallInShift(const char* callerName, const char* calleeName, int occurrence, F* previous,
+                                const char* name = nullptr) {
+    return RedirectCallIn(callerName, calleeName, occurrence, Detour, previous, name);
 }
 #endif
+
 template <typename F>
 inline bool RedirectCallFn(uintptr_t addr, F detour, F* previous) {
     return RedirectCall(addr, reinterpret_cast<const void*>(detour), reinterpret_cast<void**>(previous));
