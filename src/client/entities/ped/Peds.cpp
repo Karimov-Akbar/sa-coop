@@ -381,7 +381,7 @@ bool GymOpponent(CPed* ped, CPed* me) {
     void* m = RunningMission();
     if (!me || !m || _strnicmp(ScriptLabel(m), "gym", 3)) return false;
     void* kill = FindTask(ped, 1000);  // TASK_COMPLEX_KILL_PED_ON_FOOT
-    if (kill && Field<CPed*>(kill, 0x10) == me && ped->Health() > 100.0f) return true;  // its target
+    if (kill && Field<CPed*>(kill, GAME_FIELD_OFFSET("CTaskComplexKillPedOnFoot", "m_pTargetPed", 0x10)) == me && ped->Health() > 100.0f) return true;  // its target
     return cam::WideScreenOn() && !IsPedDead(me) && (ped->GetPosition() - me->GetPosition()).Length() < 8.0f;
 }
 }  // namespace
@@ -544,8 +544,8 @@ PedSyncState Peds::Capture(NetPed& np) {
             if (FindTask(ped, TASK_LEAVE_CAR)) s.flags |= PedSyncState::F_LEAVING;
             // a drive-by: CTaskSimpleGangDriveBy::m_pTargetEntity, else m_vecCoords (an offset from a target)
             if (void* db = FindTask(ped, TASK_SIMPLE_GANG_DRIVEBY)) {
-                auto* target = Field<CEntity*>(db, 0x34);
-                aimAt(target, target ? target->GetPosition() : Field<CVector>(db, 0x38));
+                auto* target = Field<CEntity*>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_pTargetEntity", 0x34));
+                aimAt(target, target ? target->GetPosition() : Field<CVector>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_vecCoords", 0x38)));
             }
             if (!(s.flags & (PedSyncState::F_LEAVING | PedSyncState::F_AIMING))) CaptureSeatAnim(ped, s);
         }
@@ -1335,10 +1335,10 @@ void Peds::ApplyMirror(NetPed& np) {
                 if (!aiming || target != np.gunTargetHandle) {
                     CallMethod<0x601420>(ped->Intelligence(), true, false);  // CPedIntelligence::ClearTasks: seated again
                 } else {
-                    int8_t& freq = Field<int8_t>(db, 0x13);
-                    if (rate && !freq) Field<int16_t>(db, 0x16) = -1;  // m_nAttackTimer: drawn again (rate 0 drew up to 10 s)
+                    int8_t& freq = Field<int8_t>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_nFrequencyPercentage", 0x13));
+                    if (rate && !freq) Field<int16_t>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_nAttackTimer", 0x16)) = -1;  // m_nAttackTimer: drawn again (rate 0 drew up to 10 s)
                     freq = (int8_t)rate;
-                    if (target < 0) Field<CVector>(db, 0x38) = at;  // m_vecCoords: the point follows the owner's
+                    if (target < 0) Field<CVector>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_vecCoords", 0x38)) = at;  // m_vecCoords: the point follows the owner's
                 }
             } else if (aiming && ped->ActiveWeapon().type == st.weapon && now - np.gunTaskMs > 1000 && !TaskPending(ped)) {
                 if (target >= 0) at = CVector{};  // with a target char the point is an offset from it
