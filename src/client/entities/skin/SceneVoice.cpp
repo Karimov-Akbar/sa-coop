@@ -185,7 +185,13 @@ public:
 
     void OnInstallHooks() override {
         mem::HookFnShift<&HookGetDataStream>(0x4E0D20, &g_origGetStream, "CAETrackLoader::GetDataStream");
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookPreload>("?LoadCutsceneData_preload@CCutsceneMgr@@CAXXZ",
+                                               "?PreloadCutsceneTrack@CAudioEngine@@QEAAXFE@Z", 0, &g_origPreload,
+                                               "LoadCutsceneData_preload -> PreloadCutsceneTrack");
+#else
         mem::RedirectCallFn(0x5B05FC, &HookPreload, &g_origPreload);  // CCutsceneMgr::LoadCutsceneData_preload
+#endif
     }
 };
 SceneVoice g_module;

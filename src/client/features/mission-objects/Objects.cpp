@@ -955,7 +955,13 @@ public:
 
     void OnInstallHooks() override {
         mem::HookFnShift<&HookObjectDamage>(0x5A0D90, &g_origObjectDamage, "CObject::ObjectDamage");
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookTakePhotograph>("?Fire@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@1011@Z",
+                                                      "?TakePhotograph@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@@Z", 0,
+                                                      &g_origTakePhoto, "CWeapon::Fire -> TakePhotograph (Objects)");
+#else
         mem::RedirectCallFn(0x74278B, &HookTakePhotograph, &g_origTakePhoto);  // CWeapon::Fire, the camera (Players' too)
+#endif
         Net().SetHandler(proto::G_PHOTO, &HandlePhoto);
         Net().SetHandler(proto::G_OBJ_HOLD, &HandleHold);
         Net().SetHandler(proto::G_OBJ_CREATE, [](uint8_t from, Reader& r) {

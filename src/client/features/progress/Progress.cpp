@@ -921,7 +921,12 @@ public:
     const char* Name() const override { return "Progress"; }
 
     void OnInstallHooks() override {
+#ifdef _WIN64
+        mem::RedirectCallIn("?SaveSlot@C_PcSave@@QEAACH@Z", "?GenericSave@CGenericGameStorage@@SA_NH@Z", 0,
+                            &HookMenuSave, &g_origMenuSave, "C_PcSave::SaveSlot -> GenericSave");
+#else
         mem::RedirectCallFn(0x619081, &HookMenuSave, &g_origMenuSave);  // C_PcSave::SaveSlot -> GenericSave
+#endif
         Net().onProfile = [](const std::vector<uint8_t>& blob, uint32_t game) {
             Progress& p = Instance();
             // The profile of another game of the host (it loaded a save of another story) while we play the world it left:

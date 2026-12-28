@@ -105,7 +105,12 @@ class HostVars : public Module {
 public:
     const char* Name() const override { return "HostVars"; }
     void OnInstallHooks() override {
+#ifdef _WIN64
+        mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?Save@CTheScripts@@SAXXZ", 0, &HookSave,
+                            &g_origSave, "GenericSave -> CTheScripts::Save");
+#else
         mem::RedirectCallFn(0x5D14D5, &HookSave, &g_origSave);  // CGenericGameStorage::GenericSave -> CTheScripts::Save
+#endif
         Net().SetHandler(proto::G_HOST_VARS, &Handle);
     }
     void OnPostProcess() override {

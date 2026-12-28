@@ -587,7 +587,12 @@ public:
         mem::HookFn(0x5660B0, &HookUseDetonator, &g_origUseDetonator, "CWorld::UseDetonator");
         Net().SetHandler(proto::G_PROJECTILE, &HandleProjectile);
         mem::HookFn(0x728CB0, &HookWaterCannon, &g_origWaterCannon, "CWaterCannons::UpdateOne");
+#ifdef _WIN64
+        mem::RedirectCallIn("?ProcessControl@CHeli@@UEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
+                            &HookHeliRound, &g_origHeliRound, "CHeli::ProcessControl -> FireOneInstantHitRound");
+#else
         mem::RedirectCallFn(0x6C7773, &HookHeliRound, &g_origHeliRound);  // CHeli::ProcessControl -> FireOneInstantHitRound
+#endif
         Net().SetHandler(proto::G_HELI_SHOT, &HandleHeliShot);
         Net().SetHandler(proto::G_WATER_CANNON, [](uint8_t, Reader& r) {
             uint16_t id = r.U16();

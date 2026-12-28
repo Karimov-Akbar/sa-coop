@@ -1,6 +1,10 @@
 #include "shared/lib/memory/Memory.h"
 
 #include <MinHook.h>
+
+#include <map>
+#include <string>
+#include <vector>
 #include <windows.h>
 
 #include "common/lib/log/Log.h"
@@ -92,6 +96,12 @@ bool RedirectCall(uintptr_t addr, const void* newTarget, void** previous) {
     return true;
 }
 
+namespace {
+// RedirectCallIn may patch an earlier call to the same callee; a later hook of another occurrence must still see
+// the original call sites, so the first scan's complete list is kept by caller/callee name.
+std::map<std::string, std::vector<uintptr_t>> g_knownSites;
+}  // namespace
+
 uintptr_t FindCallSite(const char* callerName, const char* calleeName, int occurrence, const char* name) {
     if (!game::binding::Modern()) {
         LOGE("FindCallSite %s -> %s: only for a modern target", name ? name : callerName, calleeName);
@@ -116,21 +126,26 @@ uintptr_t FindCallSite(const char* callerName, const char* calleeName, int occur
              name ? name : callerName, calleeName, folded - 1);
         return 0;
     }
-    const uint8_t* code = (const uint8_t*)begin;
-    size_t size = end > begin ? (size_t)(end - begin) : 0;
-    if (size < 5) return 0;
-    int seen = 0;
-    for (size_t i = 0; i + 5 <= size; ++i) {
-        if (code[i] != 0xE8) continue;
-        int32_t rel = 0;
-        memcpy(&rel, code + i + 1, sizeof rel);
-        uintptr_t to = begin + i + 5 + (uintptr_t)(intptr_t)rel;
-        if (to != callee) continue;
-        if (seen++ != occurrence) continue;
-        return begin + i;
+    std::string cacheKey = std::string(callerName) + "\n" + calleeName;
+    auto known = g_knownSites.find(cacheKey);
+    if (known == g_knownSites.end()) {
+        std::vector<uintptr_t> sites;
+        const uint8_t* code = (const uint8_t*)begin;
+        size_t size = end > begin ? (size_t)(end - begin) : 0;
+        if (size >= 5) {
+            for (size_t i = 0; i + 5 <= size; ++i) {
+                if (code[i] != 0xE8) continue;
+                int32_t rel = 0;
+                memcpy(&rel, code + i + 1, sizeof rel);
+                uintptr_t to = begin + i + 5 + (uintptr_t)(intptr_t)rel;
+                if (to == callee) sites.push_back(begin + i);
+            }
+        }
+        known = g_knownSites.emplace(cacheKey, std::move(sites)).first;
     }
-    LOGE("FindCallSite %s: no call %s -> %s (occurrence %d) among %zu bytes", name ? name : callerName, callerName,
-         calleeName, occurrence, size);
+    if (occurrence >= 0 && (size_t)occurrence < known->second.size()) return known->second[(size_t)occurrence];
+    LOGE("FindCallSite %s: no call %s -> %s (occurrence %d) among %zu sites", name ? name : callerName, callerName,
+         calleeName, occurrence, known->second.size());
     return 0;
 }
 
@@ -174,8 +189,7 @@ bool RedirectCallIn(const char* callerName, const char* calleeName, int occurren
                     void** previous, const char* name) {
     uintptr_t site = FindCallSite(callerName, calleeName, occurrence, name);
     if (!site) return false;
-    uintptr_t callee = game::binding::Target()->symbols.Find(calleeName);
-    if (previous) *previous = (void*)callee;
+    if (previous) *previous = (void*)CallTarget(site);
     intptr_t dist = (intptr_t)(uintptr_t)newTarget - (intptr_t)(site + 5);
     uintptr_t to = (uintptr_t)newTarget;
     if (dist < INT32_MIN || dist > INT32_MAX) {

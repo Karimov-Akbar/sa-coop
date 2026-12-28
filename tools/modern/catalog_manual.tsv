@@ -137,3 +137,6 @@
 0x00C8D4C0	?gGameState@@3IA	# gGameState
 0x00441E10	?IsPlayerAllowedToGoInThisDirection@CGameLogic@@SA_NPEAVCPlayerPed@@VCVector@@M@Z	# CGameLogic::IsPlayerAllowedToGoInThisDirection
 0x00442020	?IsPlayerUse2PlayerControls@CGameLogic@@SAEPEAVCPlayerPed@@@Z	# CGameLogic::IsPlayerUse2PlayerControls
+0x00539F00	?StartFire@CFireManager@@QEAAPEAVCFire@@VCVector@@MEPEAVCEntity@@ICE@Z	# CFireManager::StartFire (place)
+0x0053A050	?StartFire@CFireManager@@QEAAPEAVCFire@@PEAVCEntity@@0MEIC@Z	# CFireManager::StartFire (entity)
+0x00464C20	?StartNewScript@CTheScripts@@SAPEAVCRunningScript@@PEAE@Z	# CTheScripts::StartNewScript
