@@ -80,7 +80,7 @@ uintptr_t Trace(int i) { return kRadarTraces + (uintptr_t)i * 0x28; }
 // a blip handle is its trace's counter << 16 | index; the engine frees an entity's blip with the entity
 bool BlipAlive(int handle) {
     int i = handle & 0xFFFF;
-    return i < kNumTraces && (Ref<uint8_t>(Trace(i) + 0x25) & 2) && Ref<uint16_t>(Trace(i) + 0x14) == (uint16_t)(handle >> 16);
+    return i < kNumTraces && (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(handle >> 16);
 }
 
 // Beside a phone host our world is our own save (entities/session Overlay): CRadar::Save (from GenericSave, 0x5D1520)
@@ -99,18 +99,18 @@ void MadeHere(int handle) {
 void KeepOwnTrace(int i) {
     if (!overlay::Active() || i < 0 || i >= kNumTraces) return;
     auto it = g_ownTraces.find(i);
-    if (it != g_ownTraces.end() && it->second.counter == Ref<uint16_t>(Trace(i) + 0x14)) return;
+    if (it != g_ownTraces.end() && it->second.counter == Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14))) return;
     OwnTrace& o = g_ownTraces[i];
-    o.counter = Ref<uint16_t>(Trace(i) + 0x14);
+    o.counter = Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14));
     memcpy(o.bytes, (const void*)Trace(i), sizeof(o.bytes));
 }
-bool OwnTraceLives(int i, const OwnTrace& o) { return (Ref<uint8_t>(Trace(i) + 0x25) & 2) && Ref<uint16_t>(Trace(i) + 0x14) == o.counter; }
+bool OwnTraceLives(int i, const OwnTrace& o) { return (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == o.counter; }
 using RadarSaveFn = bool(__cdecl*)();
 RadarSaveFn g_origRadarSave = nullptr;
 bool __cdecl HookRadarSave() {
     std::vector<std::pair<uintptr_t, uint8_t>> out;
     for (int h : g_madeHere)
-        if (BlipAlive(h)) out.push_back({Trace(h & 0xFFFF), Ref<uint8_t>(Trace(h & 0xFFFF) + 0x25)}), Ref<uint8_t>(Trace(h & 0xFFFF) + 0x25) &= ~2;
+        if (BlipAlive(h)) out.push_back({Trace(h & 0xFFFF), Ref<uint8_t>(Trace(h & 0xFFFF) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25))}), Ref<uint8_t>(Trace(h & 0xFFFF) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) &= ~2;
     std::vector<std::pair<int, OwnTrace>> session;
     for (auto& [i, o] : g_ownTraces) {
         if (!OwnTraceLives(i, o)) continue;
@@ -121,7 +121,7 @@ bool __cdecl HookRadarSave() {
     }
     bool ok = g_origRadarSave();
     for (auto& [i, now] : session) memcpy((void*)Trace(i), now.bytes, sizeof(now.bytes));
-    for (auto& [at, flags] : out) Ref<uint8_t>(at + 0x25) = flags;
+    for (auto& [at, flags] : out) Ref<uint8_t>(at + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = flags;
     if (!out.empty() || !session.empty()) LOGI("A save: %zu blips of the phone host's left out, %zu own ones as they were", out.size(), session.size());
     return ok;
 }
@@ -212,15 +212,15 @@ void HealInheritedFlag() {
 }
 
 void Fade(float seconds, int16_t dir) { CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, dir); }  // dir: 0 out, 1 in
-float FadeAlpha() { return Ref<float>(addr::TheCamera + 0xBFC); }
-bool Fading() { return Ref<uint8_t>(addr::TheCamera + 0x51) != 0; }
-int16_t FadeDirection() { return Ref<int16_t>(addr::TheCamera + 0xC30); }
+float FadeAlpha() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC)); }
+bool Fading() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bFading", 0x51)) != 0; }
+int16_t FadeDirection() { return Ref<int16_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_iFadingDirection", 0xC30)); }
 // Dark or going dark. A fade-out asked in this frame's messages has not moved the alpha yet (CCamera::ProcessFade runs
 // in CGame::Process, after them): the host's "out" and "in" handled together (a skipped scene: DO_FADE 0 0, and two
 // frames later the fade in) dropped the "in", the "out" went on, and the partner's screen stayed black for good.
 bool Darkening() { return FadeAlpha() > 1.0f || (Fading() && FadeDirection() == 0); }
-float FadeDuration() { return Ref<float>(addr::TheCamera + 0xC04); }
-bool TheCameraWide() { return Ref<uint8_t>(addr::TheCamera + 0x3D) != 0; }
+float FadeDuration() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fTimeToFadeOut", 0xC04)); }
+bool TheCameraWide() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_WideScreenOn", 0x3D)) != 0; }
 void SetWideScreen(bool on) {
     if (on) CallMethod<0x50C140>((void*)addr::TheCamera);
     else CallMethod<0x50C150>((void*)addr::TheCamera);
@@ -252,12 +252,12 @@ void* EnexOfHost(int16_t i, const CVector& at) {
     auto* pool = Ref<CPoolHeader*>(kEnexPool);
     if (i < 0 || !pool) return nullptr;
     auto leads = [&](uint8_t* e, float& d) {
-        uint8_t* link = Ref<uint8_t*>((uintptr_t)e + 0x38);
+        uint8_t* link = Ref<uint8_t*>((uintptr_t)e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38));
         uint8_t* to = link ? link : e;
-        if (!Ref<int8_t>((uintptr_t)to + 0x32)) return false;
-        const float* r = (const float*)(e + 0x08);  // m_recEntrance, m_fEntranceZ +0x18
-        if ((CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)e + 0x18)} - at).Length() < 200.0f) return false;
-        d = (Ref<CVector>((uintptr_t)to + 0x20) - at).Length();
+        if (!Ref<int8_t>((uintptr_t)to + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32))) return false;
+        const float* r = (const float*)(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance, m_fEntranceZ +0x18
+        if ((CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)e + GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18))} - at).Length() < 200.0f) return false;
+        d = (Ref<CVector>((uintptr_t)to + GAME_FIELD_OFFSET("CEntryExit", "spawnx", 0x20)) - at).Length();
         return d < 200.0f;
     };
     float d = 0.0f;
@@ -1866,8 +1866,8 @@ void ShowOwnNoise(bool on) { ShowOwnCounter(kNoiseVar, "GUNS1_5", on); }
 bool TakeOwnEntry(uint32_t varOffset, uint8_t* entry, int& slot) {
     auto* t = (uint8_t*)kOnscreenTimer;
     for (int i = 0; i < 4; ++i)
-        if (*(uint32_t*)(t + 0x40 + i * 0x44) == varOffset) {
-            memcpy(entry, t + 0x40 + i * 0x44, 0x44);
+        if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == varOffset) {
+            memcpy(entry, t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), 0x44);
             slot = i;
             return true;
         }
@@ -2324,7 +2324,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // stage starts with the trailer lost and hooking it up adds the blip once more. The first one stayed on both maps for
     // good (27.10: two players knock the trailer loose, the other's truck copy stands at the same spot). Taken first.
     if (op == 0x018A && ScriptMissionFlag(script) && !_strnicmp(ScriptLabel(script), "truck", 8))
-        if (int old = MissionLocal(76); BlipAlive(old) && ((Ref<uint8_t>(Trace(old & 0xFFFF) + 0x26) >> 2) & 0xF) == BLIP_COORD) {
+        if (int old = MissionLocal(76); BlipAlive(old) && ((Ref<uint8_t>(Trace(old & 0xFFFF) + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF) == BLIP_COORD) {
             Call<0x587CE0>(old);  // CRadar::ClearBlip
             LOGI("Trucking: its drop's blip was set again over a live one: the old one removed");
         }
@@ -2547,7 +2547,7 @@ uint8_t* IplDefAt(int slot) {
 
 void KeepOwnIpl(int slot) {
     if (!overlay::Active()) return;
-    if (uint8_t* def = IplDefAt(slot)) overlay::Keep(def + 0x2D, 4), g_ourIpls.insert(slot);
+    if (uint8_t* def = IplDefAt(slot)) overlay::Keep(def + GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D), 4), g_ourIpls.insert(slot);
 }
 
 // the session's end beside a phone host: its edits undone here, ours alone, as the game undoes all of them
@@ -2584,11 +2584,11 @@ void UndoPhoneHostMap() {
     }
     for (int slot : g_ourIpls) {
         uint8_t* def = IplDefAt(slot);
-        const uint8_t* own = def ? overlay::Own(def + 0x2D) : nullptr;
+        const uint8_t* own = def ? overlay::Own(def + GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D)) : nullptr;
         if (!own) continue;
         bool loaded = own[0] == 1, held = own[2] == 1;
         uint8_t far = own[3];
-        overlay::Drop(def + 0x2D);
+        overlay::Drop(def + GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D));
         if (held && loaded) {
             Call<0x405850>(slot);  // CIplStore::RequestIplAndIgnore
         } else if (held) {
@@ -2688,7 +2688,7 @@ void ForEachIpl(F f) {  // CIplStore::ms_pPool: slot, name, IplDef (0x34 bytes: 
         if (used[i] < 0) continue;
         uint8_t* def = defs + (size_t)i * 0x34;
         char name[19] = {};
-        memcpy(name, def + 0x10, 18);
+        memcpy(name, def + GAME_FIELD_OFFSET("IplDef", "name", 0x10), 18);
         if (name[0]) f(i, std::string(name), def);
     }
 }
@@ -3012,8 +3012,8 @@ bool InArea(const Area& a, const CVector& p, float slack) {
 // A story mission's start point: a contact point of the radar in use (BLIP_CONTACT_POINT). A save house's or a
 // property's marker is one too, but no mission waits there.
 bool MissionContact(uintptr_t t) {
-    if (!(Ref<uint8_t>(t + 0x25) & 2) || ((Ref<uint8_t>(t + 0x26) >> 2) & 0xF) != 5) return false;
-    uint8_t sprite = Ref<uint8_t>(t + 0x24);
+    if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) || ((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF) != 5) return false;
+    uint8_t sprite = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
     // RADAR_SPRITE_PROPERTYG, PROPERTYR, SAVEGAME, and the gyms' (main.scm's three at their doors: "waiting for the host"
     // at every gym door, #34)
     return sprite != 31 && sprite != 32 && sprite != 35 && sprite != 54;
@@ -3025,7 +3025,7 @@ bool ContactMarkerAt(const CVector& p, float range, Area& out) {
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
         if (!MissionContact(t)) continue;
-        CVector c = Ref<CVector>(t + 0x08);
+        CVector c = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
         if ((c - p).Length2D() < range && std::fabs(c.z - p.z) < 3.0f) {
             out = {0x40000002u, c.x - 1.5f, c.y - 1.5f, c.x + 1.5f, c.y + 1.5f, c.z, NowMs()};
             return true;
@@ -3065,22 +3065,22 @@ bool g_haveHostContacts = false;
 
 Contact ContactAt(uintptr_t t) {
     Contact c;
-    c.pos = Ref<CVector>(t + 0x08);
-    c.sprite = Ref<uint8_t>(t + 0x24);
-    c.flags25 = Ref<uint8_t>(t + 0x25);
-    c.display = Ref<uint8_t>(t + 0x26) & 3;
-    c.colour = Ref<uint32_t>(t + 0x00);
-    c.size = Ref<uint16_t>(t + 0x1C);
-    c.enex = EnexIndex(Ref<void*>(t + 0x20));  // tRadarTrace::m_pEntryExit
+    c.pos = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
+    c.sprite = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
+    c.flags25 = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25));
+    c.display = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & 3;
+    c.colour = Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00));
+    c.size = Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C));
+    c.enex = EnexIndex(Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)));  // tRadarTrace::m_pEntryExit
     return c;
 }
 
 void SetContactLook(uintptr_t t, const Contact& c) {
-    Ref<uint32_t>(t + 0x00) = c.colour;
-    Ref<uint16_t>(t + 0x1C) = c.size;
-    Ref<void*>(t + 0x20) = EnexOfHost(c.enex, c.pos);
-    Ref<uint8_t>(t + 0x25) = (uint8_t)(c.flags25 | 2);  // keep m_bInUse
-    Ref<uint8_t>(t + 0x26) = (uint8_t)((Ref<uint8_t>(t + 0x26) & ~3) | c.display);
+    Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00)) = c.colour;
+    Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) = c.size;
+    Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)) = EnexOfHost(c.enex, c.pos);
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = (uint8_t)(c.flags25 | 2);  // keep m_bInUse
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) = (uint8_t)((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & ~3) | c.display);
 }
 
 // host: on a change, and every 5 s for a partner who came meanwhile
@@ -3178,12 +3178,12 @@ void TakeHostContacts() {
         Contact mine = ContactAt(t);
         size_t k = 0;
         while (k < g_hostContacts.size() && (found[k] || !g_hostContacts[k].Same(mine))) ++k;
-        bool own = overlay::Active() && !g_madeHere.count((int)((uint32_t)i | (uint32_t)Ref<uint16_t>(t + 0x14) << 16));
+        bool own = overlay::Active() && !g_madeHere.count((int)((uint32_t)i | (uint32_t)Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 16));
         if (k == g_hostContacts.size()) {
             if (own) {  // beside a phone host our world is our own: our story's point hidden for the session, not taken
                 KeepOwnTrace(i);
-                if (Ref<uint8_t>(t + 0x26) & 3) LOGI("Mission start point (sprite %d) at %.0f,%.0f hidden: the host's game has it not", mine.sprite, mine.pos.x, mine.pos.y);
-                Ref<uint8_t>(t + 0x26) &= ~3;  // no blip, no yellow cylinder (CRadar::DrawCoordBlip, Draw3dMarkers)
+                if (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & 3) LOGI("Mission start point (sprite %d) at %.0f,%.0f hidden: the host's game has it not", mine.sprite, mine.pos.x, mine.pos.y);
+                Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) &= ~3;  // no blip, no yellow cylinder (CRadar::DrawCoordBlip, Draw3dMarkers)
                 continue;
             }
             Call<0x587C10>(i);  // CRadar::ClearActualBlip
@@ -3981,18 +3981,18 @@ std::vector<Marked> HostMarked() {
         m.slot = (uint8_t)i;
         m.type = Ref<uint16_t>(cp);  // the type it was made with, unless the player is in it right now (no matter here)
         if (m.type > 8) continue;
-        m.pos = Ref<CVector>(cp + 0x10);
-        m.dir = Ref<CVector>(cp + 0x1C);
-        m.size = Ref<float>(cp + 0x2C);
+        m.pos = Ref<CVector>(cp + GAME_FIELD_OFFSET("CCheckpoint", "m_pos", 0x10));
+        m.dir = Ref<CVector>(cp + GAME_FIELD_OFFSET("CCheckpoint", "m_pointDir", 0x1C));
+        m.size = Ref<float>(cp + GAME_FIELD_OFFSET("CCheckpoint", "m_fSize", 0x2C));
         out.push_back(m);
     }
     for (int i = 0; i < 16; ++i) {
-        uintptr_t s = kScriptSpheres + (uintptr_t)i * 0x18;
-        if (!Ref<uint8_t>(s)) continue;
+        uintptr_t s = kScriptSpheres + (uintptr_t)i * GAME_CLASS_SIZE("script_sphere_struct", 0x18);
+        if (!Ref<uint8_t>(s + GAME_FIELD_OFFSET("script_sphere_struct", "bUsed", 0x0))) continue;
         Marked m;
         m.slot = (uint8_t)(32 + i);
-        m.pos = Ref<CVector>(s + 8);
-        m.size = Ref<float>(s + 0x14);
+        m.pos = Ref<CVector>(s + GAME_FIELD_OFFSET("script_sphere_struct", "Centre", 0x8));
+        m.size = Ref<float>(s + GAME_FIELD_OFFSET("script_sphere_struct", "Radius", 0x14));
         out.push_back(m);
     }
     return out;
@@ -4748,21 +4748,21 @@ void HostScanBlips(bool force) {
     int target = Ref<int32_t>(addr::MenuManager + 0x2C);
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
-        if (!(Ref<uint8_t>(t + 0x25) & 2)) continue;  // m_bInUse
-        if (target && (target & 0xFFFF) == i && Ref<uint16_t>(t + 0x14) == (uint16_t)(target >> 16)) continue;
-        uint32_t key = ((uint32_t)Ref<uint16_t>(t + 0x14) << 8) | (uint32_t)i;
+        if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2)) continue;  // m_bInUse
+        if (target && (target & 0xFFFF) == i && Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(target >> 16)) continue;
+        uint32_t key = ((uint32_t)Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i;
         if (g_baseline.count(key)) continue;
         BlipRecord b;
         b.index = (uint8_t)i;
-        b.type = (Ref<uint8_t>(t + 0x26) >> 2) & 0xF;
-        b.display = Ref<uint8_t>(t + 0x26) & 3;
-        b.colour = Ref<uint32_t>(t + 0x00);
-        b.size = Ref<uint16_t>(t + 0x1C);
-        b.sprite = Ref<uint8_t>(t + 0x24);
-        b.flags25 = Ref<uint8_t>(t + 0x25);
-        b.pos = Ref<CVector>(t + 0x08);
-        b.enex = EnexIndex(Ref<void*>(t + 0x20));  // tRadarTrace::m_pEntryExit
-        int handle = Ref<int32_t>(t + 0x04);
+        b.type = (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF;
+        b.display = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & 3;
+        b.colour = Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00));
+        b.size = Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C));
+        b.sprite = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
+        b.flags25 = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25));
+        b.pos = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
+        b.enex = EnexIndex(Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)));  // tRadarTrace::m_pEntryExit
+        int handle = Ref<int32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "PoolIndex", 0x04));
         if (b.type == BLIP_CAR) {
             CVehicle* v = GetVehicle(handle);
             if (!v) continue;
@@ -4855,14 +4855,14 @@ void ApplyBlip(const BlipRecord& b) {
     }
     // the rest of the look is copied field by field
     uintptr_t t = Trace(pb.handle & 0xFFFF);
-    Ref<uint32_t>(t + 0x00) = b.colour;
-    Ref<uint16_t>(t + 0x1C) = b.size;
-    Ref<uint8_t>(t + 0x24) = b.sprite;
-    Ref<uint8_t>(t + 0x25) = (uint8_t)(b.flags25 | 2);  // keep m_bInUse
-    Ref<uint8_t>(t + 0x26) = (uint8_t)((Ref<uint8_t>(t + 0x26) & ~3) | (b.display & 3));
-    if (kind == 0) Ref<CVector>(t + 0x08) = b.pos;
+    Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00)) = b.colour;
+    Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) = b.size;
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24)) = b.sprite;
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = (uint8_t)(b.flags25 | 2);  // keep m_bInUse
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) = (uint8_t)((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & ~3) | (b.display & 3));
+    if (kind == 0) Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08)) = b.pos;
     void* enex = EnexOfHost(b.enex, b.pos);
-    Ref<void*>(t + 0x20) = enex;  // the radar puts it at that entrance's door while this player is outside
+    Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)) = enex;  // the radar puts it at that entrance's door while this player is outside
     // where the radar draws one bound to an entrance (CEntryExit::GetPositionRelativeToOutsideWorld 0x43EA00), said once a
     // change: "Ryder"'s barber still not at its door on 30.11.2026 with nothing in the log to tell why
     static std::map<uint8_t, std::pair<int16_t, void*>> told;
@@ -4927,10 +4927,10 @@ void ClearTruckLeftovers() {
     if (FindMissionScript()) return;
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
-        if (!(Ref<uint8_t>(t + 0x25) & 2) || ((Ref<uint8_t>(t + 0x26) >> 2) & 0xF) != BLIP_COORD || Ref<uint8_t>(t + 0x24) ||
-            Ref<uint16_t>(t + 0x1C) != 4)
+        if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) || ((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF) != BLIP_COORD || Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24)) ||
+            Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) != 4)
             continue;  // in use, coordinates, no sprite, TRUCK's CHANGE_BLIP_SCALE 4
-        const CVector& p = Ref<CVector>(t + 0x08);
+        const CVector& p = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
         for (const auto& d : kTruckDrops)
             if (std::fabs(p.x - d[0]) < 1.0f && std::fabs(p.y - d[1]) < 1.0f) {
                 LOGI("A trucking drop's blip left in the loaded world at %.0f,%.0f: removed", p.x, p.y);
@@ -5009,7 +5009,7 @@ uint8_t g_hostSceneId = 0;
 
 bool HostScene() {
     uintptr_t c = addr::TheCamera;
-    if (Ref<uint8_t>(c + 0x2B) || CutsceneRunning() || !HostOnMission()) g_scriptCam = false;  // m_bLookingAtPlayer again
+    if (Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_bLookingAtPlayer", 0x2B)) || CutsceneRunning() || !HostOnMission()) g_scriptCam = false;  // m_bLookingAtPlayer again
     if (!Replicating() || !HostOnMission() || CutsceneRunning() || cam::Mode() == 17 /* MODE_FLYBY */) return false;
     bool wide = TheCameraWide();
     bool off = (GetPad(0)->DisablePlayerControls & 0x20) != 0;  // bPlayerSafe: SET_PLAYER_CONTROL off (not a door or a call)
@@ -5047,12 +5047,12 @@ void HostSceneUpdate() {
     uintptr_t c = addr::TheCamera;
     CVector src, front;
     float fov;
-    if (Ref<uint8_t>(c + 0x58)) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
-        src = Ref<CVector>(c + 0x9A4), front = Ref<CVector>(c + 0x984), fov = Ref<float>(c + 0xEC);  // matrix pos, forward
+    if (Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_uiTransitionState", 0x58))) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
+        src = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "tx", 0x30)), front = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "xy", 0x10)), fov = Ref<float>(c + GAME_FIELD_OFFSET("CCamera", "FOVDuringInter", 0xEC));  // matrix pos, forward
     } else {
         src = cam::Source(), front = cam::Front(), fov = cam::Fov();  // before the plugins' SetFOV (widescreen fixes)
     }
-    bool cut = !g_hostScene || Ref<uint8_t>(c + 0x2A) || (src - lastSrc).Length() > 3.0f;  // m_bJust_Switched, a jump
+    bool cut = !g_hostScene || Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_bJust_Switched", 0x2A)) || (src - lastSrc).Length() > 3.0f;  // m_bJust_Switched, a jump
     if (!g_hostScene) {
         ++g_hostSceneId, shot = 0;
         LOGI("Scene %u on the engine: the partners see it", g_hostSceneId);
@@ -5205,7 +5205,7 @@ bool SceneWatchable(bool keep) {
     float toHost = (host->state.pos - me->GetPosition()).Length(), toCamera = (g_sceneLast.src - me->GetPosition()).Length();
     if (toHost > (keep ? 150.0f : 100.0f) || toCamera > (keep ? 200.0f : 150.0f)) return false;
     // our own camera free: no shop, door or stunt camera of our own (m_bLookingAtPlayer, m_bPlayerIsInGarage)
-    return keep || (Ref<uint8_t>(addr::TheCamera + 0x2B) && !Ref<uint8_t>(addr::TheCamera + 0x26));
+    return keep || (Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bLookingAtPlayer", 0x2B)) && !Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bPlayerIsInGarage", 0x26)));
 }
 
 void StartWatching() {
@@ -5320,9 +5320,9 @@ void ApplySceneCamera() {
         g_shownFov += (wantFov - g_shownFov) * k;
     }
     g_shownFront = g_shownFront.Normalized();
-    Ref<CVector>(addr::TheCamera + 0xCE0) = g_shownSrc;                          // m_vecMoveLinear: the cam's source
-    Ref<CVector>(addr::TheCamera + 0xC80) = g_shownSrc + g_shownFront * 10.0f;  // m_vecTrackLinear: where it looks
-    Ref<float>(addr::TheCamera + 0xCB8) = std::clamp(g_shownFov, 5.0f, 170.0f);  // m_fFOVNew
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorMoveScript", 0xCE0)) = g_shownSrc;                          // m_vecMoveLinear: the cam's source
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorTrackScript", 0xC80)) = g_shownSrc + g_shownFront * 10.0f;  // m_vecTrackLinear: where it looks
+    Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_MyFOV", 0xCB8)) = std::clamp(g_shownFov, 5.0f, 170.0f);  // m_fFOVNew
 }
 
 // every frame before the game's (the camera's processing takes the three values at its end)
@@ -5378,17 +5378,17 @@ void HandleScreen(uint8_t from, Reader& r) {
 void HostSendOnscreen() {
     // the timer block refers to script variables: their values travel with it
     std::vector<uint8_t> block((uint8_t*)kOnscreenTimer, (uint8_t*)kOnscreenTimer + kOnscreenSize);
-    bool any = Ref<uint8_t>(kOnscreenTimer + 0x38) != 0;  // clock enabled
-    for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>(kOnscreenTimer + 0x40 + i * 0x44 + 0x3E) != 0;
+    bool any = Ref<uint8_t>(kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "Clock", 0x38)) != 0;  // clock enabled
+    for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>(kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "Counter", 0x3E)) != 0;
     if (!any && block == g_lastOnscreen) return;  // nothing shown and nothing changed
     Writer w(proto::G_ONSCREEN);
     w.Bytes(block.data(), block.size());
     auto var = [&](uint32_t off) { w.I32(off && off + 4 <= (uint32_t)Ref<int32_t>(kMainScriptSize) ? Ref<int32_t>(addr::ScriptSpace + off) : 0); };
-    var(Ref<uint32_t>(kOnscreenTimer + 0x00));  // clock
+    var(Ref<uint32_t>(kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "ClockIndex", 0x00)));  // clock
     for (int i = 0; i < 4; ++i) {
-        uintptr_t c = kOnscreenTimer + 0x40 + (uintptr_t)i * 0x44;
-        var(Ref<uint32_t>(c + 0x00));
-        var(Ref<uint32_t>(c + 0x04));
+        uintptr_t c = kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44);
+        var(Ref<uint32_t>(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex", 0x00)));
+        var(Ref<uint32_t>(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)));
     }
     w.Str(MissionTable(), 8);  // the labels are GXT keys, usually of the mission's table
     // nothing shown any more goes once, so reliably: lost, the partner kept the last timer until the mission's end
@@ -5415,27 +5415,28 @@ void HandleOnscreen(uint8_t from, Reader& r) {
         if (inVars(off)) Ref<int32_t>(addr::ScriptSpace + off) = v;
     };
     uint8_t* b = block.data();
-    if (*(uint32_t*)b && !inVars(*(uint32_t*)b)) memset(b, 0, 0x40);  // COnscreenTimerEntry, the clock
-    set(*(uint32_t*)(b + 0x00), values[0]);
+    uint32_t clockOff = GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "ClockIndex", 0x00);
+    if (*(uint32_t*)(b + clockOff) && !inVars(*(uint32_t*)(b + clockOff))) memset(b, 0, GAME_CLASS_SIZE("COnscreenTimerEntry", 0x40));  // COnscreenTimerEntry, the clock
+    set(*(uint32_t*)(b + clockOff), values[0]);
     for (int i = 0; i < 4; ++i) {
-        uint8_t* c = b + 0x40 + i * 0x44;  // COnscreenCounterEntry: variable, max variable, its text key
-        if ((*(uint32_t*)c && !inVars(*(uint32_t*)c)) || (*(uint32_t*)(c + 0x04) && !inVars(*(uint32_t*)(c + 0x04))))
-            memset(c, 0, 0x44);
+        uint8_t* c = b + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44);  // COnscreenCounterEntry: variable, max variable, its text key
+        if ((*(uint32_t*)c && !inVars(*(uint32_t*)c)) || (*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)) && !inVars(*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)))))
+            memset(c, 0, GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
         uint32_t var = *(uint32_t*)c;
-        if (var == kNoiseVar && !memcmp(c + 0x08, "GUNS1_5", 8)) {  // the noise meter: ours (UpdateOwnNoise)
+        if (var == kNoiseVar && !memcmp(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterTextKey", 0x08), "GUNS1_5", 8)) {  // the noise meter: ours (UpdateOwnNoise)
             g_noiseMission = true;
-            memset(c, 0, 0x44);  // shown here while our player is in the house, not while the host is
+            memset(c, 0, GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));  // shown here while our player is in the house, not while the host is
             continue;
         }
         if (var && var == jobs::NoiseVar()) {  // a joint burglary's noise meter: our player's (Jobs.cpp), not the owner's
-            memset(c, 0, 0x44);
+            memset(c, 0, GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
             continue;
         }
         set(var, values[1 + i * 2]);
-        set(*(uint32_t*)(c + 0x04), values[2 + i * 2]);
+        set(*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)), values[2 + i * 2]);
     }
     // Our noise meter goes back into the slot it had, as it was: added anew each time it flashed as a new counter
-    uint8_t own[0x44];
+    uint8_t own[GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)];
     int ownSlot = -1;
     uint32_t ownVar = g_noiseMission ? kNoiseVar : jobs::NoiseVar();
     bool had = ownVar && TakeOwnEntry(ownVar, own, ownSlot);
@@ -5443,10 +5444,10 @@ void HandleOnscreen(uint8_t from, Reader& r) {
     g_onscreenSet = true;
     if (had && FindPlayerPed(0)->AreaCode() != 0) {
         auto* t = (uint8_t*)kOnscreenTimer;
-        int slot = *(uint32_t*)(t + 0x40 + ownSlot * 0x44) == 0 ? ownSlot : -1;
+        int slot = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + ownSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0 ? ownSlot : -1;
         for (int i = 0; slot < 0 && i < 4; ++i)
-            if (*(uint32_t*)(t + 0x40 + i * 0x44) == 0) slot = i;
-        if (slot >= 0) memcpy(t + 0x40 + slot * 0x44, own, 0x44);
+            if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0) slot = i;
+        if (slot >= 0) memcpy(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + slot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), own, 0x44);
     }
     if (g_noiseMission) ShowOwnNoise(FindPlayerPed(0)->AreaCode() != 0);
 }
@@ -5836,7 +5837,7 @@ void SideUpdate() {
         g_side.received = 0;
         g_baseline.clear();
         for (int i = 0; i < kNumTraces; ++i)
-            if (Ref<uint8_t>(Trace(i) + 0x25) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + 0x14) << 8) | (uint32_t)i);
+            if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
         ForgetSent();
         LOGI("Own side activity started (%s): the other player may be called in", name.c_str());
     } else if (!shareable && !g_side.name.empty()) {  // ours is over
@@ -6438,7 +6439,7 @@ private:
             g_baseline.clear();
             if (courier) {
                 for (int i = 0; i < kNumTraces; ++i)
-                    if (Ref<uint8_t>(Trace(i) + 0x25) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + 0x14) << 8) | (uint32_t)i);
+                    if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
                 LOGI("Big Smoke's courier runs: its blips go to the partners");
             } else {
                 Writer w(proto::G_BLIP);
@@ -6452,7 +6453,7 @@ private:
             // blips that exist now are not the mission's
             g_baseline.clear();
             for (int i = 0; i < kNumTraces; ++i)
-                if (Ref<uint8_t>(Trace(i) + 0x25) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + 0x14) << 8) | (uint32_t)i);
+                if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
             g_sentBlips.clear();
             g_missionName.clear();
             g_moneyAtStart = PlayerInfos()[0].money;
@@ -6814,7 +6815,7 @@ void ShowOwnCounter(uint32_t varOffset, const char* label, bool on) {
     auto* t = (uint8_t*)kOnscreenTimer;
     int slot = -1, freeSlot = -1;
     for (int i = 0; i < 4; ++i) {
-        uint32_t var = *(uint32_t*)(t + 0x40 + i * 0x44);  // COnscreenCounterEntry::m_nVarId
+        uint32_t var = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));  // COnscreenCounterEntry::m_nVarId
         if (var == varOffset) slot = i;
         else if (!var && freeSlot < 0) freeSlot = i;
     }
@@ -6822,7 +6823,7 @@ void ShowOwnCounter(uint32_t varOffset, const char* label, bool on) {
     strncpy(key, label, sizeof key - 1);
     if (on && slot < 0 && freeSlot >= 0) {
         CallMethod<0x44CDA0>((void*)kOnscreenTimer, varOffset, 1, key, (uint16_t)freeSlot);  // COnscreenTimer::AddCounter: a bar
-        t[0x40 + freeSlot * 0x44 + 0x3F] = 0;  // m_bFlashWhenFirstDisplayed: GUNS1 turns it off too
+        t[GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + freeSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "bFlashWhenFirstDisplayed", 0x3F)] = 0;  // m_bFlashWhenFirstDisplayed: GUNS1 turns it off too
     } else if (!on && slot >= 0) {
         CallMethod<0x44CE80>((void*)kOnscreenTimer, varOffset);  // COnscreenTimer::ClearCounter
     }
