@@ -177,7 +177,7 @@ void ApplyRemote(RemotePlayer& rp) {
     PlayerInFocus() = (int8_t)kRemoteSlot;
     PlayerInfo(kRemoteSlot)->ped = rp.ped;
     memcpy(SlotData(), rp.ped->PlayerData(), 8);  // m_pWanted, m_pPedClothesDesc: FindPlayerWanted reads the slot's
-    Field<uint8_t>(PlayerInfo(kRemoteSlot), 0x153) = rp.canDriveBy;
+    Field<uint8_t>(PlayerInfo(kRemoteSlot), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) = rp.canDriveBy;
     const CameraState& c = rp.state.cam;
     cam::Mode() = c.mode;
     cam::WeaponMode() = c.weaponMode;
@@ -230,7 +230,7 @@ void ApplyRemote(RemotePlayer& rp) {
         void* mind = rp.ped->Intelligence();
         void* gun = mind && stick > 0.0f ? CallMethod<0x600F70, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskUseGun
         void* info = gun ? Field<void*>(gun, 0x30) : nullptr;
-        if (info && !(Field<uint8_t>(info, 0x18) & 6)) {
+        if (info && !(Field<uint8_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nFlags", 0x18)) & 6)) {
             float h = rp.state.rotation, vx = rp.state.vel.x, vy = rp.state.vel.y;
             float along = -std::sin(h) * vx + std::cos(h) * vy, aside = std::cos(h) * vx + std::sin(h) * vy;
             Field<float>(gun, 0x14) = aside / speed, Field<float>(gun, 0x18) = -along / speed;
@@ -241,7 +241,7 @@ void ApplyRemote(RemotePlayer& rp) {
 
 // out of the copy's context: its lean-out clears CPlayerInfo::m_bCanDoDriveBy for that copy alone (HookGangDriveByProcess)
 void LeaveRemote(RemotePlayer& rp, const LocalContext& saved) {
-    rp.canDriveBy = Field<uint8_t>(PlayerInfo(kRemoteSlot), 0x153);
+    rp.canDriveBy = Field<uint8_t>(PlayerInfo(kRemoteSlot), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153));
     RestoreLocal(saved);
 }
 
@@ -336,7 +336,7 @@ bool __cdecl PassengerDriveBy() {
     const CWeapon& w = ped->ActiveWeapon();
     if (!DriveByGun(w.type, true) || w.ammoTotal <= 0) return false;
     void* playerInfo = CallMethod<0x609FF0, void*>(ped);  // CPlayerPed::GetPlayerInfoForThisPlayerPed
-    g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, 0x153) : (uint8_t)1);
+    g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) : (uint8_t)1);
     return true;
 }
 
@@ -363,8 +363,8 @@ bool DriverDriveBy(CPed* ped) {  // the driver processed: ours, or the other pla
     if (!DriveByGun(w.type, false) || w.ammoTotal <= 0) return false;
     void* playerInfo = CallMethod<0x609FF0, void*>(ped);  // CPlayerPed::GetPlayerInfoForThisPlayerPed
     // a mission that took drive-bys away (SET_PLAYER_CAN_DO_DRIVE_BY) takes ours too; the copy goes by its owner's camera
-    if (ped == FindPlayerPed(0) && playerInfo && !Field<uint8_t>(playerInfo, 0x153)) return false;
-    g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, 0x153) : (uint8_t)1);
+    if (ped == FindPlayerPed(0) && playerInfo && !Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153))) return false;
+    g_ourDriveBy.try_emplace(ped, playerInfo ? Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) : (uint8_t)1);
     return true;
 }
 
@@ -448,7 +448,7 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     // crept to the middle while the driver held the mouse still to shoot (01.11, again 02.11). Kept at 0 while leaning out.
     if (!done && ours != g_ourDriveBy.end() && ped == (CPed*)FindPlayerPed(0) && !Passenger(ped)) Ref<int32_t>(0xB6EC48) = 0;
     if (done && ours != g_ourDriveBy.end()) {
-        if (void* playerInfo = CallMethod<0x609FF0, void*>(ped)) Field<uint8_t>(playerInfo, 0x153) = ours->second;
+        if (void* playerInfo = CallMethod<0x609FF0, void*>(ped)) Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) = ours->second;
         g_ourDriveBy.erase(ours);
     }
     return done;
@@ -788,16 +788,16 @@ void DrawWeaponIcon(int weapon, float x, float y, float w, float h, uint8_t alph
     if (weapon < 0 || !WeaponInTable(weapon)) return;  // from the network: a mod's weapon our table knows too (#143)
     struct { void* texture; } sprite{};  // CSprite2d
     void* info = Call<0x743C60, void*>(weapon, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo, standard skill
-    int model = info ? Field<int32_t>(info, 0x0C) : -1;     // m_nModelId1
+    int model = info ? Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_modelId", 0x0C)) : -1;     // m_nModelId1
     if (model <= 0) {
         sprite.texture = Ref<void*>(0xBAB1FC);  // CHud::Sprites[SPRITE_FIST]
     } else {
         void* mi = ModelInfoOf(model);
         auto* txds = Ref<CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool
-        int slot = mi ? Field<int16_t>(mi, 0x0A) : -1;  // m_nTxdIndex
+        int slot = mi ? Field<int16_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) : -1;  // m_nTxdIndex
         if (!txds || slot < 0 || slot >= txds->size || txds->byteMap[slot] < 0) return;
         void* dict = Ref<void*>((uintptr_t)txds->objects + (uintptr_t)slot * 0xC);  // TxdDef::m_pRwDictionary
-        uint32_t key = Call<0x53CF70, uint32_t>(Field<uint32_t>(mi, 0x04), "ICON");  // CKeyGen::AppendStringToKey
+        uint32_t key = Call<0x53CF70, uint32_t>(Field<uint32_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_hashKey", 0x04)), "ICON");  // CKeyGen::AppendStringToKey
         if (dict) sprite.texture = Call<0x734E50, void*>(dict, key);               // RwTexDictionaryFindHashNamedTexture
     }
     if (!sprite.texture) return;
@@ -1049,10 +1049,10 @@ void __fastcall HookRemoveWeaponEnter(CPed* ped, void* edx, int jetpack) {
             playerInfo = CallMethod<0x609FF0, void*>(ped);  // CPlayerPed::GetPlayerInfoForThisPlayerPed
     }
     uint8_t canDriveBy = playerInfo ? Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) : 0;  // CPlayerInfo::m_bCanDoDriveBy
-    if (playerInfo) Field<uint8_t>(playerInfo, 0x153) = 0;
+    if (playerInfo) Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) = 0;
     g_origRemoveWeaponEnter(ped, edx, jetpack);
     if (playerInfo) {
-        Field<uint8_t>(playerInfo, 0x153) = canDriveBy;
+        Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) = canDriveBy;
         LOGI("In as a passenger with gun %d: kept in hand, no SMG instead", (int)ped->ActiveWeapon().type);
     }
 }
@@ -2581,7 +2581,7 @@ void Players::DetectCarTasks() {
             // what decides the SMG in hand once in (CPed::RemoveWeaponWhenEnteringVehicle, 0x5E6370): the saved weapon
             // empty (55), drive-bys allowed, rounds in the SMG slot (#42: sometimes it is not given)
             LOGD("Entering a car: saved weapon %d, drive-by %d, SMG slot %d with %d, in hand %d", Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)),
-                 Field<uint8_t>(PlayerInfo(0), 0x153), me->Weapons()[4].type, me->Weapons()[4].ammoTotal, me->ActiveWeapon().type);
+                 Field<uint8_t>(PlayerInfo(0), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)), me->Weapons()[4].type, me->Weapons()[4].ammoTotal, me->ActiveWeapon().type);
             if (NetVehicle* nv = Vehicles::Instance().EnsureNetworked(target)) {
                 int seat = -1;
                 if (type == TASK_ENTER_CAR_AS_PASSENGER_TIMED)  // the door the command chose for its seat (0: any)
