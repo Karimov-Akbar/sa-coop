@@ -189,13 +189,13 @@ struct Visit {
 };
 void* __cdecl VisitAtomic(void* atomic, void* data) {
     auto* v = (Visit*)data;
-    auto* geom = Field<uint8_t*>(atomic, 0x18);  // RpAtomic::geometry
+    auto* geom = Field<uint8_t*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18));  // RpAtomic::geometry
     auto* frame = Field<void*>(atomic, 0x04);    // RwObject::parent
     if (!geom || !frame || !(Field<uint8_t>(atomic, 0x02) & 4)) return atomic;  // rpATOMICRENDER
-    int tris = Field<int32_t>(geom, 0x10), verts = Field<int32_t>(geom, 0x14);
-    auto* tr = Field<uint16_t*>(geom, 0x2C);    // RpTriangle: three vertex indices and the material
-    auto* morph = Field<uint8_t*>(geom, 0x5C);  // RpMorphTarget[0]
-    auto* vx = morph ? Field<CVector*>(morph, 0x14) : nullptr;
+    int tris = Field<int32_t>(geom, GAME_FIELD_OFFSET("RpGeometry", "numTriangles", 0x10)), verts = Field<int32_t>(geom, GAME_FIELD_OFFSET("RpGeometry", "numVertices", 0x14));
+    auto* tr = Field<uint16_t*>(geom, GAME_FIELD_OFFSET("RpGeometry", "triangles", 0x2C));    // RpTriangle: three vertex indices and the material
+    auto* morph = Field<uint8_t*>(geom, GAME_FIELD_OFFSET("RpGeometry", "morphTarget", 0x5C));  // RpMorphTarget[0]
+    auto* vx = morph ? Field<CVector*>(morph, GAME_FIELD_OFFSET("RpMorphTarget", "verts", 0x14)) : nullptr;
     auto* m = Call<0x7F0990, CMatrix*>(frame);  // RwFrameGetLTM
     if (!tr || !vx || !m || tris <= 0 || verts <= 0) return atomic;
     for (int k = 0; k < tris; ++k) {
@@ -231,9 +231,9 @@ void Extend(const CVector& a, const CVector& b, const CVector& c, void* user) {
 }
 bool IsCar(CEntity* e, Bounds& b) {
     void* mi = ModelInfoOf(e->ModelIndex());
-    auto* col = mi ? Field<uint8_t*>(mi, 0x14) : nullptr;  // CColModel: its box first
+    auto* col = mi ? Field<uint8_t*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pColModel", 0x14)) : nullptr;  // CColModel: its box first
     if (!col || IsPerson(e)) return false;
-    CVector lo = Field<CVector>(col, 0x00), hi = Field<CVector>(col, 0x0C);
+    CVector lo = Field<CVector>(col, GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00)), hi = Field<CVector>(col, GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C));
     if (std::max(hi.x - lo.x, hi.y - lo.y) < 4.0f) return false;
     ForEachTriangle(e, &Extend, &b);
     CVector p = e->GetPosition();
@@ -367,14 +367,14 @@ void BuildGrid(const CVector& cj, float floor) {
     for (int i = 0; i < owned; ++i) own[i] = CutsceneObject(i);
     for (int i = 0; i < n; ++i) {
         CEntity* e = ents[i];
-        if (!(e->Flags() & 0x80) || Field<uint8_t>(e, 0x34)) continue;  // not drawn, or the LOD of others
+        if (!(e->Flags() & 0x80) || Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "numLodChildren", 0x34))) continue;  // not drawn, or the LOD of others
         if (std::find(own, own + owned, e) != own + owned) continue;
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;     // another interior
         void* mi = ModelInfoOf(e->ModelIndex());
         void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x14)) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
         if (col) {
-            CVector centre = Transform(e, Field<CVector>(col, 0x18), true);
-            if ((centre - cj).Length2D() - Field<float>(col, 0x24) > 17.0f) continue;
+            CVector centre = Transform(e, Field<CVector>(col, GAME_FIELD_OFFSET("CColModel", "m_sphereBound", 0x18) + GAME_FIELD_OFFSET("CSphere", "m_vecCentre", 0x00)), true);
+            if ((centre - cj).Length2D() - Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_sphereBound", 0x18) + GAME_FIELD_OFFSET("CSphere", "m_fRadius", 0x0C)) > 17.0f) continue;
         } else if ((e->GetPosition() - cj).Length2D() > 30.0f) {
             continue;
         }
@@ -489,7 +489,7 @@ bool ProjectSkeleton(CEntity* e, Body& b) {
     if (!clump || clump[0] != 2) return false;  // not an RpClump (props are atomics)
     void* hier = Call<0x734A40, void*>(clump);  // GetAnimHierarchyFromSkinClump
     if (!hier) return false;
-    int n = Field<int32_t>(hier, 0x04);         // numNodes
+    int n = Field<int32_t>(hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "numNodes", 0x04));         // numNodes
     auto* m = Call<0x7C5120, uint8_t*>(hier);   // RpHAnimHierarchyGetMatrixArray: world matrices
     if (!m || n <= 0 || n > 128) return false;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, depth = 1e9f;
@@ -634,18 +634,20 @@ bool TrackOf(CEntity* e, Track& tr) {
     auto* clump = e ? (uint8_t*)e->RwObject() : nullptr;
     if (!clump || clump[0] != 2) return false;
     auto* data = Ref<uint8_t*>((uintptr_t)clump + Ref<uint32_t>(kClumpOffset));  // CAnimBlendClumpData
-    auto* link = data ? Field<uint8_t*>(data, 0x00) : nullptr;                    // the first association's link (+4)
-    auto* hier = link ? Field<uint8_t*>(link - 4, 0x14) : nullptr;                 // CAnimBlendAssociation::m_BlendHier
-    auto* seqs = hier ? Field<uint8_t*>(hier, 0x04) : nullptr;
-    if (!seqs || !Field<uint16_t>(hier, 0x08) || !(Field<uint16_t>(seqs, 0x04) & 2)) return false;  // the root moves
+    auto* link = data ? Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_list", 0x00)) : nullptr;  // the first association's link
+    const int listOffset = GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_list", 0x04);
+    auto* assoc = link ? link - listOffset : nullptr;
+    auto* hier = assoc ? Field<uint8_t*>(assoc, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_pAnimBlendHierarchy", 0x14)) : nullptr;
+    auto* seqs = hier ? Field<uint8_t*>(hier, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)) : nullptr;
+    if (!seqs || !Field<uint16_t>(hier, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_NumSequences", 0x08)) || !(Field<uint16_t>(seqs, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 2)) return false;  // the root moves
     tr.seq = seqs;
-    tr.time = Field<float>(link - 4, 0x20);  // m_CurrentTime
+    tr.time = Field<float>(assoc, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fCurrentTime", 0x20));  // m_CurrentTime
     return true;
 }
 CVector RootAt(const uint8_t* seq, float t) {  // the root's translation at t (s); key frames hold time steps
-    int frames = Field<uint16_t>(seq, 0x06);
-    auto* f = Field<const uint8_t*>(seq, 0x08);
-    bool packed = (Field<uint16_t>(seq, 0x04) & 4) != 0;
+    int frames = Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06));
+    auto* f = Field<const uint8_t*>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08));
+    bool packed = (Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 4) != 0;
     CVector prev{};
     float at = 0, prevAt = 0;
     for (int i = 0; f && i < frames; ++i) {
@@ -675,9 +677,9 @@ CVector FeetLater(const Track& tr, const CVector& feet, float dt) {
 // wherever he looked: 37 s in his face in a talk of INTRO1A, 64 of 343 s in front of him in five scenes (05.11). The root's
 // rotation takes x to where he faces: over 883 stretches of all the cutscenes it goes the way he walks (0.9 on average).
 CVector FacingAt(const uint8_t* seq, float t) {
-    int frames = Field<uint16_t>(seq, 0x06);
-    auto* f = Field<const uint8_t*>(seq, 0x08);
-    bool packed = (Field<uint16_t>(seq, 0x04) & 4) != 0;
+    int frames = Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06));
+    auto* f = Field<const uint8_t*>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08));
+    bool packed = (Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 4) != 0;
     float x = 0, y = 0, z = 0, w = 1, at = 0;
     for (int i = 0; f && i < frames; ++i) {
         if (packed) {  // KeyFrameTransCompressed: rotation (1/4096), step (1/60 s)
@@ -1116,7 +1118,7 @@ void OfferAttractors(const Scene& sc, Best& best) {
         CEntity* e = ents[i];
         void* mi = ModelInfoOf(e->ModelIndex());
         if (!mi) continue;
-        int count = Field<uint8_t>(mi, 0x0D);  // m_nNum2dEffects
+        int count = Field<uint8_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_num2dEffects", 0x0D));  // m_nNum2dEffects
         for (int k = 0; k < count; ++k) {
             auto* fx = CallMethod<0x4C4C70, uint8_t*>(mi, k);  // CBaseModelInfo::Get2dEffect
             if (!fx || fx[0x0C] != 3) continue;                  // ped attractor
@@ -1479,12 +1481,12 @@ int SeatsOf(int vehicle) {
     if (vehicle < 0) return 0;
     if (auto it = known.find(vehicle); it != known.end()) return it->second;
     void* mi = ModelInfoOf(vehicle);
-    int type = mi ? Field<int32_t>(mi, 0x3C) : -1;  // m_nVehicleType: 0 car, 1 monster truck (bikes, boats, aircraft: no)
+    int type = mi ? Field<int32_t>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_vehicleType", 0x3C)) : -1;  // m_nVehicleType: 0 car, 1 monster truck (bikes, boats, aircraft: no)
     if (type != 0 && type != 1) return known[vehicle] = 0;
     bool had = IsModelLoaded(vehicle);
     if (!had) RequestModel(vehicle, 2 | 0x10), LoadAllRequestedModels(true);  // GAME_REQUIRED | PRIORITY_REQUEST
     if (!IsModelLoaded(vehicle)) return 0;  // the next shot tries again
-    int seats = Field<uint8_t>(mi, 0x4C) ? 1 + Call<0x4C89B0, int>(vehicle) : 0;  // m_nNumDoors (none: seat dummies are read)
+    int seats = Field<uint8_t>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_numDoors", 0x4C)) ? 1 + Call<0x4C89B0, int>(vehicle) : 0;  // m_nNumDoors (none: seat dummies are read)
     if (!had) MarkModelNotNeeded(vehicle);
     return known[vehicle] = seats;
 }
@@ -1670,9 +1672,9 @@ const std::vector<CVector>& PathOf(const Track& tr) {
     if (g_path.seq == tr.seq) return g_path.at;
     g_path.seq = tr.seq;
     g_path.at.clear();
-    int frames = Field<uint16_t>(tr.seq, 0x06);
-    auto* f = Field<const uint8_t*>(tr.seq, 0x08);
-    bool packed = (Field<uint16_t>(tr.seq, 0x04) & 4) != 0;
+    int frames = Field<uint16_t>(tr.seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06));
+    auto* f = Field<const uint8_t*>(tr.seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08));
+    bool packed = (Field<uint16_t>(tr.seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 4) != 0;
     CVector prev{};
     float at = 0, prevAt = 0;
     for (int i = 0; f && i < frames; ++i) {
@@ -2841,7 +2843,7 @@ void HoldMoving(CPed* ped, Held& h, const Spot& s, bool start, CEntity* cj, cons
     ped->CurrentRotation() = ped->AimingRotation() = h.heading;
     ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
     ped->Flags() |= 0x80;
-    Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+    Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // lit like CJ
     // the small steps until the eased heading has got there
     int turning = moving ? 0 : w.turning ? w.turning : std::fabs(std::remainder(w.heading - h.heading, 6.2831853f)) > 0.1f ? h.turning : 0;
     if (moving || turning || (act && !BlockReady(act->block))) act = nullptr;
@@ -2931,7 +2933,7 @@ void HoldInCar(CPed* ped, Held& h, const Spot& s, bool start) {
     ped->CurrentRotation() = ped->AimingRotation() = HeadingOf(m->forward * facing);
     ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
     ped->Flags() |= 0x80;
-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+    if (CEntity* cj = CutsceneCj()) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // lit like CJ
     if (h.stage < 2) {
         Cmd(0x0605).I(h.handle).S("CAR_sitp").S("PED").F(4.0f).I(1).I(0).I(0).I(0).I(-1).Run();  // TASK_PLAY_ANIM, looped
         h.stage = 2, h.checkedAt = NowMs();
@@ -2994,7 +2996,7 @@ bool Going(CPed* ped, Held& h, float clock) {
     ped->CurrentRotation() = ped->AimingRotation() = h.heading;
     ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
     ped->Flags() |= 0x80;
-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+    if (CEntity* cj = CutsceneCj()) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // lit like CJ
     if (now - h.speedAt > 100) {  // the steps as fast as he goes
         h.speedAt = now;
         Cmd(0x0393).I(h.handle).S(h.walk).F(std::clamp(kGoPace / h.walkSpeed, 0.6f, 1.8f)).Run();  // SET_CHAR_ANIM_SPEED
@@ -3034,7 +3036,7 @@ Spot ForRank(Spot s, int rank) {
 void Hold(CPed* ped, const Spot& s) {
     Held& h = g_held[ped];
     int handle = GetPedRef(ped);
-    if (h.lit < 0) h.lit = Field<float>(ped, 0x12C);  // the scene lights it like CJ: its own comes back at the end
+    if (h.lit < 0) h.lit = Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // the scene lights it like CJ: its own comes back at the end
     // Empty hands in a scene: he stood by CJ with the chainsaw he had out when INTRO1A began (05.11). A player's ped only
     // picks the slot by the command and takes it in its own control, which a scene holds: set at once too. Each frame: the
     // copy gets the gun again from its owner's state until the owner's game has started the scene as well. After the scene
@@ -3101,7 +3103,7 @@ void Hold(CPed* ped, const Spot& s) {
     }
     ped->Flags() |= 0x80;  // bIsVisible: cutscenes hide players
     // lit like CJ: a frozen ped keeps the light of the place it stood before (white at night)
-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // m_fContactSurfaceBrightness
+    if (CEntity* cj = CutsceneCj()) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // m_fContactSurfaceBrightness
     if (h.stage == 0) {
         bool ready = BlockReady(a->block);
         if (a->cigarette && !IsModelLoaded(kCigarette)) {
@@ -3145,7 +3147,7 @@ void ReleaseAll() {
             // A ped on foot takes the light of the ground only when it collides with it (CPed::ProcessEntityCollision),
             // one in a car the car's: standing still after "The Green Sabre" (its night scenes, then the move to Angel
             // Pine) the partner kept the scene's dark light, as if indoors, till he got into a car (02.11)
-            if (h.lit >= 0) Field<float>(ped, 0x12C) = h.lit;
+            if (h.lit >= 0) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = h.lit;
             ped->Flags() |= 0x80;
             // his gun back, if the mission left it to him and nothing else came to his hand
             if (h.weapon > 0 && ped == FindPlayerPed(0) && ped->Health() > 0.0f && !ped->InVehicle() && ped->ActiveWeapon().type == 0)
@@ -3239,7 +3241,7 @@ void DumpWorld(const std::string& path) {
         uint8_t* data = col ? Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;  // CColModel::m_pColData
         CVector p = e->GetPosition();
         fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) & 7), p.x, p.y, p.z);
-        if ((e->Flags() & 0x80) && !Field<uint8_t>(e, 0x34)) {  // drawn, not a LOD: walls without collision too
+        if ((e->Flags() & 0x80) && !Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "numLodChildren", 0x34))) {  // drawn, not a LOD: walls without collision too
             WorldDump d{f, lo, hi, 'R'};
             ForEachTriangle(e, &DumpTriangle, &d);
         }
