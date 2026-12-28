@@ -112,3 +112,5 @@
 0x0073B550	?DoBulletImpact@CWeapon@@QEAAXPEAVCEntity@@0PEAVCVector@@1PEAVCColPoint@@H@Z	# CWeapon::DoBulletImpact
 0x00742300	?Fire@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@1011@Z	# CWeapon::Fire
 0x00746190	?psSelectDevice@@YAHXZ	# psSelectDevice
+
+0x00BA6744	?MousePointerStateHelper@@3VCMousePointerStateHelper@@A	# MousePointerStateHelper (CMousePointerStateHelper fields at base+0/+1)

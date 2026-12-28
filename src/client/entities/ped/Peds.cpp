@@ -976,7 +976,7 @@ void Peds::AskForTheirs() {
         Net().Send(proto::CH_RELIABLE, w);
         LOGD("Asked player %d for its ped %04X (type %d)", np.owner, np.netId, np.pedType);
     };
-    CPed* target = me->TargetedObject() && me->TargetedObject()->IsPed() ? (CPed*)me->TargetedObject() : Field<CPed*>(me, 0x79C);
+    CPed* target = me->TargetedObject() && me->TargetedObject()->IsPed() ? (CPed*)me->TargetedObject() : Field<CPed*>(me, GAME_FIELD_OFFSET("CPlayerPed", "m_pMouseLockOnRecruitPed", 0x79C));
     if (target && !me->InVehicle() && CallMethod<0x541190, bool>(GetPad(0)))  // lock-on or mouse target; CPad::GetGroupControlForward
         if (NetPed* np = Find(target); np && np->owner != Net().MyId() && np->pedType == PED_TYPE_GANG2 && !IsPedDead(target))
             ask(*np);
@@ -1139,7 +1139,7 @@ static bool GoDownRope(NetPed& np, const CVector& target) {
     if (task) {
         // m_fCoorAlongRope: the task puts the ped there. By its own clock it went at another speed than its owner's in a
         // scene the other game plays in slow motion.
-        Field<float>(task, 0x10) = std::min(0.999f, (np.ropeTop - target.z) / kRopeLength);
+        Field<float>(task, GAME_FIELD_OFFSET("CTaskComplexUseSwatRope", "m_fPositionAlongRope", 0x10)) = std::min(0.999f, (np.ropeTop - target.z) / kRopeLength);
         return true;
     }
     if (!(task = Call<0x61A5A0, void*>(0x1C))) return false;                  // CTask::operator new

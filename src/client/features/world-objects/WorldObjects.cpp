@@ -264,7 +264,7 @@ void Scan() {
         CEntity* d = Dummy(o);
         CVector at = o->GetPosition(), origin = d->GetPosition();
         Thing* t = Find(o->ModelIndex(), origin);
-        if (auto out = g_partOutMs.find(Field<uint8_t>(o, 0x2E)); t && out != g_partOutMs.end() && t->updatedMs <= out->second) {
+        if (auto out = g_partOutMs.find(Field<uint8_t>(o, GAME_FIELD_OFFSET("CEntity", "m_iplIndex", 0x2E))); t && out != g_partOutMs.end() && t->updatedMs <= out->second) {
             LOGD("World object %d at %.1f,%.1f: its part of the map came anew, the record of before is dropped", t->model, origin.x, origin.y);
             g_things.erase(g_things.begin() + (t - g_things.data()));
             t = nullptr;

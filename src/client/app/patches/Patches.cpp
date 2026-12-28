@@ -56,13 +56,16 @@ void __fastcall HookUpdateMouse(void* self, void* edx) {
         g_buttonsWaitUp = true;
         if (ui::In().CursorFromGameMouse()) {  // exclusive fullscreen: our cursor moves by the game's reading of the mouse
             g_origUpdateMouse(self, edx);
-            auto* s = (uint8_t*)0xB73418;  // CPad::NewMouseControllerState, the game's menu settings' inversion undone
-            float sx = game::Ref<uint8_t>(0xBA6744) ? -1.0f : 1.0f, sy = game::Ref<uint8_t>(0xBA6745) ? -1.0f : 1.0f;
-            ui::In().FeedGameMouse(game::Field<float>(s, 0x0C) * sx, game::Field<float>(s, 0x10) * sy, s[0] != 0,
-                                   s[3] ? 1 : s[4] ? -1 : 0);
+            auto* s = (uint8_t*)game::ResolveKey(0xB73418);  // CPad::NewMouseControllerState, the game's menu settings' inversion undone
+            const uint8_t* mpsh = (const uint8_t*)game::ResolveKey(0xBA6744);  // CMousePointerStateHelper: two bools
+            float sx = mpsh[0] ? -1.0f : 1.0f, sy = mpsh[1] ? -1.0f : 1.0f;
+            ui::In().FeedGameMouse(
+                game::Field<float>(s, GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)) * sx,
+                game::Field<float>(s, GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 0x4) * sy, s[0] != 0,
+                s[3] ? 1 : s[4] ? -1 : 0);
         }
-        memset((void*)0xB73418, 0, 0x14);  // CPad::NewMouseControllerState
-        memset((void*)0xB7342C, 0, 0x14);  // CPad::OldMouseControllerState
+        memset((void*)game::ResolveKey(0xB73418), 0, 0x14);  // CPad::NewMouseControllerState
+        memset((void*)game::ResolveKey(0xB7342C), 0, 0x14);  // CPad::OldMouseControllerState
         return;
     }
     g_origUpdateMouse(self, edx);
@@ -1039,7 +1042,7 @@ void __fastcall HookAddUpgrade(game::CVehicle* v, void* edx, int model, int kind
     auto* structure = mi ? game::Field<uint8_t*>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
     void* clump = game::Field<void*>(v, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18));                         // CEntity::m_pRwClump
     if (structure && clump && kind >= 0 && kind < 18) {               // CVehicleStructure::m_aUpgrades[18] at +0xB4
-        int frameId = game::Field<int32_t>(structure, 0xB4 + kind * 0x20 + 0x1C);
+        int frameId = game::Field<int32_t>(structure, GAME_FIELD_OFFSET("CVehicleModelInfo::CVehicleStructure", "m_upgrades", 0xB4) + kind * GAME_CLASS_SIZE("UpgradePosnDesc", 0x20) + GAME_FIELD_OFFSET("UpgradePosnDesc", "parentCompId", 0x1C));
         if (!game::Call<0x4C53C0, void*>(clump, frameId)) {  // CClumpModelInfo::GetFrameFromId
             static int told = 0;
             if (told++ < 5)
@@ -1153,11 +1156,13 @@ game::CVector* __fastcall HookDoorOffsets(void* group, void* edx, game::CVector*
     int anim = kAnims[door];
     int assocGroup = game::CallMethod<0x6E3B00, int>(group, anim);  // CVehicleAnimGroup::GetGroup
     const uint8_t* groups = game::Ref<uint8_t*>(0xB4EA34);         // CAnimManager::ms_aAnimAssocGroups, 0x14 each
-    const uint8_t* g = groups && assocGroup >= 0 ? groups + assocGroup * 0x14 : nullptr;
-    const uint8_t* anims = g ? game::Field<uint8_t*>(g, 4) : nullptr;  // m_Anims, CAnimBlendStaticAssociation 0x14 each
-    uint32_t count = g ? game::Field<uint32_t>(g, 8) : 0, first = g ? game::Field<uint32_t>(g, 0xC) : 0;
+    const uint8_t* g = groups && assocGroup >= 0 ? groups + assocGroup * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14) : nullptr;
+    const uint8_t* anims = g ? game::Field<uint8_t*>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) : nullptr;
+    uint32_t count = g ? game::Field<uint32_t>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_numAssociations", 0x08)) : 0;
+    uint32_t first = g ? game::Field<uint32_t>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_idOffset", 0x0C)) : 0;
     if (anims && (uint32_t)anim >= first && (uint32_t)anim - first < count &&
-        game::Field<void*>(anims + ((uint32_t)anim - first) * 0x14, 0x10))  // its hierarchy
+        game::Field<void*>(anims + ((uint32_t)anim - first) * GAME_CLASS_SIZE("CAnimBlendStaticAssociation", 0x14),
+                           GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendHierarchy", 0x10)))  // its hierarchy
         return g_origDoorOffsets(group, edx, out, door);
     static int told = 0;
     if (told++ < 5)

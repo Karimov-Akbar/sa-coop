@@ -190,8 +190,8 @@ struct Visit {
 void* __cdecl VisitAtomic(void* atomic, void* data) {
     auto* v = (Visit*)data;
     auto* geom = Field<uint8_t*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18));  // RpAtomic::geometry
-    auto* frame = Field<void*>(atomic, 0x04);    // RwObject::parent
-    if (!geom || !frame || !(Field<uint8_t>(atomic, 0x02) & 4)) return atomic;  // rpATOMICRENDER
+    auto* frame = Field<void*>(atomic, GAME_FIELD_OFFSET("RwObject", "parent", 0x04));    // RwObject::parent
+    if (!geom || !frame || !(Field<uint8_t>(atomic, GAME_FIELD_OFFSET("RwObject", "flags", 0x02)) & 4)) return atomic;  // rpATOMICRENDER
     int tris = Field<int32_t>(geom, GAME_FIELD_OFFSET("RpGeometry", "numTriangles", 0x10)), verts = Field<int32_t>(geom, GAME_FIELD_OFFSET("RpGeometry", "numVertices", 0x14));
     auto* tr = Field<uint16_t*>(geom, GAME_FIELD_OFFSET("RpGeometry", "triangles", 0x2C));    // RpTriangle: three vertex indices and the material
     auto* morph = Field<uint8_t*>(geom, GAME_FIELD_OFFSET("RpGeometry", "morphTarget", 0x5C));  // RpMorphTarget[0]

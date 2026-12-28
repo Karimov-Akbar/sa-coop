@@ -235,7 +235,7 @@ void FreeCamera() {
     g_drawn = false;
     if (!g_cam) return;
     if (void* world = Ref<void*>(0xC17038)) Call<0x750F50>(world, g_cam);  // RpWorldRemoveCamera
-    void* frame = Field<void*>(g_cam, 0x04);  // RwObject::parent
+    void* frame = Field<void*>(g_cam, GAME_FIELD_OFFSET("RwObject", "parent", 0x04));  // RwObject::parent
     Call<0x804EF0>(g_cam, nullptr);
     if (frame) Call<0x7F05A0>(frame);
     for (int at : {0x60, 0x64})
@@ -432,7 +432,7 @@ void Draw() {
         m.right = forward.Cross(m.at);
         m.pos = CVector{pair ? (i == 0 ? -half : half) : 0.0f, 0, 0} + g_base;
         m.flags = kOrthonormal;
-        SetFrame(Field<void*>(b.clump, 0x04), m);  // the clump's frame (RwObject::parent)
+        SetFrame(Field<void*>(b.clump, GAME_FIELD_OFFSET("RwObject", "parent", 0x04)), m);  // the clump's frame (RwObject::parent)
         Call<0x4D34F0>(b.clump, dt, true);         // RpAnimBlendClumpUpdateAnimations
         Call<0x7C51D0>(b.hier);                    // RpHAnimHierarchyUpdateMatrices
         // CJ's skin has bones between the clavicles and the upper arms no animation moves: the game turns them after each
@@ -509,7 +509,7 @@ void Draw() {
     g_camDist += (need - g_camDist) * ease;
     g_camSet = true;
     CVector eye = g_camAt + back * g_camDist;
-    SetFrame(Field<void*>(g_cam, 0x04), Facing(g_camAt - eye, eye));
+    SetFrame(Field<void*>(g_cam, GAME_FIELD_OFFSET("RwObject", "parent", 0x04)), Facing(g_camAt - eye, eye));
     float window[2] = {kView, kView};
     Call<0x7EE410>(g_cam, window);  // RwCameraSetViewWindow
 
@@ -517,14 +517,14 @@ void Draw() {
     // the outline, a fill everywhere. The frame's own lights come back after
     void* world = Ref<void*>(0xC17038);
     void* direct = Ref<void*>(0xC886EC);  // pDirect
-    void* lightFrame = direct ? Field<void*>(direct, 0x04) : nullptr;
+    void* lightFrame = direct ? Field<void*>(direct, GAME_FIELD_OFFSET("RwObject", "parent", 0x04)) : nullptr;
     if (!lightFrame || !world) return;
     RwMat savedLight = Field<RwMat>(lightFrame, GAME_FIELD_OFFSET("RwFrame", "modelling", 0x10));
-    uint8_t savedFlags = Field<uint8_t>(direct, 0x02);
+    uint8_t savedFlags = Field<uint8_t>(direct, GAME_FIELD_OFFSET("RwObject", "flags", 0x02));
     RwRGBAReal fill{0.5f, 0.52f, 0.56f, 1.0f}, key{0.85f, 0.8f, 0.72f, 1.0f};
     Call<0x735D50>(&fill);             // SetAmbientColours
     Call<0x735D70>(&key);              // SetDirectionalColours
-    Field<uint8_t>(direct, 0x02) = 1;  // rpLIGHTLIGHTATOMICS (ActivateDirectional)
+    Field<uint8_t>(direct, GAME_FIELD_OFFSET("RwObject", "flags", 0x02)) = 1;  // rpLIGHTLIGHTATOMICS (ActivateDirectional)
     CVector lamp = g_camAt + CVector{std::sin(yaw + 0.4f), std::cos(yaw + 0.4f), 0.7f} * g_camDist;
     SetFrame(lightFrame, Facing(g_camAt - lamp, lamp));
     CVector rim = CVector{std::sin(yaw - 2.0f), std::cos(yaw - 2.0f), 0.5f}.Normalized();  // toward it
@@ -553,7 +553,7 @@ void Draw() {
         g_drawn = true;
     }
     Call<0x7359E0>(world);
-    Field<uint8_t>(direct, 0x02) = savedFlags;
+    Field<uint8_t>(direct, GAME_FIELD_OFFSET("RwObject", "flags", 0x02)) = savedFlags;
     SetFrame(lightFrame, savedLight);
     Call<0x735C40>();  // ReSetAmbientAndDirectionalColours
     // The frame's camera once more, with nothing drawn: the device's target, its view and projection are that camera's

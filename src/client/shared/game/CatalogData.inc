@@ -370,6 +370,7 @@
 {0x00BA1788u, "?OnscnTimer@CUserDisplay@@2VCOnscreenTimer@@A"},  // auto
 {0x00BA1DE8u, "?TotalNumberOfZoneInfos@CTheZones@@2GA"},  // auto
 {0x00BA1DF0u, "?ZoneInfoArray@CTheZones@@2PAVCZoneInfo@@A"},  // auto
+{0x00BA6744u, "?MousePointerStateHelper@@3VCMousePointerStateHelper@@A"},  // catalog_manual.tsv
 {0x00BA86F0u, "?ms_RadarTrace@CRadar@@2PAUsRadarTrace@@A"},  // auto
 {0x00BAA248u, "?vec2DRadarOrigin@CRadar@@2VCVector2D@@A"},  // auto
 {0x00BAA250u, "?RadarBlipSprites@CRadar@@2PAVCSprite2d@@A"},  // auto

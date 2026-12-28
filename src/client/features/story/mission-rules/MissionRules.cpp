@@ -174,7 +174,7 @@ void SendAim() {
     uint16_t now = 0;
     if (CPlayerPed* me = HostMissionRecent(0) ? FindPlayerPed(0) : nullptr) {
         CEntity* target = me->TargetedObject();
-        CPed* ped = target && target->IsPed() ? (CPed*)target : Field<CPed*>(me, 0x79C);
+        CPed* ped = target && target->IsPed() ? (CPed*)target : Field<CPed*>(me, GAME_FIELD_OFFSET("CPlayerPed", "m_pMouseLockOnRecruitPed", 0x79C));
         if (NetPed* np = ped ? Peds::Instance().Find(ped) : nullptr) now = np->netId;
     }
     const CPad* pad = GetPad(0);

@@ -157,8 +157,8 @@ void Scan() {
 
 bool FreeNumber(int m) {
     const uint8_t* si = StreamingInfoOf(m);
-    if (InfoSlot(m) || !si || Field<int16_t>(si, 0) != -1 || Field<int16_t>(si, 2) != -1 || si[6] || Field<uint32_t>(si, 0x0C) ||
-        si[0x10])
+    if (InfoSlot(m) || !si || Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1 || Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02)) != -1 || Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_flags", 0x06)) || Field<uint32_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_cdSize", 0x0C)) ||
+        Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)))
         return false;
     for (auto& [name, o] : g_own)
         if (o.model == m) return false;
@@ -362,7 +362,7 @@ void Unload(const std::string& name, Own& o) {
     uint8_t* si = StreamingInfoOf(o.model);
     // a SetModelIsDeletable of its number puts it into the loaded list, where RemoveLeastUsedModel would read the model info
     // this takes out of the table
-    if (Field<int16_t>(si, 0) != -1) CallMethod<0x4074E0>(si);  // CStreamingInfo::RemoveFromList
+    if (Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1) CallMethod<0x4074E0>(si);  // CStreamingInfo::RemoveFromList
     CallVirtual<8>(o.info);  // CPedModelInfo::DeleteRwObject: the clump, its txd reference, its hit model
     si[6] = 0, si[0x10] = 0;  // no flags, not loaded
     InfoSlot(o.model) = nullptr;

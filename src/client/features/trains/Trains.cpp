@@ -319,7 +319,7 @@ using DummyTrainEngineFn = void(__fastcall*)(void*, void*, void*);
 DummyTrainEngineFn g_origDummyTrainEngine = nullptr;
 void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     g_origDummyTrainEngine(audio, edx, vp);
-    auto* train = Field<CVehicle*>(vp, 0x10);  // cVehicleParams::m_pVehicle
+    auto* train = Field<CVehicle*>(vp, GAME_FIELD_OFFSET("cVehicleParams", "pVehicle", 0x10));  // cVehicleParams::m_pVehicle
     CPlayerPed* me = FindPlayerPed(0);
     if (!Net().Online() || !train || !me || train->Driver() == me) return;  // ours: the game does it right after
     const RemotePlayer* rp = train->Driver() ? Players::Instance().FindByPed(train->Driver()) : nullptr;

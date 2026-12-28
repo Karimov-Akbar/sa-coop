@@ -668,7 +668,7 @@ void SaveSpot() {
     g_spot.area = me->AreaCode();
     // CPed::m_pEnex: the door it came in by (CEntryExit::TransitionFinished sets it, 0x4406DE). The door nearest the room
     // was taken after the reload, and a partner in the Binco of Ganton walked out in Las Venturas (12.11)
-    void* door = g_spot.area != 0 ? game::Field<void*>(me, 0x78C) : nullptr;
+    void* door = g_spot.area != 0 ? game::Field<void*>(me, GAME_FIELD_OFFSET("CPed", "m_pLastEntryExit", 0x78C)) : nullptr;
     uintptr_t inside = door ? game::Ref<uintptr_t>((uintptr_t)door + 0x38) : 0;  // m_pLink
     if (door && game::Ref<int8_t>((uintptr_t)door + 0x32) == 0 && inside && game::Ref<int8_t>(inside + 0x32) == g_spot.area) {
         game::CVector d = game::DoorSpot(door);

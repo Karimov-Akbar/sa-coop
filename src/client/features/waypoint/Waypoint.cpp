@@ -99,7 +99,7 @@ void* TintedWaypoint(const CRGBA& c) {
     }
     made = Call<0x7F37C0, void*>(dst);  // RwTextureCreate
     if (made)  // RwTexture::filterAddressing: the game's addressing, linear (the copy has no mipmaps)
-        Field<uint32_t>(made, 0x50) = (Field<uint32_t>(tex, 0x50) & ~0xFFu) | 2u;
+        Field<uint32_t>(made, GAME_FIELD_OFFSET("RwTexture", "filterAddressing", 0x50)) = (Field<uint32_t>(tex, GAME_FIELD_OFFSET("RwTexture", "filterAddressing", 0x50)) & ~0xFFu) | 2u;
     return made;
 }
 

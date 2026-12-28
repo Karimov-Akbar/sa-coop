@@ -167,7 +167,7 @@ HornStateFn g_origHornState = nullptr;
 void __fastcall HookGetHornState(void* audio, void* edx, bool* on, void* params) {
     g_origHornState(audio, edx, on, params);
     if (*on || !Net().Online()) return;
-    auto* v = Field<CVehicle*>(params, 0x10);  // tVehicleParams::Vehicle
+    auto* v = Field<CVehicle*>(params, GAME_FIELD_OFFSET("cVehicleParams", "pVehicle", 0x10));  // tVehicleParams::Vehicle
     if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv) && nv->hasState)
         *on = (nv->state.flags & VehicleState::F_HORN) != 0;
 }

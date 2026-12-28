@@ -293,7 +293,7 @@ int TakeOffUnknownClothes(CPedClothesDesc& d) {
 // own bones at rest: its skin-to-bone matrices (right, up, at, pos; a bone's origin is -pos in its axes).
 bool ShoulderHelpers(void* clump) {
     void* atomic = clump ? Call<0x734820, void*>(clump) : nullptr;                     // GetFirstAtomic
-    void* skin = atomic ? Call<0x7C7550, void*>(Field<void*>(atomic, 0x18)) : nullptr;  // RpSkinGeometryGetSkin(geometry)
+    void* skin = atomic ? Call<0x7C7550, void*>(Field<void*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18))) : nullptr;  // RpSkinGeometryGetSkin(geometry)
     void* hier = skin ? Call<0x734A40, void*>(clump) : nullptr;                        // GetAnimHierarchyFromSkinClump
     auto* m = hier ? Call<0x7C7810, const float*>(skin) : nullptr;                     // RpSkinGetSkinToBoneMatrices
     int bones = m ? Call<0x7C77E0, int>(skin) : 0;                                     // RpSkinGetNumBones
