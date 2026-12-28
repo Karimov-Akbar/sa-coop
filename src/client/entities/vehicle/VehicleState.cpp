@@ -147,7 +147,7 @@ VehicleState VehicleState::Capture(game::CVehicle* v) {
     int model = v->ModelIndex();
     if (model == 432 || model == 601 || model == 407) {
         s.extras |= X_TURRET;
-        s.turretYaw = game::Field<float>(v, 0x94C);   // CAutomobile::m_fDoomVerticalRotation
+        s.turretYaw = game::Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunOrientation", 0x94C));   // CAutomobile::m_fDoomVerticalRotation
         s.turretPitch = game::Field<float>(v, 0x950);  // m_fDoomHorizontalRotation
     }
     // CBike::ProcessControl works the lean out of the step's sideways speed change (0x6BBA69): a copy's speed is set

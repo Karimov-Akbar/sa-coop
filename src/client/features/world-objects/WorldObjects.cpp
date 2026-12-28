@@ -86,7 +86,7 @@ void FindGates() {
     }
 }
 
-uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, 0x13C); }  // CObject::m_nObjectType: 1 the map's
+uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)); }  // CObject::m_nObjectType: 1 the map's
 CEntity* Dummy(CObject* o) {                                           // CObject::m_pDummyObject: its map entry
     auto* d = Field<CEntity*>(o, 0x170);
     auto* pool = Ref<CPoolHeader*>(0xB744A0);  // CPools::ms_pDummyPool, 0x38 bytes each

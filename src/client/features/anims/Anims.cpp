@@ -111,7 +111,7 @@ void* FindTask(CPed* ped, int type) {
 // partial themselves (KO_*, KD_*: laid over the rest, not the upper body only).
 bool CurrentActivity(CPed* ped, Activity& out) {
     void* named = FindTask(ped, TASK_SIMPLE_NAMED_ANIM);
-    void* script = named ? Field<void*>(named, 0x08) : nullptr;  // CTaskSimpleAnim::m_pAnim, only compared
+    void* script = named ? Field<void*>(named, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_bIsFinished", 0x08)) : nullptr;  // CTaskSimpleAnim::m_pAnim, only compared
     // a knife's kill from behind, either side of it (KILL_KNIFE_PLAYER; KILL_KNIFE_PED_DAMAGE, _DIE): the copy did neither
     // by itself, the attacker's game decides it (Damage.cpp, #125)
     void* stealth = FindTask(ped, TASK_SIMPLE_STEALTH_KILL);
@@ -129,7 +129,7 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     void* groundBlow = fight && Field<int8_t>(fight, 0x25) == 3 ? Field<void*>(fight, 0x1C) : nullptr;
     bool down = false;
     for (int t : kDownTasks) down = down || FindTask(ped, t);
-    int walk = Field<int32_t>(ped, 0x4D4);  // CPed::m_nAnimGroup
+    int walk = Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4));  // CPed::m_nAnimGroup
     // a go-to task walks it (a shop door's walk-in): the copy walks by a stick of its own (Players), and the arm's push of
     // the door (Walk_DoorPartial) goes as an activity that does not hold it
     bool walked = TaskWalks(ped);

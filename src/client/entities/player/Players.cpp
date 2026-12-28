@@ -427,9 +427,9 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     bool player = ped == (CPed*)FindPlayerPed(0) || Players::Instance().FindByPed(ped);
     // the gun's info the task keeps from its start: taken anew each step, as the gun in hand can change while leaning out
     // (PassengerWeaponWheel, the other player's copy following its owner's)
-    if (player) Field<void*>(task, 0x30) = nullptr;  // CTaskSimpleGangDriveBy::m_pWeaponInfo
+    if (player) Field<void*>(task, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_pWeaponInfo", 0x30)) = nullptr;  // CTaskSimpleGangDriveBy::m_pWeaponInfo
     auto gunInHand = [ped] {
-        if (Field<void*>(ped, 0x4F4)) return;  // CPed::m_pWeaponObject
+        if (Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_pWeaponClump", 0x4F4))) return;  // CPed::m_pWeaponObject
         if (int model = WeaponModel(ped->ActiveWeapon().type); model > 0) {
             if (IsModelLoaded(model)) CallMethod<0x5E5ED0>(ped, model);  // CPed::AddWeaponModel
             else RequestModel(model, 0);
@@ -705,7 +705,7 @@ void __fastcall HookPlayerProcessControl(CPlayerPed* self, void* edx) {
         !(rp->state.flags & OnFootState::F_DEAD) &&
         ((rp->state.pad.buttons & PadState::B_RS1) || std::fabs(WrapAngle(rp->state.rotation - self->CurrentRotation())) > 0.8f))
         self->CurrentRotation() = self->AimingRotation() = rp->state.rotation;
-    Field<bool*>(self, 0x500) = nullptr;  // CPed::m_pGogglesState: taking its goggles off must not switch ours off
+    Field<bool*>(self, GAME_FIELD_OFFSET("CPed", "m_pbGogglesEffect", 0x500)) = nullptr;  // CPed::m_pGogglesState: taking its goggles off must not switch ours off
 }
 
 // A player's gun on foot fires after the frame's processing (CTaskSimpleUseGun::SetPedPosition from
@@ -1048,7 +1048,7 @@ void __fastcall HookRemoveWeaponEnter(CPed* ped, void* edx, int jetpack) {
             w.ammoTotal > 0 && w.type != 28 && w.type != 29 && w.type != 32)  // not the Uzi, MP5, Tec-9
             playerInfo = CallMethod<0x609FF0, void*>(ped);  // CPlayerPed::GetPlayerInfoForThisPlayerPed
     }
-    uint8_t canDriveBy = playerInfo ? Field<uint8_t>(playerInfo, 0x153) : 0;  // CPlayerInfo::m_bCanDoDriveBy
+    uint8_t canDriveBy = playerInfo ? Field<uint8_t>(playerInfo, GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) : 0;  // CPlayerInfo::m_bCanDoDriveBy
     if (playerInfo) Field<uint8_t>(playerInfo, 0x153) = 0;
     g_origRemoveWeaponEnter(ped, edx, jetpack);
     if (playerInfo) {
@@ -1123,7 +1123,7 @@ void FillCommon(OnFootState& st, CPlayerPed* me) {
     c.useMouse3rd = cam::UseMouse3rdPerson() != 0;
     const auto* look = (const uint8_t*)(cam::Active() + 0x08);  // CCam::m_bLookingLeft, m_bLookingRight
     c.lookLeft = look[0] != 0, c.lookRight = look[1] != 0;
-    c.driveByOff = !Field<uint8_t>(PlayerInfo(0), 0x153);  // CPlayerInfo::m_bCanDoDriveBy
+    c.driveByOff = !Field<uint8_t>(PlayerInfo(0), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153));  // CPlayerInfo::m_bCanDoDriveBy
     c.chairX = cam::CrosshairMultX();
     c.chairY = cam::CrosshairMultY();
 }
@@ -1490,7 +1490,7 @@ bool Players::SetModel(CPlayerPed* ped, int model) {
     // a special character's and an own skin's are not asked for: the one has another file in each game, the other none
     bool special = (model >= 290 && model <= 299) || skin::IsOwn(model);
     if (model != 0 && (!IsPedModel(model) || (special ? !IsModelLoaded(model) : !LoadModelNow(model)))) return false;
-    int32_t walk = Field<int32_t>(ped, 0x4D4);  // CPed::m_nAnimGroup
+    int32_t walk = Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4));  // CPed::m_nAnimGroup
     // The copy's tasks hold animations of the old clump (a car door's, a fight's, the look-at's bones) and touched them
     // freed later: SET_PLAYER_MODEL is for an idle player. Flushed first, out of a car first (the flush takes the drive
     // task, the next state seats it again).
@@ -1500,9 +1500,9 @@ bool Players::SetModel(CPlayerPed* ped, int model) {
     }
     CallMethod<0x601640>(ped->Intelligence(), true);  // CPedIntelligence::FlushImmediately
     CallVirtual<8>(ped);                        // CEntity::DeleteRwObject
-    Field<uint16_t>(ped, 0x22) = 0xFFFF;        // CEntity::m_nModelIndex: SetModelIndex rebuilds only a new one
+    Field<uint16_t>(ped, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)) = 0xFFFF;        // CEntity::m_nModelIndex: SetModelIndex rebuilds only a new one
     CallVirtual<5>(ped, (uint32_t)model);       // CPed::SetModelIndex
-    Field<int32_t>(ped, 0x4D4) = walk;  // CPlayerPed::ProcessAnimGroups gives the model's own next frame (UsesModelWalk)
+    Field<int32_t>(ped, GAME_FIELD_OFFSET("CPlayerPed", "m_motionAnimGroup", 0x4D4)) = walk;  // CPlayerPed::ProcessAnimGroups gives the model's own next frame (UsesModelWalk)
     // Our voice: the game makes a ped's speech once, CJ's in CPlayerPed's constructor, and in a skin we spoke as CJ (11.11,
     // the players' wish). Made anew from the model, as a ped of it has (CAEPedSpeechAudioEntity::Initialise: its voice type
     // and voice, and its sex from its ped type); CJ's again on model 0. A model with no voice keeps the one we had.
@@ -1660,7 +1660,7 @@ void Players::SpawnRemote(RemotePlayer& rp) {
     memcpy(g_copyData[rp.id], SlotData(), kPlayerDataSize);
     ped->PlayerData() = g_copyData[rp.id];
     rp.canDriveBy = 1;
-    uint32_t& group = Field<uint32_t>(ped->PlayerData(), 0x38);  // CPlayerPedData::m_nPlayerGroup
+    uint32_t& group = Field<uint32_t>(ped->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_PlayerGroup", 0x38));  // CPlayerPedData::m_nPlayerGroup
     if (g_copyGroup < 0) g_copyGroup = (int)group;
     else if ((int)group != g_copyGroup) Call<0x5FB870>((int)group), group = (uint32_t)g_copyGroup;  // CPedGroups::RemoveGroup
     Cmd(0x00A1).I(handle).F(p.x).F(p.y).F(p.z - 1.0f).Run();  // SET_CHAR_COORDINATES (feet)
@@ -2108,7 +2108,7 @@ void Players::ApplyState(RemotePlayer& rp) {
         rp.doorArea = st.area;
         rp.doorPed = ped;
         void* door = StreetDoorOf(st.area, st.pos, rp.streetPos);
-        Field<void*>(ped, 0x78C) = door;  // CPed::m_pEnex
+        Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_pLastEntryExit", 0x78C)) = door;  // CPed::m_pEnex
         LOGD("Remote player %d is in area %d: its door %.8s", rp.id, st.area, door ? (const char*)door : "-");
     }
     if (st.area == 0 && rp.doorArea != 0) rp.doorArea = 0, Field<void*>(ped, 0x78C) = nullptr;
@@ -2286,7 +2286,7 @@ void Players::ApplyState(RemotePlayer& rp) {
             rp.aboardTask = task;
         }
         if (CMatrix* m = on->Matrix(); m && NowMs() - rp.aboardOffMs > 3000) {
-            const CVector& o = Field<CVector>(ped, 0x76C);  // CPed::m_vecTurretOffset
+            const CVector& o = Field<CVector>(ped, GAME_FIELD_OFFSET("CPed", "m_vecAttachOffset", 0x76C));  // CPed::m_vecTurretOffset
             CVector place = m->pos + m->right * o.x + m->forward * o.y + m->up * o.z;
             if (float off = (ped->GetPosition() - place).Length(); off > 1.0f) {
                 rp.aboardOffMs = NowMs();
@@ -2404,7 +2404,7 @@ void Players::GroupRides(CPlayerPed* me) {
     m_rideCar = car;
     void* pd = ride && now - m_rideSinceMs >= 3000 ? me->PlayerData() : nullptr;
     if (!pd || (Field<uint32_t>(pd, 0x34) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
-    uint32_t id = Field<uint32_t>(pd, 0x38);                        // CPlayerPedData::m_nPlayerGroup
+    uint32_t id = Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_PlayerGroup", 0x38));                        // CPlayerPedData::m_nPlayerGroup
     if (id >= 8 || !Ref<uint8_t>(0xC098E0 + id)) return;             // CPedGroups::ms_activeGroups
     uintptr_t group = 0xC09920 + id * 0x2D4;                         // CPedGroups::ms_groups
     if (!Ref<uint8_t>(group + 0x04)) return;                         // CPedGroup::m_bMembersEnterLeadersVehicle
@@ -2439,12 +2439,12 @@ void Players::PassengerWeaponWheel(CPlayerPed* me) {
     if (!PassengerAiming() || pad->DisablePlayerControls || pad->bDisablePlayerCycleWeapon) return;
     bool prev = pad->NewState.DPadUp && !pad->OldState.DPadUp, next = pad->NewState.DPadDown && !pad->OldState.DPadDown;
     if (prev == next) return;
-    int cur = Field<int8_t>(me, 0x718);  // CPed::m_nActiveWeaponSlot
+    int cur = Field<int8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nCurrentWeapon", 0x718));  // CPed::m_nActiveWeaponSlot
     for (int i = 1; i < 13; ++i) {
         const CWeapon& w = me->Weapons()[((cur + (next ? i : -i)) % 13 + 13) % 13];
         if (!DriveByGun(w.type, true) || w.ammoTotal <= 0) continue;  // rounds left
         CallMethod<0x5E6280>(me, (int)w.type);  // CPed::SetCurrentWeapon: its model in hand, the old one away
-        Field<int32_t>(me, 0x70C) = 55;         // CPed::m_nSavedWeapon: none, the chosen gun stays after getting out
+        Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)) = 55;         // CPed::m_nSavedWeapon: none, the chosen gun stays after getting out
         LOGI("Passenger's gun: %d", (int)w.type);
         return;
     }
@@ -2488,8 +2488,8 @@ static bool SwimToSeat(CPlayerPed* me, CVehicle* v, int seat) {
     CallMethod<0x640340>(task, v, door, false);  // CTaskComplexEnterCarAsPassenger: its door as the seat, as the script's
     CVector at;
     Call<0x64E740, CVector*>(&at, v, door);  // CCarEnterExit::GetPositionToOpenCarDoor
-    Field<CVector>(swim, 0x14) = at;          // CTaskSimpleSwim::m_vecPos
-    Field<uint32_t>(swim, 0x58) = 5000;       // CTaskSimpleSwim::m_nTimeStep
+    Field<CVector>(swim, GAME_FIELD_OFFSET("CTaskSimpleSwim", "m_vecTargetPos", 0x14)) = at;          // CTaskSimpleSwim::m_vecPos
+    Field<uint32_t>(swim, GAME_FIELD_OFFSET("CTaskSimpleSwim", "m_nSwimTimer", 0x58)) = 5000;       // CTaskSimpleSwim::m_nTimeStep
     CallMethod<0x681AF0>((uint8_t*)mind + 4, task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
     LOGI("G in water: swimming to door %d of model %d for seat %d", door, model, seat);
     return true;
@@ -2799,7 +2799,7 @@ void Players::TakeWheelForScript(CPlayerPed* me) {
     void* task = v && v->Driver() != me && me->Intelligence()
                      ? CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, TASK_CAR_DRIVE_TO_POINT)  // FindActiveTaskByType
                      : nullptr;
-    NetVehicle* nv = task && Field<CVehicle*>(task, 0x0C) == v ? Vehicles::Instance().Find(v) : nullptr;  // CTaskComplexCarDrive::m_Veh
+    NetVehicle* nv = task && Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexCarDrive", "m_pVehicle", 0x0C)) == v ? Vehicles::Instance().Find(v) : nullptr;  // CTaskComplexCarDrive::m_Veh
     if (!nv) {
         m_wheelAskMs = 0;
         return;
@@ -2871,7 +2871,7 @@ void Players::SendLocalState() {
                (HasJetpack(me) ? OnFootState::F_JETPACK : 0) |
                (me->Health() <= 0.0f ? OnFootState::F_DEAD : 0) |
                (me->InVehicle() && me->Vehicle() && me->Vehicle()->IsTrain() ? OnFootState::F_IN_TRAIN : 0) |
-               (Field<int32_t>(me, 0x740) == kCellphone ? OnFootState::F_PHONE : 0) |  // CPed::m_nWeaponModelId
+               (Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "WeaponModelInHand", 0x740)) == kCellphone ? OnFootState::F_PHONE : 0) |  // CPed::m_nWeaponModelId
                (TaskWalks(me) ? OnFootState::F_TASK_WALK : 0) |
                // CPedIntelligence::GetTaskSwim: the others put theirs by us at the surface (UpToSurface)
                (me->Intelligence() && CallMethod<0x601070, void*>(me->Intelligence()) ? OnFootState::F_SWIMMING : 0);
@@ -2895,7 +2895,7 @@ void Players::SendLocalState() {
     c.useMouse3rd = cam::UseMouse3rdPerson() != 0;
     const auto* look = (const uint8_t*)(cam::Active() + 0x08);  // CCam::m_bLookingLeft, m_bLookingRight
     c.lookLeft = look[0] != 0, c.lookRight = look[1] != 0;
-    c.driveByOff = !Field<uint8_t>(PlayerInfo(0), 0x153);  // CPlayerInfo::m_bCanDoDriveBy
+    c.driveByOff = !Field<uint8_t>(PlayerInfo(0), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153));  // CPlayerInfo::m_bCanDoDriveBy
     c.chairX = cam::CrosshairMultX();
     c.chairY = cam::CrosshairMultY();
 

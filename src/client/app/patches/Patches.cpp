@@ -334,7 +334,7 @@ VoidFn g_origMotionAnims = nullptr;
 void __cdecl HookRequestMotionGroupAnims() {
     g_origMotionAnims();
     game::CPlayerPed* me = game::FindPlayerPed(0);
-    int group = me ? game::Field<int32_t>(me, 0x4D4) : 0;  // CPed::m_nAnimGroup
+    int group = me ? game::Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)) : 0;  // CPed::m_nAnimGroup
     const char* block = group == 55 ? "fat" : group == 56 ? "muscular" : nullptr;  // ANIM_GROUP_FAT, ANIM_GROUP_MUSCULAR
     if (int i = block ? game::Call<0x4D3990, int>(block) : -1; i >= 0)  // CAnimManager::GetAnimationBlockIndex
         game::RequestModel(game::IfpBase() + i, 2 | 0x10);                 // GAME_REQUIRED, PRIORITY_REQUEST
@@ -722,9 +722,9 @@ StencilForObjectFn g_origStencilForObject = nullptr;
 bool __cdecl HookStencilForObject(void* shadow, void* arg) {
     auto* owner = *(game::CEntity**)shadow;                                  // CStencilShadowObject::m_pOwner
     void* col = owner ? game::CallMethod<0x535300, void*>(owner) : nullptr;  // CEntity::GetColModel
-    auto* data = col ? game::Field<uint8_t*>(col, 0x2C) : nullptr;           // CColModel::m_pColData
+    auto* data = col ? game::Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;           // CColModel::m_pColData
     if (data) {
-        auto* verts = game::Field<uint8_t*>(data, 0x28);  // CCollisionData::m_pShadowVertices
+        auto* verts = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pTriCompressedShadVectorArray", 0x28));  // CCollisionData::m_pShadowVertices
         auto* tris = game::Field<uint8_t*>(data, 0x2C);   // m_pShadowTriangles
         bool inside = verts > data && tris > data && verts - data < 0x100000 && tris - data < 0x100000;
         if (!inside || game::Field<uint32_t>(data, 0x20) != game::Field<uint16_t>(shadow, 4)) return false;  // m_nNumShadowTriangles
@@ -812,7 +812,7 @@ game::CVehicle* __cdecl HookCreateCarForScript(int model, game::CVector pos, uin
     // out): each game makes its own, and the copies of the other game's stood inside them and blew up (30.10).
     // Its code lies outside main.scm's space and it is not a streamed script (m_bIsExternal), as in #36.
     if (v && s && !game::Field<uint8_t>(s, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7))) {
-        auto* ip = game::Field<uint8_t*>(s, 0x14);  // CRunningScript::m_pCurrentIP
+        auto* ip = game::Field<uint8_t*>(s, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // CRunningScript::m_pCurrentIP
         if (ip < (uint8_t*)game::addr::ScriptSpace || ip >= (uint8_t*)game::addr::ScriptSpace + 200000 + 69000)
             Vehicles::Instance().KeepLocal(v);
     }
@@ -920,7 +920,7 @@ bool FreeIfDead(void* o) {
     if (off < 0 || off % game::kObjectPoolElemSize || i >= pool->size || pool->byteMap[i] < 0) return false;
     static int told = 0;
     if (told++ < 5) {
-        const auto& at = game::Field<game::CVector>(o, 0x04);  // CPlaceable::m_placement: where it was made, at least
+        const auto& at = game::Field<game::CVector>(o, GAME_FIELD_OFFSET("CPlaceable", "m_transform", 0x04));  // CPlaceable::m_placement: where it was made, at least
         LOGW("A destroyed object (model %d, type %d, handle %d, near %.0f %.0f %.0f) was left in the object pool: its slot "
              "given back", game::Field<int16_t>(o, 0x22), game::Field<uint8_t>(o, 0x13C), (i << 8) | (pool->byteMap[i] & 0x7F),
              at.x, at.y, at.z);
@@ -1036,8 +1036,8 @@ AddUpgradeFn g_origAddUpgrade = nullptr;
 void __fastcall HookAddUpgrade(game::CVehicle* v, void* edx, int model, int kind) {
     int16_t carModel = game::Field<int16_t>(v, 0x22);
     void* mi = carModel >= 0 && carModel < game::ModelCount() ? ((void**)game::ModelInfoTable())[carModel] : nullptr;
-    auto* structure = mi ? game::Field<uint8_t*>(mi, 0x5C) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
-    void* clump = game::Field<void*>(v, 0x18);                         // CEntity::m_pRwClump
+    auto* structure = mi ? game::Field<uint8_t*>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
+    void* clump = game::Field<void*>(v, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18));                         // CEntity::m_pRwClump
     if (structure && clump && kind >= 0 && kind < 18) {               // CVehicleStructure::m_aUpgrades[18] at +0xB4
         int frameId = game::Field<int32_t>(structure, 0xB4 + kind * 0x20 + 0x1C);
         if (!game::Call<0x4C53C0, void*>(clump, frameId)) {  // CClumpModelInfo::GetFrameFromId

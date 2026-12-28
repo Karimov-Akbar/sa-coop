@@ -236,7 +236,7 @@ void* PedAnimation(const char* name) { return Call<0x4D42F0, void*>(name, (void*
 // out (HookSetCutsceneAnim). The standing's pose is the one these bones are bound in: the jaw's exactly, the chest's
 // within 8 degrees, the brows' within 16 as in the game's own play (checked on the packs' and the game's models)
 void WriteFace(void* o) {
-    auto* clump = Field<uint8_t*>(o, 0x18);  // CEntity::m_pRwObject
+    auto* clump = Field<uint8_t*>(o, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18));  // CEntity::m_pRwObject
     auto* data = clump && clump[0] == 2 ? Field<uint8_t*>(clump, Ref<uint32_t>(kClumpOffset)) : nullptr;
     void* rest = PedAnimation("IDLE_stance");
     void* talk = PedAnimation("factalk");
@@ -333,7 +333,7 @@ void __fastcall HookCsPreRender(void* o, void* edx) {
     g_origCsPreRender(o, edx);  // the hierarchy's matrices
     if (!cj || !g_csShoulders) return;
     if (void* clump = Field<void*>(o, 0x18)) Call<0x5DF560>(clump);  // CPed::ShoulderBoneRotation, as CSPLAY's
-    Field<uint32_t>(o, 0x1C) |= 0x00800000;  // CEntity::m_bDontUpdateHierarchy: the turned shoulders stay this frame
+    Field<uint32_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x00800000;  // CEntity::m_bDontUpdateHierarchy: the turned shoulders stay this frame
 }
 
 uint64_t g_retryMs = 0;

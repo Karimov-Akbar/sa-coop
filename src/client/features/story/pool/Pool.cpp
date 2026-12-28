@@ -300,7 +300,7 @@ void SendObjects() {
         // Shown as here. The aiming line's ten small cue balls (347@, SET_OBJECT_SCALE 0.3) are made anew each frame and
         // have no model in place yet when sent: asked for one too, they went out hidden and the second player aimed
         // with no line (30.10). Their size goes in bits 2-7 of the look, in 32nds (older games read bits 0-1).
-        int scale = std::clamp((int)std::lround(Field<float>(o, 0x15C) * 32.0f), 1, 63);  // CObject::m_fScale
+        int scale = std::clamp((int)std::lround(Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) * 32.0f), 1, 63);  // CObject::m_fScale
         Entry x{(uint8_t)i, (uint16_t)o->ModelIndex(), o->GetPosition(), {0, 0, 0, 1},
                 (uint8_t)((o->IsVisible() ? 1 : 0) | (h == theirCue ? 2 : 0) | (scale << 2))};
         // its matrix (CPlaceable), as the other copies of objects go (Props, Objects). GET_OBJECT_QUATERNION read the
@@ -650,7 +650,7 @@ void ReadObjects(Reader& r) {
         // in the area our player is in, at the owner's table: the opponent's area the view brings can be the street's (a
         // script's person keeps area 0), and the balls were made, shown and never seen in the bar (28.10, twice)
         if (int area = Ref<int32_t>(0xB72914); o->AreaCode() != area) Cmd(0x0566).I(m.handle).I(area).Run();  // CGame::currArea, SET_OBJECT_AREA_VISIBLE
-        Field<float>(o, 0x15C) = scale;  // CObject::m_fScale, applied by CObject::PreRender
+        Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) = scale;  // CObject::m_fScale, applied by CObject::PreRender
         if (held) continue;  // our hand places and shows it
         uint64_t now = NowMs();
         CVector at, to{p.x, p.y, p.z};

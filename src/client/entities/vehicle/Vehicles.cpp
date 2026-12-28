@@ -265,7 +265,7 @@ VehicleSpawn Vehicles::SpawnOf(const NetVehicle& nv) const {
     sp.lockState = (uint8_t)v->DoorLock();
     sp.script = nv.createdByUs ? nv.script : v->CreatedBy() == VEHICLE_CREATED_MISSION;
     sp.owned = (Field<uint8_t>(v, 0x42A) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
-    sp.extras[0] = Field<int8_t>(v, 0x438), sp.extras[1] = Field<int8_t>(v, 0x439);  // CVehicle::m_anExtras
+    sp.extras[0] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp1", 0x438)), sp.extras[1] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp2", 0x439));  // CVehicle::m_anExtras
     return sp;
 }
 
@@ -975,7 +975,7 @@ void ApplyHydraulics(CVehicle* v, const VehicleState& st) {
         wheel[3] = std::max(0.0f, rr);
     }
     bool active = st.misc != 0 || wheel[0] + wheel[1] + wheel[2] + wheel[3] > 0.0f;
-    int8_t slot = Field<int8_t>(v, 0x48B);  // CVehicle::m_vehicleSpecialColIndex
+    int8_t slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // CVehicle::m_vehicleSpecialColIndex
     if (active && slot < 0 && CallMethod<0x6DF3D0, bool>(v)) slot = Field<int8_t>(v, 0x48B);  // GetSpecialColModel
     if (slot >= 0 && slot < 4) memcpy((void*)(0xC1CB60 + (uintptr_t)slot * 0x28 + 0x18), wheel, sizeof(wheel));
 }
@@ -1086,9 +1086,9 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     // (often still driving) and stayed a wreck. It burns and smokes here as there, and blows up with it (F_WRECKED).
     int type = v->VehicleSubClass();
     if (type == VEHICLE_TYPE_BIKE || type == VEHICLE_TYPE_BMX)
-        Field<float>(v, 0x7BC) = std::min(Field<float>(v, 0x7BC), 4000.0f);  // CBike::m_BlowUpTimer
+        Field<float>(v, GAME_FIELD_OFFSET("CBike", "m_BlowUpTimer", 0x7BC)) = std::min(Field<float>(v, GAME_FIELD_OFFSET("CBike", "m_BlowUpTimer", 0x7BC)), 4000.0f);  // CBike::m_BlowUpTimer
     else if (type != VEHICLE_TYPE_BOAT && type != VEHICLE_TYPE_TRAIN)
-        Field<float>(v, 0x8E4) = std::min(Field<float>(v, 0x8E4), 4000.0f);  // CAutomobile::m_fBurnTimer
+        Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "m_BlowUpTimer", 0x8E4)) = std::min(Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "m_BlowUpTimer", 0x8E4)), 4000.0f);  // CAutomobile::m_fBurnTimer
     if (nv.hasLook && NowMs() - nv.lookCheckMs >= 500) {
         nv.lookCheckMs = NowMs();
         ApplyLook(nv);
@@ -1096,7 +1096,7 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     // its nitro burns in its owner's game: NitrousControl (HookNitrousControl shows the flames) runs only for a car with
     // nitro in it (bNosInst), and a copy may have no bottle (a phone's look sends none, 08.12): it has the flag meanwhile
     if (type <= VEHICLE_TYPE_QUAD) {
-        uint32_t& handling = Field<uint32_t>(v, 0x38C);  // CVehicle::m_nHandlingFlagsIntValue
+        uint32_t& handling = Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C));  // CVehicle::m_nHandlingFlagsIntValue
         bool burns = (st.extras & VehicleState::X_NITRO) != 0;
         if (burns && !(handling & 0x80000)) {
             handling |= 0x80000;
@@ -1120,7 +1120,7 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     v->Health() = st.health;
     v->SetEngineOn((st.flags & VehicleState::F_ENGINE) != 0);
     v->SetSiren((st.flags & VehicleState::F_SIREN) != 0);
-    int16_t alarm = Field<int16_t>(v, 0x45C);  // CVehicle::m_nAlarmState: a car alarm keeps its time in the horn counter
+    int16_t alarm = Field<int16_t>(v, GAME_FIELD_OFFSET("CVehicle", "CarAlarmState", 0x45C));  // CVehicle::m_nAlarmState: a car alarm keeps its time in the horn counter
     if (alarm == 0 || alarm == -1) Field<uint32_t>(v, 0x514) = (st.flags & VehicleState::F_HORN) ? 1 : 0;  // the siren's yelp asks it
     ApplyParts(v, st);
     ApplyHydraulics(v, st);
@@ -1176,7 +1176,7 @@ void Vehicles::OnPreProcess() {
 void Vehicles::SendState(NetVehicle& nv) {
     VehicleState st = VehicleState::Capture(nv.veh);
     st.time = (uint32_t)NowMs();
-    if (CVehicle* t = Field<CVehicle*>(nv.veh, 0x4C4))  // CVehicle::m_pTowingVehicle: the other game hooks its copies too
+    if (CVehicle* t = Field<CVehicle*>(nv.veh, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)))  // CVehicle::m_pTowingVehicle: the other game hooks its copies too
         if (NetVehicle* tn = Find(t)) {
             st.extras |= VehicleState::X_TOW;
             st.tower = tn->netId;
@@ -1270,7 +1270,7 @@ void Vehicles::ReleaseKeptCar() {
 // keeps it held (it would wake it). A car with somebody else of ours in it (traffic) is the game's own business (its
 // ghost mode). The game holds its own mission entities so (m_bIsStaticWaitingForCollision).
 void Vehicles::HoldCarsWithoutGround() {
-    auto frozen = [](CVehicle* v) { return (Field<uint32_t>(v, 0x40) & 0x2000) != 0; };  // CPhysical::bDontApplySpeed
+    auto frozen = [](CVehicle* v) { return (Field<uint32_t>(v, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)) & 0x2000) != 0; };  // CPhysical::bDontApplySpeed
     CPlayerPed* me = FindPlayerPed(0);
     auto oursInside = [me](CVehicle* v) { return me && me->InVehicle() && me->Vehicle() == v; };
     auto peopleInside = [](CVehicle* v) {  // anyone but the players (their copies included)
@@ -1378,7 +1378,7 @@ void Vehicles::OnPostProcess() {
         // and fire lagged 2 s behind
         if (speed > 0.1f || std::fabs(nv.veh->Health() - nv.sentHealth) >= 1.0f) nv.lastChangeMs = now;
         bool active = now - nv.lastChangeMs < 3000;
-        bool towed = Field<CVehicle*>(nv.veh, 0x4C4) != nullptr;  // CVehicle::m_pTowingVehicle
+        bool towed = Field<CVehicle*>(nv.veh, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) != nullptr;  // CVehicle::m_pTowingVehicle
         uint64_t interval = towed ? 50 : active ? 100 : 2000;
         if (now - nv.lastSendMs >= interval) {
             nv.lastSendMs = now;

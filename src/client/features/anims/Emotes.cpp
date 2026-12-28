@@ -692,7 +692,7 @@ void Update() {
             if (!t && NowMs() - g_run.sinceMs < 400) return;  // the script command's task comes with CJ's next events
             if (!t) return End(true, true);                   // a hit, a fall: the game's
             if (react) return StopByPlayer(me);
-            void* a = Field<void*>(t, 0x08);  // CTaskSimpleAnim::m_pAnim
+            void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_bIsFinished", 0x08));  // CTaskSimpleAnim::m_pAnim
             if (a && anim::CurrentTime(a) >= anim::TotalTime(anim::Hierarchy(a)) - 0.02f) {
                 g_run.stage = Run::MAIN;
                 PlayStage(me, g_run.main, g_run.flags & LOOP, g_run.flags & HOLD);

@@ -39,8 +39,8 @@ constexpr int kTrainModels[] = {449, 537, 538, 569, 570, 590};  // tram, freight
 constexpr float kOwnRandomFrom = 220.0f;
 constexpr float kSendWithin = 300.0f;  // a train is sent this near another player (a copy goes 3 s after the last state)
 
-float& Speed(CVehicle* t) { return Field<float>(t, 0x5A4); }         // CTrain::m_fTrainSpeed
-float& RailDistance(CVehicle* t) { return Field<float>(t, 0x5A8); }  // CTrain::m_fCurrentRailDistance
+float& Speed(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "LinearSpeed", 0x5A4)); }         // CTrain::m_fTrainSpeed
+float& RailDistance(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "PositionOnTrack", 0x5A8)); }  // CTrain::m_fCurrentRailDistance
 uint16_t Flags(CVehicle* t) { return Field<uint16_t>(t, 0x5B8); }
 int8_t Track(CVehicle* t) { return Field<int8_t>(t, 0x5C0); }
 CVehicle* NextCarriage(CVehicle* t) { return Field<CVehicle*>(t, 0x5D4); }
@@ -338,8 +338,8 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     CPad* pad = GetPad(0);
     CPad keep = *pad;
     pad->NewState = rp->padNew, pad->OldState = rp->padOld, pad->DisablePlayerControls = 0;
-    Field<uint16_t>(pad, 0x10A) = 0;  // CPad::Mode: its buttons come in the game's own control set (Players: OwnPad)
-    uint8_t& status = Field<uint8_t>(train, 0x36);  // CEntity::m_nStatus in the high 5 bits: STATUS_PLAYER is 0
+    Field<uint16_t>(pad, GAME_FIELD_OFFSET("CPad", "Mode", 0x10A)) = 0;  // CPad::Mode: its buttons come in the game's own control set (Players: OwnPad)
+    uint8_t& status = Field<uint8_t>(train, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36));  // CEntity::m_nStatus in the high 5 bits: STATUS_PLAYER is 0
     uint8_t was = status;
     status &= 7;
     CallMethod<0x500AB0>(audio, vp);  // ProcessPlayerTrainBrakes

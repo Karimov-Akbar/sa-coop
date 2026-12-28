@@ -1541,7 +1541,7 @@ void Revive(CPlayerPed* me, const RemotePlayer& rp) {
         me->PedFlags() &= ~0x100u;  // bInVehicle
     }
     me->Health() = (float)PlayerInfos()[0].maxHealth;
-    Field<int32_t>(me, 0x750) = 0;                   // CPed::m_nDeathTimeMS
+    Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nTimeOfDeath", 0x750)) = 0;                   // CPed::m_nDeathTimeMS
     me->Flags() = (me->Flags() | 0x80u) & ~0x800u;  // bIsVisible, not bRemoveFromWorld
     if (me->PedFlags() & 0x8000u) {                  // a katana took the head (as HookRestorePlayer)
         me->PedFlags() &= ~0x8000u;
@@ -1717,7 +1717,7 @@ void ApplyPersonsOnCars() {
             // A player's copy goes on as a mission's person does. As a player it took the game's player branch
             // (CPed::AttachPedToEntity), which sets this game's camera to the gunner's (CCamera::SetNewPlayerWeaponMode): the
             // partner had the host's crosshair at the start marker of "The Da Nang Thang" ("Reuniting the Families" too, 28.10)
-            int32_t& type = Field<int32_t>(p, 0x598);  // CPed::m_nPedType: 0 and 1 are the players
+            int32_t& type = Field<int32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedType", 0x598));  // CPed::m_nPedType: 0 and 1 are the players
             int32_t was = type;
             if (it->kind == 3) type = 4;  // PED_TYPE_CIVMALE
             if (it->on)
@@ -2023,7 +2023,7 @@ bool LocateOfNobody(void* script, uint16_t op) {
     for (const Kind& k : kKinds)
         if (op >= k.first && op <= k.last) kind = &k;
     if (!kind) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);  // CRunningScript::m_pCurrentIP: at the parameters
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // CRunningScript::m_pCurrentIP: at the parameters
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)(kind->other ? 2 : 1));  // CRunningScript::CollectParameters: the handles
     int handle = Ref<int32_t>(0xA43C78), other = Ref<int32_t>(0xA43C7C);  // CTheScripts::ScriptParams
@@ -2306,7 +2306,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         MemoryOfNothing(script, (uint16_t)command) || StartOfOwnStory(script, (uint16_t)command) ||
         rules::SkipCommand(script, (uint16_t)command))
         return 0;
-    const uint8_t* ip = Field<uint8_t*>(script, 0x14) - 2;  // CRunningScript::m_pCurrentIP: past the command's opcode
+    const uint8_t* ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) - 2;  // CRunningScript::m_pCurrentIP: past the command's opcode
     uint16_t op = (uint16_t)command;
     // the partner's camera came back to the player in the middle of the host's cutscene ("Fender Ketchup", 30.10): who
     // switches it here is still unknown (SWITCH_WIDESCREEN, RESTORE_CAMERA, RESTORE_CAMERA_JUMPCUT, MISSION_HAS_FINISHED)
@@ -2318,7 +2318,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
                     StoryMission(script);  // GIVE_PLAYER_CLOTHES_OUTSIDE_SHOP, GIVE_PLAYER_CLOTHES, BUILD_PLAYER_MODEL
     if (dressing && op != 0x070D && !g_lookBaseSet)
         memcpy(g_lookBase, FindPlayerPed(0)->ClothesDesc(), sizeof g_lookBase), g_lookBaseSet = true;
-    uint8_t cond = Field<uint8_t>(script, 0xC5);     // CRunningScript::m_bCondResult
+    uint8_t cond = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5));     // CRunningScript::m_bCondResult
     uint16_t andOr = Field<uint16_t>(script, 0xD0);  // m_nLogicalOp
     // TRUCK's ADD_BLIP_FOR_COORD of the drop into 76@: with the trailer off the cab as its player got in, its second
     // stage starts with the trailer lost and hooking it up adds the blip once more. The first one stayed on both maps for

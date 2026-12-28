@@ -506,7 +506,7 @@ PedSyncState Peds::Capture(NetPed& np) {
     s.area = AreaOf(ped);
     s.flags = (IsPedDead(ped) ? PedSyncState::F_DEAD : 0) | (ped->IsDucking() ? PedSyncState::F_DUCKING : 0) |
               (ped->PedFlags() & (1u << 29) ? PedSyncState::F_NO_DRAG : 0);  // CPed::bDontDragMeOutCar
-    s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, 0x4D4), 0, 0xFE);  // CPed::m_nAnimGroup
+    s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 0, 0xFE);  // CPed::m_nAnimGroup
     s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
 
     // guns: shots show up as the clip emptying (the gun task fires on its own schedule), on foot and out of a car
@@ -1298,7 +1298,7 @@ void Peds::ApplyMirror(NetPed& np) {
     // A cop holds a pistol the police way, in both hands (CPed::GetWeaponSkill: WEAPSKILL_COP for a pistol of a
     // PED_TYPE_COP), and the copy of a cop is a civilian here (it must not count as police): it held it in one hand.
     // Only the pistol has that skill.
-    if (np.pedType == PED_TYPE_COP) Field<uint8_t>(ped, 0x72C) = ped->ActiveWeapon().type == 22 ? 3 : 1;  // CPed::m_nWeaponSkill
+    if (np.pedType == PED_TYPE_COP) Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nWeaponSkill", 0x72C)) = ped->ActiveWeapon().type == 22 ? 3 : 1;  // CPed::m_nWeaponSkill
 
     // the copy here of what the owner's ped aims at (the real player when it is ours), -1: the point st.pos + st.aim
     auto aimHandle = [&]() -> int {
@@ -1355,7 +1355,7 @@ void Peds::ApplyMirror(NetPed& np) {
         if (!inside && np.enterVeh == st.vehNetId && now - np.enterTaskMs < kCarTaskGraceMs) return;  // still getting in
         // someone here is getting in (our player jacking it): the owner's state that it was pulled out comes next, a
         // warp back into the seat put the driver back in front of our player
-        if (!inside && Field<uint8_t>(nv->veh, 0x485)) return;  // CVehicle::m_nNumGettingIn
+        if (!inside && Field<uint8_t>(nv->veh, GAME_FIELD_OFFSET("CVehicle", "m_nNumGettingIn", 0x485))) return;  // CVehicle::m_nNumGettingIn
         np.lastTaskMs = now;
         if (ped->InVehicle()) {
             CVector p = ped->GetPosition();

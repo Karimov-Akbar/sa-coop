@@ -118,7 +118,7 @@ void DeconTurn(void* script) {
 // The answer of the command at ip for that person, as it stands (NOT off) or as written (NOT on): its handler again
 bool g_asking = false;
 bool Ask(void* script, void* handler, int command, const uint8_t* ip, int32_t who, bool written) {
-    uint8_t*& cur = Field<uint8_t*>(script, 0x14);     // CRunningScript::m_pCurrentIP
+    uint8_t*& cur = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));     // CRunningScript::m_pCurrentIP
     uint8_t& cond = Field<uint8_t>(script, 0xC5);      // m_CondResult
     uint16_t& andOr = Field<uint16_t>(script, 0xD0);   // m_AndOrState
     uint8_t& notFlag = Field<uint8_t>(script, 0xD2);   // m_NotFlag

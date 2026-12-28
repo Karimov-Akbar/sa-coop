@@ -558,7 +558,7 @@ bool CarriesPlayerBut(CVehicle* v, uint8_t shooter) {
 constexpr int kPetrolCapHit = 1;
 bool PetrolCapAt(CVehicle* v, CVector& at) {
     void* info = ModelInfoOf(v->ModelIndex());
-    auto* parts = info ? Field<const uint8_t*>(info, 0x5C) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
+    auto* parts = info ? Field<const uint8_t*>(info, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
     CMatrix* m = v->Matrix();
     if (!parts || !m) return false;
     const CVector& cap = *(const CVector*)(parts + 8 * 12);  // DUMMY_GAS_CAP

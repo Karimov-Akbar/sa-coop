@@ -476,8 +476,8 @@ bool StandOn() {
     if (!Net().Online() || g_ride.on || !me || me->InVehicle() || me->AttachedTo() || me->Health() <= 0.0f ||
         GetPad(0)->DisablePlayerControls || CutsceneOn() || !(me->PedFlags() & 1))  // bIsStanding
         return false;
-    CEntity* under = Field<CEntity*>(me, 0x584);  // CPed::m_pContactEntity
-    if (!under || !under->IsVehicle()) under = Field<CEntity*>(me, 0x568);  // CPed::m_standingOnEntity
+    CEntity* under = Field<CEntity*>(me, GAME_FIELD_OFFSET("CPed", "m_pEntityStandingOn", 0x584));  // CPed::m_pContactEntity
+    if (!under || !under->IsVehicle()) under = Field<CEntity*>(me, GAME_FIELD_OFFSET("CPed", "m_pGroundPhysical", 0x568));  // CPed::m_standingOnEntity
     if (!under || !under->IsVehicle()) return false;
     auto* v = (CVehicle*)under;
     // A pickup's bed only (07.12): Bobcat, Walton, Sandking, Sadler, Yosemite, Picador and the wrecked Sadler. Their beds

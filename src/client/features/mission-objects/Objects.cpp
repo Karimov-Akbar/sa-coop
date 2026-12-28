@@ -140,7 +140,7 @@ Quat RotationOf(CObject* o) { return o->Matrix() ? Quat::FromMatrix(*o->Matrix()
 void ApplyRide(NetObject& no) {
     if (!Alive(no) || Broken(no.obj)) return;
     Cmd(0x0382).I(no.handle).I(no.attached || (no.flags & OBJ_NO_COLLISION) ? 0 : 1).Run();  // SET_OBJECT_COLLISION
-    Field<float>(no.obj, 0x15C) = no.scale;  // CObject::m_fScale (CObject::PreRender scales it)
+    Field<float>(no.obj, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) = no.scale;  // CObject::m_fScale (CObject::PreRender scales it)
     ObjectFlags(no.obj) = no.flags & OBJ_TARGET ? ObjectFlags(no.obj) | kTargetable : ObjectFlags(no.obj) & ~kTargetable;
 }
 
@@ -341,7 +341,7 @@ void HostScan() {
         if (Broken(no.obj)) {
             if (!no.broken) {
                 no.broken = true;
-                SendRemove(no.netId, REMOVE_BROKE, Field<uint8_t>(no.obj, 0x148));  // CObject::m_nLastWeaponDamage
+                SendRemove(no.netId, REMOVE_BROKE, Field<uint8_t>(no.obj, GAME_FIELD_OFFSET("CObject", "LastDamagedWeaponType", 0x148)));  // CObject::m_nLastWeaponDamage
                 LOGI("Mission object %04X broke", no.netId);
             }
         } else {
@@ -494,7 +494,7 @@ void PushLoose() {
             no.pushedMs = NowMs();
             PlaceAs(no.obj, no.pos, no.rot, false);
         } else if (no.unfrozen && Moving(no.obj)) {
-            CEntity* by = Field<CEntity*>(no.obj, 0xDC);  // CPhysical::m_pDamageEntity
+            CEntity* by = Field<CEntity*>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_pDamageEntity", 0xDC));  // CPhysical::m_pDamageEntity
             if (car && !(by && OtherGames(by)) && away < 12.0f) {
                 no.pushed = true;
                 no.slideMs = no.sentMs = 0;

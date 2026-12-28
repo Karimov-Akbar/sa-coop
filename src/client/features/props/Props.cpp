@@ -182,7 +182,7 @@ bool ReadLook(CObject* o, Prop& p) {
     p.model = o->ModelIndex();
     p.area = o->AreaCode();
     p.visible = o->IsVisible();
-    p.scale = Field<float>(o, 0x15C);  // CObject::m_fScale
+    p.scale = Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C));  // CObject::m_fScale
     p.animBlock = -1;
     p.animKey = 0;
     auto* clump = (uint8_t*)o->RwObject();
@@ -314,7 +314,7 @@ void Scan() {
             p.by = h->second.first;
             p.holder = h->second.second;
             p.hang = HANG_ATTACHED;
-            p.offset = Field<CVector>(o, 0x100);  // CPhysical::m_vecAttachOffset
+            p.offset = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100));  // CPhysical::m_vecAttachOffset
             p.euler = Field<CVector>(o, 0x10C);   // m_vecAttachedEntityRotation
             p.rot = Field<Quat>(o, 0x118);        // m_qAttachedEntityRotation
             found.push_back({o, p});
@@ -636,7 +636,7 @@ void Apply(Copy& c) {
         Cmd(0x0382).I(c.handle).I(solid ? 1 : 0).Run();  // SET_OBJECT_COLLISION
         c.solid = (int8_t)solid;
     }
-    Field<float>(o, 0x15C) = c.p.scale;  // CObject::m_fScale (CObject::PreRender scales it)
+    Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) = c.p.scale;  // CObject::m_fScale (CObject::PreRender scales it)
     Animate(c);
     if (holder) FollowArms(c, holder);
 }

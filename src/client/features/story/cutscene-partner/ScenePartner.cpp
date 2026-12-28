@@ -371,7 +371,7 @@ void BuildGrid(const CVector& cj, float floor) {
         if (std::find(own, own + owned, e) != own + owned) continue;
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;     // another interior
         void* mi = ModelInfoOf(e->ModelIndex());
-        void* col = mi ? Field<void*>(mi, 0x14) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
+        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x14)) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
         if (col) {
             CVector centre = Transform(e, Field<CVector>(col, 0x18), true);
             if ((centre - cj).Length2D() - Field<float>(col, 0x24) > 17.0f) continue;
@@ -3235,8 +3235,8 @@ void DumpWorld(const std::string& path) {
         CEntity* e = ents[i];
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;
         void* mi = ModelInfoOf(e->ModelIndex());
-        void* col = mi ? Field<void*>(mi, 0x14) : nullptr;     // CBaseModelInfo::m_pColModel
-        uint8_t* data = col ? Field<uint8_t*>(col, 0x2C) : nullptr;  // CColModel::m_pColData
+        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x14)) : nullptr;     // CBaseModelInfo::m_pColModel
+        uint8_t* data = col ? Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;  // CColModel::m_pColData
         CVector p = e->GetPosition();
         fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, 0x36) & 7), p.x, p.y, p.z);
         if ((e->Flags() & 0x80) && !Field<uint8_t>(e, 0x34)) {  // drawn, not a LOD: walls without collision too

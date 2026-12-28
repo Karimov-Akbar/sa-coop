@@ -76,7 +76,7 @@ void __fastcall HookDoBulletImpact(void* weapon, void* edx, CEntity* by, CEntity
     if (!car || ((CPed*)by != me && !aircraft) || (int)g_ours.size() >= kMaxPerFrame) return;
     CVector to = victim && hit ? *(CVector*)hit : *end;  // CColPoint::m_vecPoint: where it stopped
     // an aircraft's round is drawn as the fixed guns' (38: Draw), whichever gun it was (31 or 38)
-    uint8_t type = aircraft ? 38 : (uint8_t)Field<int32_t>(weapon, 0x00);  // CWeapon::m_eWeaponType
+    uint8_t type = aircraft ? 38 : (uint8_t)Field<int32_t>(weapon, GAME_FIELD_OFFSET("CWeapon", "m_eWeaponType", 0x00));  // CWeapon::m_eWeaponType
     g_ours.push_back({{start->x, start->y, start->z}, {to.x, to.y, to.z}, type});
     if (aircraft && NowMs() - g_aircraftToldMs > 5000) LOGD("Our aircraft's guns fire: the rounds go to the other games");
     if (aircraft) g_aircraftToldMs = NowMs();

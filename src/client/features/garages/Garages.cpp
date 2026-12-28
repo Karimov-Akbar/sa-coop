@@ -141,7 +141,7 @@ std::vector<std::pair<CVehicle*, uint8_t>> PassCopiesAsMission(void* garage) {
         NetVehicle* nv = Vehicles::Instance().Find(v);
         if (!nv || !Vehicles::Instance().IsMirror(*nv) || v->CreatedBy() == 2 || !Inside(garage, v->GetPosition())) continue;
         marked.push_back({v, v->CreatedBy()});
-        Field<uint8_t>(v, 0x4A4) = 2;  // CVehicle::m_nCreatedBy: MISSION_VEHICLE, the counters untouched
+        Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "VehicleCreatedBy", 0x4A4)) = 2;  // CVehicle::m_nCreatedBy: MISSION_VEHICLE, the counters untouched
     }
     return marked;
 }

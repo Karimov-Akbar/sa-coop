@@ -731,7 +731,7 @@ std::vector<uint8_t> CaptureProfile() {
     w.U8(perks[5]);  // m_bGetOutOfJailFree
     w.U8(perks[6]);  // m_bFreeHealthCare
     w.U8(LookIsOwn());
-    w.U8(Field<uint8_t>(me, 0x72E));  // CPed::m_nAllowedAttackMoves
+    w.U8(Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)));  // CPed::m_nAllowedAttackMoves
     WriteSideProgress(w);
     std::vector<uint32_t> bought = BoughtKeys();
     w.U16((uint16_t)bought.size());
