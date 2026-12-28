@@ -255,7 +255,7 @@ void SendView(CPed* npc) {
     w.Vec({src.x, src.y, src.z}), w.Vec({front.x, front.y, front.z}), w.F32(fov);
     w.Vec({at.x, at.y, at.z}), w.F32(npc->CurrentRotation());
     w.U32(block >= 0 ? anim::BlockKey(block) : 0), w.U32(a ? anim::NameKey(anim::Hierarchy(a)) : 0);
-    w.F32(a ? anim::CurrentTime(a) : 0.0f), w.F32(a ? Field<float>(a, 0x24) : 1.0f), w.U16(a ? anim::Flags(a) : 0);
+    w.F32(a ? anim::CurrentTime(a) : 0.0f), w.F32(a ? Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) : 1.0f), w.U16(a ? anim::Flags(a) : 0);
     w.U8((uint8_t)g_own.turn);
     w.I8(npc->AreaCode());
     w.U32(cueBlock >= 0 ? anim::BlockKey(cueBlock) : 0), w.U32(ca ? anim::NameKey(anim::Hierarchy(ca)) : 0);
@@ -267,7 +267,7 @@ void SendView(CPed* npc) {
     int ourBlock = -1;
     if (!o || !anim::Locate(anim::Hierarchy(o), ourBlock, idx)) ourBlock = -1;
     w.U32(ourBlock >= 0 ? anim::BlockKey(ourBlock) : 0), w.U32(o ? anim::NameKey(anim::Hierarchy(o)) : 0);
-    w.F32(o ? anim::CurrentTime(o) : 0.0f), w.F32(o ? Field<float>(o, 0x24) : 1.0f);
+    w.F32(o ? anim::CurrentTime(o) : 0.0f), w.F32(o ? Field<float>(o, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) : 1.0f);
     void* oc = CueAnim(Local(kOurCue), cueBlock);
     w.U32(cueBlock >= 0 ? anim::BlockKey(cueBlock) : 0), w.U32(oc ? anim::NameKey(anim::Hierarchy(oc)) : 0);
     w.F32(oc ? anim::CurrentTime(oc) : 0.0f);
@@ -770,7 +770,7 @@ void HoldCue() {
     if (h && !mine) mine = anim::Blend(clump, h, g_join.cueFlags, 1000.0f);  // at once, as PLAY_OBJECT_ANIM's
     g_join.cueApplied = h;
     if (!mine) return;
-    Field<float>(mine, 0x24) = 0.0f;  // CAnimBlendAssociation::m_fSpeed: its time is set here
+    Field<float>(mine, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = 0.0f;  // CAnimBlendAssociation::m_fSpeed: its time is set here
     float t = g_join.cue.Now(), total = anim::TotalTime(h);
     anim::SetCurrentTime(mine, (g_join.cueFlags & anim::F_LOOPED) && total > 0.0f ? std::fmod(t, total) : std::clamp(t, 0.0f, total));
 }

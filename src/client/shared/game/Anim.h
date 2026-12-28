@@ -134,7 +134,7 @@ struct Timed {
     }
     // its time on that association of ours: a held one's every frame, a running one's only when it is far off
     void Put(void* a, float total, bool looped, float slack) const {
-        Field<float>(a, 0x24) = speed;  // CAnimBlendAssociation::m_fSpeed
+        Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = speed;  // CAnimBlendAssociation::m_fSpeed
         float t = Now();
         t = looped && total > 0.0f ? std::fmod(t, total) : std::clamp(t, 0.0f, total);
         if (std::fabs(CurrentTime(a) - t) > (Held() ? 0.001f : slack)) SetCurrentTime(a, t);

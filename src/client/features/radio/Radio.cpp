@@ -204,7 +204,7 @@ void Tune(int8_t station, const RadioState* s) {
         FrontendSound(station == RADIO_OFF ? AE_FRONTEND_RADIO_CLICK_OFF
                       : was == RADIO_OFF   ? AE_FRONTEND_RADIO_CLICK_ON
                                            : AE_FRONTEND_RADIO_RETUNE_START);
-        Field<uint8_t>(Radio(), 0x01) = 1;  // m_bDisplayStationName
+        Field<uint8_t>(Radio(), GAME_FIELD_OFFSET("CAERadioTrackManager", "m_bDisplayNewStationName", 0x01)) = 1;  // m_bDisplayStationName
     }
     g_pending = true;
     g_pendingMs = NowMs();
@@ -390,7 +390,7 @@ void __fastcall HookCheckForStationRetune(void* radio, void* edx) {
     }
     Field<int32_t>(radio, kStationsListed) = Field<int32_t>(radio, kStationsListDown) = 0;
     Field<int32_t>(radio, kScriptRequest) = Field<int32_t>(radio, kMenuRequest) = -1;
-    Field<uint8_t>(radio, 0x06) = 0;  // m_bRetuneJustStarted
+    Field<uint8_t>(radio, GAME_FIELD_OFFSET("CAERadioTrackManager", "m_bRetuneStartedThisFrame", 0x06)) = 0;  // m_bRetuneJustStarted
 }
 
 // -> CheckForStationRetuneDuringPause: the menu's choice while the game is paused

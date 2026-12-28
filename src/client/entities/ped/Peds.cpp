@@ -1029,7 +1029,7 @@ void Peds::HandleOwner(uint8_t from, Reader& r) {
     Adopt(np);
     // asked for it to recruit: it joins now (the key was let go before it was ours), unless a script closed the group
     if (CPlayerPed* me = FindPlayerPed(0); asked && type == PED_TYPE_GANG2 && me->PlayerData() &&
-                                          !(Field<uint32_t>(me->PlayerData(), 0x34) & 0x100)) {
+                                          !(Field<uint32_t>(me->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_GroupStuffDisabled", 0x34)) & 0x100)) {
         CallMethod<0x60C840>(me, np.ped);  // CPlayerPed::MakeThisPedJoinOurGroup
         LOGI("Ped %04X joins our group", id);
     }

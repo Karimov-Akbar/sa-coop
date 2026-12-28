@@ -285,7 +285,7 @@ void Define(uint8_t* info, const std::string& name) {
     const Def& d = it->second;
     if (int type = PedTypeOf(d.type); type >= 0) Field<int32_t>(info, 0x28) = type;  // m_nPedType
     int walk = WalkGroupByName(d.walk.c_str());
-    if (PedWalkGroup(walk)) Field<int32_t>(info, 0x24) = walk;  // m_nAnimType
+    if (PedWalkGroup(walk)) Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_motionAnimGroup", 0x24)) = walk;  // m_nAnimType
     int16_t audio = Call<0x4E3C60, int16_t>(d.voiceType.c_str());  // CAEPedSpeechAudioEntity::GetAudioPedType: -1 for none
     // GEN, EMG, GANG, GFD: not the player's, nor a special one's (found by the model's key)
     bool typed = audio == 0 || audio == 1 || audio == 3 || audio == 4;

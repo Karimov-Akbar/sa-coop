@@ -1933,7 +1933,7 @@ bool FollowAvatar(RemotePlayer& rp) {
     if (!mine) mine = anim::Blend(clump, h, anim::Flags(best), 8.0f);
     if (mine) {
         float speed = Field<float>(best, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)), off = std::fabs(anim::CurrentTime(mine) - anim::CurrentTime(best));
-        Field<float>(mine, 0x24) = speed;  // CAnimBlendAssociation::m_fSpeed
+        Field<float>(mine, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = speed;  // CAnimBlendAssociation::m_fSpeed
         // held by its script, which sets its time itself (the backswing at the pool table, 0.42 s in all): exactly there
         if (off > (speed < 0.01f ? 0.001f : 0.1f)) anim::SetCurrentTime(mine, anim::CurrentTime(best));
     }

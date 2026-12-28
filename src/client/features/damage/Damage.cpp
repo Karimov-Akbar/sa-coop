@@ -798,22 +798,22 @@ using ReportEventFn = void(__fastcall*)(void*, void*, CPed*);
 ReportEventFn g_origHitAndRunReport = nullptr, g_origDamageReport = nullptr, g_origVehDamageReport = nullptr,
               g_origKnockOffReport = nullptr;
 void __fastcall HookHitAndRunReport(void* ev, void* edx, CPed* p) {  // CEventVehicleHitAndRun: m_vehicle
-    if (!ByCopy(Field<CEntity*>(ev, 0x10))) g_origHitAndRunReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventVehicleHitAndRun", "m_pInflictor", 0x10)))) g_origHitAndRunReport(ev, edx, p);
 }
 void __fastcall HookDamageReport(void* ev, void* edx, CPed* p) {  // CEventDamage: m_pSourceEntity
-    if (!ByCopy(Field<CEntity*>(ev, 0x14))) g_origDamageReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventDamage", "m_pInflictor", 0x14)))) g_origDamageReport(ev, edx, p);
 }
 void __fastcall HookVehDamageReport(void* ev, void* edx, CPed* p) {  // CEventVehicleDamage: m_attacker
-    if (!ByCopy(Field<CEntity*>(ev, 0x18))) g_origVehDamageReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventVehicleDamage", "m_pInflictor", 0x18)))) g_origVehDamageReport(ev, edx, p);
 }
 void __fastcall HookKnockOffReport(void* ev, void* edx, CPed* p) {  // CEventKnockOffBike: m_ped
-    if (!ByCopy(Field<CEntity*>(ev, 0x30))) g_origKnockOffReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pDraggingPed", 0x30)))) g_origKnockOffReport(ev, edx, p);
 }
 
 using DiveFn = void(__fastcall*)(void*, void*, CPed*);
 DiveFn g_origDive = nullptr;
 void __fastcall HookEvasiveDive(void* task, void* edx, CPed* ped) {  // the car it dives from (+0x08)
-    if (!ByCopy(Field<CEntity*>(task, 0x08))) return g_origDive(task, edx, ped);
+    if (!ByCopy(Field<CEntity*>(task, GAME_FIELD_OFFSET("CTaskSimpleEvasiveDive", "m_pTargetVehicle", 0x08)))) return g_origDive(task, edx, ped);
     KeepWanted keep;  // RegisterCrime_Immediately: no event to drop
     g_origDive(task, edx, ped);
 }

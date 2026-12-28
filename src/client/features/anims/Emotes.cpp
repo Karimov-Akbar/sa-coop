@@ -703,7 +703,7 @@ void Update() {
             if (g_held.obj && (g_run.flags & PART)) {
                 // the hold task plays it (StartStages): on while the hand has our thing, over with the animation
                 void* hold = FindTask(me, TASK_SIMPLE_HOLD_ENTITY);
-                if (!hold || Field<CEntity*>(hold, 0x08) != (CEntity*)g_held.obj) End(true, false);
+                if (!hold || Field<CEntity*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08)) != (CEntity*)g_held.obj) End(true, false);
                 return;
             }
             void* t = NamedTask(me, g_run.main);
@@ -1012,7 +1012,7 @@ std::string WhyNot() {
     // a thing of the game in the hands (a crate, a tray); our emote's own thing goes with the next emote, and a hold task
     // left holding nothing ends by itself next frame
     void* hold = FindTask(me, TASK_SIMPLE_HOLD_ENTITY);
-    CEntity* held = hold ? Field<CEntity*>(hold, 0x08) : nullptr;
+    CEntity* held = hold ? Field<CEntity*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08)) : nullptr;
     if ((task != 0 && task != TASK_SIMPLE_NAMED_ANIM) || me->Health() <= 0.0f || FindTask(me, TASK_COMPLEX_USE_MOBILE_PHONE) ||
         (held && held != (CEntity*)g_held.obj) || me->AttachedTo() || PlayerInfos()[0].remoteVehicle)
         return TR("CJ сейчас занят.", "CJ is busy right now.");

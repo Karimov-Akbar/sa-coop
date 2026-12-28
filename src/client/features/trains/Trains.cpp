@@ -42,8 +42,8 @@ constexpr float kSendWithin = 300.0f;  // a train is sent this near another play
 float& Speed(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "LinearSpeed", 0x5A4)); }         // CTrain::m_fTrainSpeed
 float& RailDistance(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "PositionOnTrack", 0x5A8)); }  // CTrain::m_fCurrentRailDistance
 uint16_t Flags(CVehicle* t) { return Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)); }
-int8_t Track(CVehicle* t) { return Field<int8_t>(t, 0x5C0); }
-CVehicle* NextCarriage(CVehicle* t) { return Field<CVehicle*>(t, 0x5D4); }
+int8_t Track(CVehicle* t) { return Field<int8_t>(t, GAME_FIELD_OFFSET("CTrain", "TrainType", 0x5C0)); }
+CVehicle* NextCarriage(CVehicle* t) { return Field<CVehicle*>(t, GAME_FIELD_OFFSET("CTrain", "pLinkedToBackward", 0x5D4)); }
 
 // ours
 std::map<CVehicle*, uint8_t> g_kinds;  // engines CTrain::CreateMissionTrain made here, and their kind
@@ -325,7 +325,7 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     const RemotePlayer* rp = train->Driver() ? Players::Instance().FindByPed(train->Driver()) : nullptr;
     bool ownEngine = me->InVehicle() && me->Vehicle() && me->Vehicle()->Driver() == me;
     if (!rp || ownEngine || !(Flags(train) & kFrontCarriage)) {
-        if (Field<int16_t>(audio, 0x156) == 0)  // m_SurfaceSoundType: its squeal still on, it stops with the copy's brake
+        if (Field<int16_t>(audio, GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_SurfaceSoundID", 0x156)) == 0)  // m_SurfaceSoundType: its squeal still on, it stops with the copy's brake
             CallMethod<0x4FA630>(audio, (int16_t)-1, 1.0f, -100.0f);  // PlayTrainBrakeSound
         return;
     }
