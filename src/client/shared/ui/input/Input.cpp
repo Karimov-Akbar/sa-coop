@@ -81,7 +81,7 @@ void Input::SetKeyboardCapture(bool on) {
 // and back left it unacquired: the camera stood still after the window closed, and after joining, till an alt-tab.
 static bool GameMouseExclusive() {
     auto* ps = game::RsGlobalPs();  // RsGlobal.ps
-    return ps && game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)) && !game::Ref<uint8_t>(0xBA67A4);  // fullScreen, no menu of the game's
+    return ps && game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)) && !game::MenuActive();  // fullScreen, no menu of the game's
 }
 
 bool Input::CursorFromGameMouse() const { return m_mouseCapture && GameMouseExclusive(); }

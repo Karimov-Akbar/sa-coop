@@ -149,7 +149,7 @@ void __fastcall HookMenuStopRadio(void* audio, void* edx, void* settings, bool d
 using RetuneFn = void(__fastcall*)(void*, void*);
 RetuneFn g_origRetune = nullptr;
 void __fastcall HookCheckForStationRetune(void* radio, void* edx) {
-    if (Cfg().noPauseMenu && core::IsInCoopSession() && game::Ref<uint8_t>(0xBA67A4))  // FrontEndMenuManager.m_bMenuActive
+    if (Cfg().noPauseMenu && core::IsInCoopSession() && game::MenuActive())  // FrontEndMenuManager.m_bMenuActive
         return game::CallMethod<0x4EB890>(radio);  // CAERadioTrackManager::CheckForStationRetuneDuringPause
     g_origRetune(radio, edx);
 }

@@ -555,10 +555,10 @@ inline int8_t& PlayerInFocus() { return Ref<int8_t>(addr::PlayerInFocus); }
 inline uint32_t TimeMs() { return Ref<uint32_t>(addr::TimeInMs); }
 inline float TimeStep() { return Ref<float>(addr::TimeStep); }
 inline int32_t GameState() { return Ref<int32_t>(addr::GameState); }
-inline bool MenuActive() { return Ref<uint8_t>(addr::MenuManager + 0x5C) != 0; }
+inline bool MenuActive() { return Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_bMenuActive", 0x5C)) != 0; }
 // FrontEndMenuManager.m_ControlMethod, a byte (CMenuManager::LoadSettings reads it at 0x57CAA8): 1 when the game is set
 // to be played on a pad (its camera then takes the right stick, not the mouse)
-inline bool PadControls() { return Ref<uint8_t>(addr::MenuManager + 0xD0) == 1; }
+inline bool PadControls() { return Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_ControlMethod", 0xD0)) == 1; }
 inline void* D3DDevice() { return Ref<void*>(addr::D3DDevice); }
 inline CPad* GetPad(int i) { return reinterpret_cast<CPad*>(addr::Pads) + i; }
 inline bool IsForeground() { return Ref<uint8_t>(addr::ForegroundApp) != 0; }
