@@ -939,10 +939,18 @@ void Init(void* hModule) {
     // FrontendIdle was inlined into AppEventHandler by the compiler; its RwCameraEndUpdate call lives there now.
     mem::RedirectCallIn("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "RwCameraEndUpdate", 0,
                         &HookEndUpdateMenu, &g_origEndUpdateMenu, "AppEventHandler -> RwCameraEndUpdate");
+    // Idle has three RwCameraEndUpdate calls; the last one is the end-of-frame call in DoRWStuffEndOfFrame, where
+    // the legacy hook sat (DebugDisplayTextBuffer is folded/empty in sa_modern, so DrawOverlayIfMissed covers it).
+    mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "RwCameraEndUpdate", 2, &HookEndUpdateIngame, &g_origEndUpdateIngame,
+                        "Idle -> RwCameraEndUpdate");
     mem::RedirectCallIn("?Render2dStuff@@YAXXZ", "?DisplayRadioStationName@CAudioEngine@@QEAAXXZ", 0, &HookRadioName,
                         &g_origRadioName, "Render2dStuff -> CAudioEngine::DisplayRadioStationName");
     mem::RedirectCallIn("WinMain", "?Shutdown@CGame@@SA_NXZ", 0, &HookGameShutdown, &g_origGameShutdown,
                         "WinMain -> CGame::Shutdown");
+    // WinMain calls RsEventHandler(rsTERMINATE) on a failed renderer start and again in the final shutdown; the
+    // legacy call was the final one (occurrence 1).
+    mem::RedirectCallIn("WinMain", "?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", 1, &HookTerminateEvent,
+                        &g_origTerminateEvent, "WinMain -> RsEventHandler(rsTERMINATE)");
 #else
     mem::RedirectCallFn(0x53E981, &HookGameProcess, &g_origGameProcess);      // Idle -> CGame::Process
     mem::RedirectCallFn(0x53E7A5, &HookMenuProcess, &g_origMenuProcess);      // FrontendIdle -> CMenuManager::Process
