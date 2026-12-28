@@ -327,6 +327,7 @@
 {0x008AA5A8u, "?ms_aAnimAssocDefinitions@CAnimManager@@1PAUAnimAssocDefinition@1@A"},  // catalog_manual.tsv
 {0x008CDE56u, "?bShowUpdateStats@CStats@@2EA"},  // auto
 {0x008D2530u, "?PedDensityMultiplier@CPopulation@@2MA"},  // auto
+{0x008D621Cu, "?ForegroundApp@@3HA"},  // catalog_manual.tsv
 {0x008E48D0u, "?ms_pExtraObjectsDir@CStreaming@@0PEAVCDirectory@@EA"},  // auto
 {0x008E4CC0u, "?ms_aInfoForModel@CStreaming@@2PAVCStreamingInfo@@A"},  // auto
 {0x009690C0u, "?CountDownToCarsAtStart@CCarCtrl@@2EA"},  // auto

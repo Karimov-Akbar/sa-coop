@@ -171,3 +171,4 @@
 0x00B4EA30	?ms_numAnimBlocks@CAnimManager@@1HA	# CAnimManager::ms_numAnimBlocks
 0x00B4EA2C	?ms_numAnimations@CAnimManager@@1HA	# CAnimManager::ms_numAnimations
 0x00BA1900	?TotalNumberOfMapZones@CTheZones@@2GA	# CTheZones::TotalNumberOfMapZones
+0x008D621C	?ForegroundApp@@3HA	# ForegroundApp
