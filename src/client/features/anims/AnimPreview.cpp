@@ -575,7 +575,15 @@ void* __cdecl HookEndUpdate(void* camera) {
 class AnimPreview : public Module {
 public:
     const char* Name() const override { return "AnimPreview"; }
-    void OnInstallHooks() override { mem::RedirectCallFn(0x53EBF5, &HookEndUpdate, &g_origEndUpdate); }
+    void OnInstallHooks() override {
+#ifdef _WIN64
+        // Chains after Core's Idle -> RwCameraEndUpdate hook (occurrence 2), running after the camera update.
+        mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "RwCameraEndUpdate", 2, &HookEndUpdate, &g_origEndUpdate,
+                            "Idle -> RwCameraEndUpdate (AnimPreview)");
+#else
+        mem::RedirectCallFn(0x53EBF5, &HookEndUpdate, &g_origEndUpdate);
+#endif
+    }
     void OnPostProcess() override {
         // the window stopped asking without closing (the game ended under it): let go
         if (g_wantMs && NowMs() - g_wantMs > 2000) PreviewHide();

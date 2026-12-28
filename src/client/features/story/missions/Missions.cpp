@@ -6163,9 +6163,19 @@ public:
     void OnInstallHooks() override {
         // CTheScripts::Process -> CRunningScript::Process, its only call. Not its entry: our jump there ended on 0x469F04,
         // where another plugin puts a call of its own, and the game jumped to E8xxxxxx on the first script (issue #52)
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookScriptProcess>("?Process@CTheScripts@@SAXXZ", "?Process@CRunningScript@@QEAAEXZ", 0,
+                                                     &g_origScriptProcess, "CTheScripts::Process -> CRunningScript::Process");
+        mem::RedirectCallIn("?ProcessCommands900To999@CRunningScript@@QEAACH@Z",
+                            "?ClearExcitingStuffFromArea@CWorld@@SAXAEBVCVector@@ME@Z", 0, &HookScriptClearArea,
+                            &g_origClearArea, "CLEAR_AREA -> CWorld::ClearExcitingStuffFromArea");
+        mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?Save@CRadar@@SA_NXZ", 0, &HookRadarSave,
+                            &g_origRadarSave, "GenericSave -> CRadar::Save");
+#else
         mem::RedirectCallFn(0x46A21B, &HookScriptProcess, &g_origScriptProcess);
         mem::RedirectCallFn(0x484361, &HookScriptClearArea, &g_origClearArea);  // CLEAR_AREA (opcode 0395)
         mem::RedirectCallFn(0x5D1520, &HookRadarSave, &g_origRadarSave);  // CGenericGameStorage::GenericSave -> CRadar::Save
+#endif
         mem::HookFnShift<&HookCanPlayerStartMission>(0x609590, &g_origCanStart, "CPlayerPed::CanPlayerStartMission");
         mem::HookFnShift<&HookKillPlayer>(0x56E580, &g_origKillPlayer, "CPlayerInfo::KillPlayer");
         mem::HookFn(0x464C20, &HookStartNewScript, &g_origStartScript, "CTheScripts::StartNewScript");
@@ -6181,8 +6191,15 @@ public:
         mem::HookFn(0x69DD30, &HookClearSmall, &g_origClearSmall, "CMessages::ClearSmallMessagesOnly");
         mem::HookFn(0x485E00, &HookHighlight, &g_origHighlight, "CTheScripts::HighlightImportantArea");
         mem::RedirectCallFn(0x4845F8, &HookDrawSphere, &g_origDrawSphere);  // DRAW_SPHERE -> C3dMarkers::PlaceMarkerSet
+#ifdef _WIN64
+        mem::RedirectCallIn("?DrawCoordBlip@CRadar@@SAXHE@Z", "?IsPlayerOnAMission@CTheScripts@@SAEXZ", 0,
+                            &RadarOnMission, &g_origRadarOnMission, "CRadar::DrawCoordBlip -> IsPlayerOnAMission");
+        mem::RedirectCallIn("?Draw3dMarkers@CRadar@@SAXXZ", "?IsPlayerOnAMission@CTheScripts@@SAEXZ", 0,
+                            &RadarOnMission, &g_origRadarOnMission, "CRadar::Draw3dMarkers -> IsPlayerOnAMission");
+#else
         mem::RedirectCallFn(0x586D81, &RadarOnMission, &g_origRadarOnMission);  // CRadar::DrawCoordBlip
         mem::RedirectCallFn(0x585C4E, &RadarOnMission, &g_origRadarOnMission);  // CRadar::Draw3dMarkers
+#endif
         mem::HookFn(0x4D5E80, &HookLoadCutscene, &g_origLoadCutscene, "CCutsceneMgr::LoadCutsceneData");
         mem::HookFn(0x5B1460, &HookStartCutscene, &g_origStartCutscene, "CCutsceneMgr::StartCutscene");
         mem::RedirectCallFn(0x4D5EA3, &HookRebuildCutscenePlayer, &g_origCutscenePlayer);  // in LoadCutsceneData

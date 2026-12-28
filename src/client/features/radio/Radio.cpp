@@ -434,9 +434,18 @@ public:
 
     void OnInstallHooks() override {
         mem::HookFnShift<&HookPrepareStream>(0x4F23D0, &g_origPrepareStream, "CAEStreamingChannel::PrepareStream");
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookCheckForStationRetune>("?Service@CAERadioTrackManager@@QEAAXH@Z",
+                                                            "?CheckForStationRetune@CAERadioTrackManager@@AEAAXXZ", 0,
+                                                            &g_origRetune, "RadioTrackManager::Service -> CheckForStationRetune");
+        mem::RedirectCallInShift<&HookPlayTrack>("?Service@CAERadioTrackManager@@QEAAXH@Z",
+                                                "?PlayTrack@CAEAudioHardware@@QEAAXIHID_N0@Z", 0, &g_origPlayTrack,
+                                                "RadioTrackManager::Service -> CAEAudioHardware::PlayTrack");
+#else
         mem::RedirectCallFn(0x4EB9F4, &HookCheckForStationRetune, &g_origRetune);  // CAERadioTrackManager::Service
         mem::RedirectCallFn(0x4EB9FD, &HookCheckForStationRetuneDuringPause, &g_origRetunePaused);
         mem::RedirectCallFn(0x4EBB11, &HookPlayTrack, &g_origPlayTrack);
+#endif
         Net().SetHandler(proto::G_RADIO, [](uint8_t from, Reader& r) { Handle(from, r); });
     }
     void OnSessionStart() override { Reset(); }
