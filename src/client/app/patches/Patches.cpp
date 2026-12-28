@@ -403,7 +403,7 @@ void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* ol
     }
     void* mi = game::ModelInfoOf(model);
     auto* txds = game::Ref<game::CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool
-    int slot = mi ? game::Field<int16_t>(mi, 0x0A) : -1;   // m_nTxdIndex
+    int slot = mi ? game::Field<int16_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) : -1;   // m_nTxdIndex
     void* dict = txds && slot >= 0 && slot < txds->size && txds->byteMap[slot] >= 0
                      ? game::Ref<void*>((uintptr_t)txds->objects + (uintptr_t)slot * 0xC)  // TxdDef::m_pRwDictionary
                      : nullptr;
@@ -870,7 +870,7 @@ void ForgetProcObject(void* object, void* by) {
 using ObjectDeleteFn = void*(__fastcall*)(void*, void*, int);
 ObjectDeleteFn g_origObjectDelete = nullptr;
 void* __fastcall HookObjectDelete(void* object, void* edx, int flags) {  // CObject's deleting destructor, its vtable's first
-    if (game::Field<uint32_t>(object, 0x1C) & 0x04000000) ForgetProcObject(object, __builtin_return_address(0));  // m_bIsProcObject
+    if (game::Field<uint32_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) & 0x04000000) ForgetProcObject(object, __builtin_return_address(0));  // m_bIsProcObject
     static int told = 0;
     if (!(flags & 1) && told++ < 5)  // destroyed and kept: the dead objects below
         LOGW("An object (model %d) destroyed without its slot given back, by %s", game::Field<int16_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)),
@@ -888,7 +888,7 @@ void* __fastcall HookObjectDelete(void* object, void* edx, int flags) {  // CObj
 using CarStepFn = bool(__fastcall*)(void*, void*, game::CPed*);
 CarStepFn g_origSetInDriver = nullptr, g_origSetInPassenger = nullptr, g_origSetOut = nullptr;
 bool CarGone(void* task, game::CPed* ped) {
-    if (game::Field<void*>(task, 0x10)) return false;  // m_pTargetVehicle
+    if (game::Field<void*>(task, GAME_FIELD_OFFSET("CTaskSimpleCarSetPedInAsDriver", "m_pTargetVehicle", 0x10))) return false;  // m_pTargetVehicle
     static int told = 0;
     if (told++ < 5) LOGW("A ped (model %d) was getting into a car deleted meanwhile: its entry ends", ped ? ped->ModelIndex() : -1);
     return true;
@@ -900,7 +900,7 @@ bool __fastcall HookSetInPassenger(void* task, void* edx, game::CPed* ped) {  //
     return CarGone(task, ped) || g_origSetInPassenger(task, edx, ped);
 }
 bool __fastcall HookSetOut(void* task, void* edx, game::CPed* ped) {  // CTaskSimpleCarSetPedOut::ProcessPed
-    if (!game::Field<void*>(task, 0x08) && ped && !(game::Field<uint32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) & 0x100)) {  // no car, not bInVehicle
+    if (!game::Field<void*>(task, GAME_FIELD_OFFSET("CTaskSimpleCarSetPedOut", "m_pTargetVehicle", 0x08)) && ped && !(game::Field<uint32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) & 0x100)) {  // no car, not bInVehicle
         game::Call<0x64F680>(ped);        // CCarEnterExit::RemoveCarSitAnim
         game::CallMethod<0x5DED50>(ped);  // CPed::RestartNonPartialAnims
         return true;
@@ -975,9 +975,9 @@ void __fastcall HookForAllFrames(void* data, void* edx, void* callback, void* up
     static const uintptr_t kUpdate[] = {0x4D2B90, 0x4D30A0, 0x4D2E40, 0x4D32D0, 0x4D2E10};
     if (update && std::find(std::begin(kUpdate), std::end(kUpdate), (uintptr_t)callback) != std::end(kUpdate) &&
         !game::Field<void*>(update, 4)) {  // AnimBlendUpdateData::BlendNodeArrays[0]
-        auto* shift = game::Field<float*>(data, 0x0C);     // CAnimBlendClumpData::m_PedPosition
-        auto* frames = game::Field<uint8_t*>(data, 0x10);  // m_FrameDatas: 0x18 bytes each, the flags first
-        uint32_t n = game::Field<uint32_t>(data, 0x08);    // m_NumFrameData
+        auto* shift = game::Field<float*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pExtractedVelocity", 0x0C));     // CAnimBlendClumpData::m_PedPosition
+        auto* frames = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10));  // m_FrameDatas: 0x18 bytes each, the flags first
+        uint32_t n = game::Field<uint32_t>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_numFrames", 0x08));    // m_NumFrameData
         bool moves = false;
         for (uint32_t i = 0; shift && frames && i < n && !moves; ++i) moves = frames[i * 0x18] & 0x08;  // HasVelocity
         if (moves) {  // the case that crashed: anything else goes on as the game does
@@ -1072,7 +1072,7 @@ using game::ScriptVariables;
 using ReadArrayFn = void(__fastcall*)(void*, void*, int32_t, uint16_t*, int32_t*);
 ReadArrayFn g_origReadArray = nullptr;
 void ReadArrayChecked(void* script, int32_t updateIP, uint16_t* outBase, int32_t* outIndex) {
-    const uint8_t* ip = game::Field<const uint8_t*>(script, 0x14);  // the array's 6 bytes, its parameter's type before them
+    const uint8_t* ip = game::Field<const uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // the array's 6 bytes, its parameter's type before them
     uint8_t type = ip ? ip[-1] : 0;
     g_origReadArray(script, nullptr, updateIP, outBase, outIndex);
     if ((uintptr_t)script < kScriptsArray || (uintptr_t)script >= kScriptsArray + 96 * 0xE0) return;
