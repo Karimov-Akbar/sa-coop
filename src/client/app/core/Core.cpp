@@ -924,21 +924,42 @@ void Init(void* hModule) {
     patches::Apply();
 
     // frame hooks (call-site redirections; chain to whatever was there before)
+#ifdef _WIN64
+    // On x86-64 a call site is found by the names of its caller and callee; the fixed instruction addresses below
+    // belong to the 1.0 US executable only. Commented-out hooks are not converted yet and stay off (their call is
+    // not redirected): the two DebugDisplayTextBuffer redirections (the empty function is folded with other empty
+    // functions by the linker, so a call cannot be told apart by bytes), Idle -> RwCameraEndUpdate (three copies
+    // of the inlined call in Idle; the occurrence must be chosen from the source), and WinMain ->
+    // RsEventHandler(rsTERMINATE) (ten RsEventHandler calls in WinMain; the one passing rsTERMINATE must be told
+    // apart).
+    mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "?Process@CGame@@SAXXZ", 0, &HookGameProcess, &g_origGameProcess,
+                        "Idle -> CGame::Process");
+    mem::RedirectCallIn("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "?Process@CMenuManager@@QEAAXXZ", 0,
+                        &HookMenuProcess, &g_origMenuProcess, "AppEventHandler -> CMenuManager::Process");
+    // FrontendIdle was inlined into AppEventHandler by the compiler; its RwCameraEndUpdate call lives there now.
+    mem::RedirectCallIn("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "RwCameraEndUpdate", 0,
+                        &HookEndUpdateMenu, &g_origEndUpdateMenu, "AppEventHandler -> RwCameraEndUpdate");
+    mem::RedirectCallIn("?Render2dStuff@@YAXXZ", "?DisplayRadioStationName@CAudioEngine@@QEAAXXZ", 0, &HookRadioName,
+                        &g_origRadioName, "Render2dStuff -> CAudioEngine::DisplayRadioStationName");
+    mem::RedirectCallIn("WinMain", "?Shutdown@CGame@@SA_NXZ", 0, &HookGameShutdown, &g_origGameShutdown,
+                        "WinMain -> CGame::Shutdown");
+#else
     mem::RedirectCallFn(0x53E981, &HookGameProcess, &g_origGameProcess);      // Idle -> CGame::Process
     mem::RedirectCallFn(0x53E7A5, &HookMenuProcess, &g_origMenuProcess);      // FrontendIdle -> CMenuManager::Process
     mem::RedirectCallFn(0x53EBE4, &HookDebugTextIngame, &g_origDebugTextIngame);  // Idle -> DebugDisplayTextBuffer
     mem::RedirectCallFn(0x53E86C, &HookDebugTextMenu, &g_origDebugTextMenu);  // FrontendIdle -> DebugDisplayTextBuffer
     mem::RedirectCallFn(0x53EBF5, &HookEndUpdateIngame, &g_origEndUpdateIngame);  // Idle -> RwCameraEndUpdate
     mem::RedirectCallFn(0x53E87D, &HookEndUpdateMenu, &g_origEndUpdateMenu);      // FrontendIdle -> RwCameraEndUpdate
-    mem::HookFn(0x58D490, &HookHudAfterFade, &g_origHudAfterFade, "CHud::DrawAfterFade");
     mem::RedirectCallFn(0x53E4FA, &HookRadioName, &g_origRadioName);  // Render2dStuff -> DisplayRadioStationName
+    mem::RedirectCallFn(0x748E6B, &HookGameShutdown, &g_origGameShutdown);  // WinMain -> CGame::Shutdown
+    mem::RedirectCallFn(0x748E9C, &HookTerminateEvent, &g_origTerminateEvent);  // WinMain -> RsEventHandler(rsTERMINATE)
+#endif
+    mem::HookFn(0x58D490, &HookHudAfterFade, &g_origHudAfterFade, "CHud::DrawAfterFade");
     mem::HookFn(0x6190A0, &HookGenerateGameFilename, &g_origGenerateGameFilename, "C_PcSave::GenerateGameFilename");
     mem::HookFn(0x53C550, &HookShutDownForRestart, &g_origShutDownForRestart, "CGame::ShutDownForRestart");
     mem::HookFn(0x53C680, &HookInitialiseWhenRestarting, &g_origInitWhenRestarting, "CGame::InitialiseWhenRestarting");
     mem::HookFn(0x5D17B0, &HookGenericLoad, &g_origGenericLoad, "CGenericGameStorage::GenericLoad");
     mem::HookFn(0x53BB80, &HookShutdownRenderWare, &g_origShutdownRenderWare, "CGame::ShutdownRenderWare");  // RwTerminate only
-    mem::RedirectCallFn(0x748E6B, &HookGameShutdown, &g_origGameShutdown);  // WinMain -> CGame::Shutdown
-    mem::RedirectCallFn(0x748E9C, &HookTerminateEvent, &g_origTerminateEvent);  // WinMain -> RsEventHandler(rsTERMINATE)
 
     for (auto* m : Modules()) {
         LOGI("Module: %s", m->Name());

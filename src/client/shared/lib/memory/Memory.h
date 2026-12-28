@@ -43,6 +43,15 @@ uintptr_t FindCallSite(const char* callerName, const char* calleeName, int occur
 bool RedirectCallIn(const char* callerName, const char* calleeName, int occurrence, const void* newTarget,
                     void** previous, const char* name = nullptr);
 
+// The typed form: detour and *previous are a function pointer and a pointer to the same type, as with
+// RedirectCallFn; the casts to void are done here.
+template <typename F>
+inline bool RedirectCallIn(const char* callerName, const char* calleeName, int occurrence, F detour, F* previous,
+                           const char* name = nullptr) {
+    return RedirectCallIn(callerName, calleeName, occurrence, reinterpret_cast<const void*>(detour),
+                          reinterpret_cast<void**>(previous), name);
+}
+
 // Inline hook through MinHook. *original receives the trampoline.
 bool Hook(uintptr_t addr, void* detour, void** original, const char* name);
 
