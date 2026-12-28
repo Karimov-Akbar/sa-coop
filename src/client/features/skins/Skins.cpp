@@ -54,7 +54,7 @@ bool CutsceneLoaded() { return Ref<int32_t>(0xB5F84C) != 0; }  // CCutsceneMgr::
 
 Group GroupOf(int model) {
     void* info = ModelInfoOf(model);
-    int type = info ? Field<int32_t>(info, 0x28) : 4;  // CPedModelInfo::m_nPedType
+    int type = info ? Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_defaultPedType", 0x28)) : 4;  // CPedModelInfo::m_nPedType
     if (type == 5 || type == 22) return WOMEN;                 // CIVFEMALE, PROSTITUTE
     if (type >= 7 && type <= 16) return GANGS;                 // GANG1-10
     if (type == 6 || type == 18 || type == 19) return SERVICE;  // COP (SWAT, army), MEDIC, FIREMAN

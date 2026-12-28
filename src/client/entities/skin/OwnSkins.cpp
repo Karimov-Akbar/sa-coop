@@ -283,7 +283,7 @@ void Define(uint8_t* info, const std::string& name) {
     auto it = g_defs.find(name);
     if (it == g_defs.end()) return;
     const Def& d = it->second;
-    if (int type = PedTypeOf(d.type); type >= 0) Field<int32_t>(info, 0x28) = type;  // m_nPedType
+    if (int type = PedTypeOf(d.type); type >= 0) Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_defaultPedType", 0x28)) = type;  // m_nPedType
     int walk = WalkGroupByName(d.walk.c_str());
     if (PedWalkGroup(walk)) Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_motionAnimGroup", 0x24)) = walk;  // m_nAnimType
     int16_t audio = Call<0x4E3C60, int16_t>(d.voiceType.c_str());  // CAEPedSpeechAudioEntity::GetAudioPedType: -1 for none
@@ -292,10 +292,10 @@ void Define(uint8_t* info, const std::string& name) {
     int16_t lo = typed ? Call<0x4E3CD0, int16_t>(d.voiceMin.c_str(), (int)audio) : (int16_t)-1;  // GetVoice
     int16_t hi = lo >= 0 ? Call<0x4E3CD0, int16_t>(d.voiceMax.c_str(), (int)audio) : (int16_t)-1;
     if (hi >= 0) {  // max below min: IncrementVoice keeps to min
-        Field<int16_t>(info, 0x3C) = audio;  // m_nPedAudioType
-        Field<int16_t>(info, 0x3E) = lo;     // m_nVoiceMin
-        Field<int16_t>(info, 0x40) = hi;     // m_nVoiceMax
-        Field<int16_t>(info, 0x42) = lo;     // m_nVoiceId
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_AudioPedType", 0x3C)) = audio;  // m_nPedAudioType
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_FirstVoice", 0x3E)) = lo;     // m_nVoiceMin
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_LastVoice", 0x40)) = hi;     // m_nVoiceMax
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_NextVoice", 0x42)) = lo;     // m_nVoiceId
     }
     LOGI("Own skin %s as its line says: %s, walk %s%s, voice %s%s", name.c_str(), d.type.c_str(), d.walk.c_str(),
          PedWalkGroup(walk) ? "" : " (not one of ped.ifp's: the copied ped's)", d.voiceMin.c_str(),
@@ -342,13 +342,13 @@ bool Load(const std::string& name, Own& o, std::string& why) {
     }
     if (!o.info) o.info = new uint8_t[0x44];
     memcpy(o.info, InfoSlot(from), 0x44);
-    Field<uint32_t>(o.info, 0x04) = Call<0x53CF30, uint32_t>(("coop_" + name).c_str());  // m_nKey: not found by the game's names
-    Field<uint16_t>(o.info, 0x08) = 1;   // m_nRefCount: ours, while it is loaded
-    Field<int16_t>(o.info, 0x0A) = (int16_t)o.txd;
-    Field<uint8_t>(o.info, 0x0D) = 0;    // m_n2dfxCount
-    Field<void*>(o.info, 0x1C) = nullptr;  // m_pRwObject
-    Field<int32_t>(o.info, 0x20) = -1;   // m_nAnimFileIndex
-    Field<void*>(o.info, 0x34) = nullptr;  // m_pHitColModel
+    Field<uint32_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_hashKey", 0x04)) = Call<0x53CF30, uint32_t>(("coop_" + name).c_str());  // m_nKey: not found by the game's names
+    Field<uint16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_numRefs", 0x08)) = 1;   // m_nRefCount: ours, while it is loaded
+    Field<int16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) = (int16_t)o.txd;
+    Field<uint8_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_num2dEffects", 0x0D)) = 0;    // m_n2dfxCount
+    Field<void*>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pRwObject", 0x1C)) = nullptr;  // m_pRwObject
+    Field<int32_t>(o.info, GAME_FIELD_OFFSET("CClumpModelInfo", "m_animFileIndex", 0x20)) = -1;   // m_nAnimFileIndex
+    Field<void*>(o.info, GAME_FIELD_OFFSET("CPedModelInfo", "m_pHitColModel", 0x34)) = nullptr;  // m_pHitColModel
     Define(o.info, name);
     CallMethod<0x4C7340>(o.info, clump);   // CPedModelInfo::SetClump
     InfoSlot(o.model) = o.info;
@@ -434,7 +434,7 @@ int StandardModel(const std::string& key) {
 
 void LetUnusedGo(const std::string& keep, const std::string& shown) {
     for (auto& [name, o] : g_own)
-        if (o.loaded && name != keep && name != shown && Field<uint16_t>(o.info, 0x08) == 1 && ModelLoadState(o.model) == 1)
+        if (o.loaded && name != keep && name != shown && Field<uint16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_numRefs", 0x08)) == 1 && ModelLoadState(o.model) == 1)
             Unload(name, o);
 }
 
@@ -446,7 +446,7 @@ void LetAllGo() {
             // CGame::Shutdown has freed the pools by now (CPools::ShutDown), the CColModel pool among them: deleting the
             // hit model there read freed memory (~CColModel at gta_sa.exe+F703, a crash statistic of 30.11: about 60
             // players a week closing a game with an own skin loaded, since 0.3.4). The process ends: it is left as it is.
-            Field<void*>(o.info, 0x34) = nullptr;  // CPedModelInfo::m_pHitColModel
+            Field<void*>(o.info, GAME_FIELD_OFFSET("CPedModelInfo", "m_pHitColModel", 0x34)) = nullptr;  // CPedModelInfo::m_pHitColModel
             Unload(name, o);
         }
 }

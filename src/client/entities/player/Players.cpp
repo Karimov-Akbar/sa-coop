@@ -1074,7 +1074,7 @@ constexpr float kOwnerWalksUpSpeed = 8.0f;
 
 uint8_t WantedLevel(CPlayerPed* me) {
     void* wanted = me->PlayerData() ? me->Wanted() : nullptr;
-    return wanted ? (uint8_t)std::clamp(Field<int32_t>(wanted, 0x2C), 0, 6) : 0;  // CWanted::m_nWantedLevel
+    return wanted ? (uint8_t)std::clamp(Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)), 0, 6) : 0;  // CWanted::m_nWantedLevel
 }
 
 // 0 only for the dead: the states of a driver and a passenger carry no flags, and their death is read from it
@@ -2343,7 +2343,7 @@ void Players::RideTrain(RemotePlayer& rp) {
     }
     if (CPed* d = train->Driver(); d && d->IsPlayer()) return;          // taken here
     else if (d) Cmd(0x009B).I(GetPedRef(d)).Run();                       // DELETE_CHAR: the copy's own driver
-    Field<uint8_t>(train, 0x42A) |= 2;  // bHasBeenOwnedByPlayer: a player warped in reports a car theft (0x64BBBA) on ours
+    Field<uint8_t>(train, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) |= 2;  // bHasBeenOwnedByPlayer: a player warped in reports a car theft (0x64BBBA) on ours
     Cmd(0x036A).I(rp.pedHandle).I(GetVehicleRef(train)).Run();          // WARP_CHAR_INTO_CAR
 }
 
@@ -2370,7 +2370,7 @@ void Players::ApplyVehicleSeat(RemotePlayer& rp) {
     }
     // a player warped in as the driver of a car no player owned yet reports a car theft against FindPlayerPed, ours here
     // (CTaskSimpleCarSetPedInAsDriver, 0x64BBBA), and makes it a player's car: the local pad drove it until the next frame
-    Field<uint8_t>(nv->veh, 0x42A) |= 2;  // CVehicle::bHasBeenOwnedByPlayer
+    Field<uint8_t>(nv->veh, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) |= 2;  // CVehicle::bHasBeenOwnedByPlayer
     if (rp.seat < 0) {
         CPed* d = nv->veh->Driver();
         if (d && d != ped && d->IsPlayer()) return;  // our player: two drivers, Vehicles' ownership sorts it out

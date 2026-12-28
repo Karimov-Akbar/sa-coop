@@ -415,7 +415,7 @@ void HandleEvent(uint8_t from, Reader& r) {
         if (CPlayerPed* me = FindPlayerPed(0); bribe && me && me->InVehicle()) {
             const RemotePlayer* rp = Players::Instance().Get(from);
             void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-            int level = wanted ? Field<int32_t>(wanted, 0x2C) : 0;  // CWanted::m_nWantedLevel
+            int level = wanted ? Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;  // CWanted::m_nWantedLevel
             if (rp && rp->ped && rp->ped->InVehicle() && rp->ped->Vehicle() == me->Vehicle() && level > 0) {
                 script::Cmd(0x010D).I(0).I(level - 1).Run();  // ALTER_WANTED_LEVEL, as CPickups::GivePlayerGoodiesWithPickUpMI
                 LOGI("Police bribe taken by player %d in the vehicle we ride in: our stars %d -> %d", from, level, level - 1);

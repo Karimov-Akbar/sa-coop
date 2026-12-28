@@ -47,7 +47,7 @@ bool OtherPlayerInside(const CVector& at);
 
 int LocalWantedLevel() {
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? Field<int32_t>(wanted, 0x2C) : 0;
+    return wanted ? Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;
 }
 
 void UpdateSuppression() {
@@ -361,7 +361,7 @@ CarGenBlockageFn g_origCarGenBlockage = nullptr;
 bool __fastcall HookCarGenBlockage(void* gen, void* edx, int model) {
     if (g_origCarGenBlockage(gen, edx, model)) return true;
     if (!Net().Online() || !core::IsPlayerReady()) return false;
-    CVector at{Field<int16_t>(gen, 0x04) / 8.0f, Field<int16_t>(gen, 0x06) / 8.0f, Field<int16_t>(gen, 0x08) / 8.0f};  // CompressedLargeVector
+    CVector at{Field<int16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "nX", 0x04)) / 8.0f, Field<int16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "nY", 0x06)) / 8.0f, Field<int16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "nZ", 0x08)) / 8.0f};  // CompressedLargeVector
     if (!NearestRemote(at, 20.0f, 0) && !SeenByOther(at, 90.0f)) return false;
     static uint64_t toldMs = 0;
     if (NowMs() - toldMs > 30000) toldMs = NowMs(), LOGI("A car generator's car (model %d) waits: the other player is by its spot or sees it", model);

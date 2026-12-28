@@ -1293,7 +1293,7 @@ void GunnerOn(CPlayerPed* me, int car, bool ownCar) {
     g_gunner.stood = me->GetPosition();
     g_gunner.held = me->ActiveWeapon().type;
     void* info = Call<0x743C60, void*>(g_gunner.weapon, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo
-    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, 0x14), 0, NUM_WEAPON_SLOTS - 1) : 0];  // m_nSlot
+    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14)), 0, NUM_WEAPON_SLOTS - 1) : 0];  // m_nSlot
     g_gunner.slotType = had.type, g_gunner.slotAmmo = had.ammoTotal;  // one like the vehicle's too: its count back after
     if (me->AreaCode() != 0) Cmd(0x0860).I(h).I(0).Run(), Cmd(0x04BB).I(0).Run();  // SET_CHAR_AREA_VISIBLE, SET_AREA_VISIBLE
     Cmd(0x0464).I(h).I(car).F(o.x).F(o.y).F(o.z).I(side).F(g_gunner.range).I(g_gunner.weapon).Run();  // ATTACH_CHAR_TO_CAR
@@ -2576,7 +2576,7 @@ void UndoPhoneHostMap() {
         if (!own) continue;
         void* now = Ref<void*>(e);
         void* was = *(void* const*)own;
-        if (now && now != was) Field<uint32_t>(now, 0x1C) |= 0x81;      // visible and solid again
+        if (now && now != was) Field<uint32_t>(now, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x81;      // visible and solid again
         if (was && was != now) Field<uint32_t>(was, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) &= ~0x81u;   // our own hidden one hidden again
         overlay::PutBack((void*)e);
         ++hidden;
@@ -2809,8 +2809,8 @@ bool g_ownWanted = false;   // partner: its own wanted rules stand, far from the
 void HostSendPolicy(bool force, bool clearWanted, uint8_t stars) {
     void* wanted = PlayerWanted();
     if (!wanted) return;
-    uint8_t max = (uint8_t)Ref<int32_t>(0x8CDEE4), backOff = Field<uint8_t>(wanted, 0x1E) & 5;  // MaximumWantedLevel; police, everybody
-    float mult = Field<float>(wanted, 0x14);                                                      // CWanted::m_Multiplier
+    uint8_t max = (uint8_t)Ref<int32_t>(0x8CDEE4), backOff = Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & 5;  // MaximumWantedLevel; police, everybody
+    float mult = Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14));                                                      // CWanted::m_Multiplier
     uint8_t city = (uint8_t)std::clamp(CityStat(), 0, 255);
     float peds = PedDensity(), cars = CarDensity();
     uint8_t military = MilitaryZonesOff() ? 1 : 0;
@@ -2836,8 +2836,8 @@ void ApplyPolicy(const Policy& p) {
     void* wanted = PlayerWanted();
     if (!wanted) return;
     Call<0x561E70>((int)p.max);  // CWanted::SetMaximumWantedLevel (the chaos cap with it)
-    Field<float>(wanted, 0x14) = p.mult;
-    Field<uint8_t>(wanted, 0x1E) = (uint8_t)((Field<uint8_t>(wanted, 0x1E) & ~5) | (p.backOff & 5));
+    Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)) = p.mult;
+    Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) = (uint8_t)((Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & ~5) | (p.backOff & 5));
     PedDensity() = p.peds;
     CarDensity() = p.cars;
     MilitaryZonesOff() = p.noMilitary;
@@ -2891,7 +2891,7 @@ void HandlePolicy(uint8_t from, Reader& r) {
     bool scene = Ref<int32_t>(kCutsceneLoadStatus) != 0;
     if (!g_policyApplied)
         if (void* wanted = PlayerWanted())
-            g_ownPolicy = {(uint8_t)Ref<int32_t>(0x8CDEE4), (uint8_t)(Field<uint8_t>(wanted, 0x1E) & 5), Field<float>(wanted, 0x14),
+            g_ownPolicy = {(uint8_t)Ref<int32_t>(0x8CDEE4), (uint8_t)(Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & 5), Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)),
                            scene ? Ref<float>(0xBC1D6C) : PedDensity(), scene ? Ref<float>(0xBC1D68) : CarDensity(),
                            (uint8_t)(MilitaryZonesOff() ? 1 : 0)};
     g_hostPolicy = {max, backOff, mult, peds, cars, noMilitary};
@@ -2904,7 +2904,7 @@ void HandlePolicy(uint8_t from, Reader& r) {
     TakeHostCity(city);
     if (clearWanted && !g_ownWanted) {
         void* wanted = PlayerWanted();
-        bool had = wanted && Field<int32_t>(wanted, 0x2C) > 0;  // CWanted::m_nWantedLevel
+        bool had = wanted && Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) > 0;  // CWanted::m_nWantedLevel
         Cmd(0x0110).I(0).Run();  // CLEAR_WANTED_LEVEL
         if (had) LOGI("The host's mission cleared the wanted level: ours too");
     }
@@ -2930,8 +2930,8 @@ void KeepOwnRulesFar() {
         g_ownWanted = far;
         const Policy& p = far ? g_ownPolicy : g_hostPolicy;
         Call<0x561E70>((int)p.max);  // CWanted::SetMaximumWantedLevel
-        Field<float>(wanted, 0x14) = p.mult;
-        Field<uint8_t>(wanted, 0x1E) = (uint8_t)((Field<uint8_t>(wanted, 0x1E) & ~5) | (p.backOff & 5));
+        Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)) = p.mult;
+        Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) = (uint8_t)((Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & ~5) | (p.backOff & 5));
         LOGI("Wanted rules: max %u, multiplier %.2f: %s", p.max, p.mult, far ? "far from the host, our own" : "by the host, its mission's");
     }
     // a scene here holds both at 0 and puts back what it found: looked at again after it

@@ -424,7 +424,7 @@ using PrepareStreamFn = int(__fastcall*)(void*, void*, void*, int32_t, int32_t);
 PrepareStreamFn g_origPrepareStream = nullptr;
 int __fastcall HookPrepareStream(void* channel, void* edx, void* decoder, int32_t flags, int32_t bytes) {
     int r = g_origPrepareStream(channel, edx, decoder, flags, bytes);
-    Field<uint8_t>(channel, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_lastWrittenSlot", 0x67)) = Field<uint8_t>(channel, 0x66);  // m_lastWrittenSlot, the half the cursor is in
+    Field<uint8_t>(channel, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_lastWrittenSlot", 0x67)) = Field<uint8_t>(channel, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_lastSlot", 0x66));  // m_lastWrittenSlot, the half the cursor is in
     return r;
 }
 

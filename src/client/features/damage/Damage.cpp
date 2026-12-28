@@ -426,7 +426,7 @@ uint8_t g_stealthOwner = 0xFF;   // or of the copy of that game's person g_steal
 uint16_t g_stealthPed = 0;
 uint64_t g_stealthSinceMs = 0;
 bool __fastcall HookTestForStealthKill(void* intel, void* edx, CPed* target, bool full) {
-    CPed* self = intel ? Field<CPed*>(intel, 0x00) : nullptr;  // CPedIntelligence::m_pPed
+    CPed* self = intel ? Field<CPed*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_pPed", 0x00)) : nullptr;  // CPedIntelligence::m_pPed
     if (Net().Online() && target) {
         if (self && Players::Instance().FindByPed(self)) return false;  // another player's copy: its own game decides
         if (!Net().FriendlyFire() && target->IsPlayer()) return false;
@@ -777,7 +777,7 @@ void RammedPoliceCopy(CVehicle* v) {
     if (!mine || mine->Driver() != me || !driver || driver->pedType != PED_TYPE_COP || Field<CEntity*>(v, GAME_FIELD_OFFSET("CPhysical", "m_pDamageEntity", 0xDC)) != mine) return;  // m_pDamageEntity
     float speed = mine->MoveSpeed().Length();
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    if (speed < v->MoveSpeed().Length() || speed <= 0.1f || !wanted || Field<float>(wanted, 0x14) <= 0.0f) return;  // m_Multiplier
+    if (speed < v->MoveSpeed().Length() || speed <= 0.1f || !wanted || Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)) <= 0.0f) return;  // m_Multiplier
     if (!CallMethod<0x6D2370, bool>(v)) return;  // CVehicle::IsLawEnforcementVehicle: a copy has no bIsLawEnforcer of its own
     CallMethod<0x609F30>(me, 1);  // CPlayerPed::SetWantedLevelNoDrop
     LOGI("Rammed the other game's police vehicle (model %d): a star", (int)v->ModelIndex());

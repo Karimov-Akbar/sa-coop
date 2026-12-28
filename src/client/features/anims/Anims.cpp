@@ -566,7 +566,7 @@ private:
         auto task = [](void* t) { return t ? CallVirtual<4, int>(t) : -1; };   // CTask::GetTaskType
         auto event = [](void* e) { return e ? CallVirtual<1, int>(e) : -1; };  // CEvent::GetEventType
         int primary[5];
-        for (int i = 0; i < 5; ++i) primary[i] = task(Field<void*>(intel, 0x04 + i * 4));  // CTaskManager::m_aPrimaryTasks
+        for (int i = 0; i < 5; ++i) primary[i] = task(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasks", 0x00) + i * sizeof(void*)));  // CTaskManager::m_aPrimaryTasks
         int simplest = task(CallMethod<0x6819D0, void*>((uint8_t*)intel + 4));             // GetSimplestActiveTask
         int near = 0;
         for (auto& [id, rp] : Players::Instance().All())
@@ -575,8 +575,8 @@ private:
         LOGW("A script's animation of ours ended at once (%s/%08X): primary tasks %d %d %d %d %d, simplest %d, aborted "
              "one %d, events %d %d %d, ped state %d, controls off %d, collision %d, attached %d, area %d, players within 3 m %d",
              (const char*)anim::Block(m_sent.block), m_sent.key, primary[0], primary[1], primary[2], primary[3], primary[4],
-             simplest, Field<void*>(intel, 0x38) != nullptr, event(Field<void*>(intel, 0x3C)), event(Field<void*>(intel, 0x40)),
-             event(Field<void*>(intel, 0x44)), me->PedState(), GetPad(0)->DisablePlayerControls, (int)(me->Flags() & 1),
+             simplest, Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pAbortedTask", 0x00)) != nullptr, event(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pCurrentEventActive", 0x04))), event(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pCurrentEventPassive", 0x08))),
+             event(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pStoredEventActive", 0x0C))), me->PedState(), GetPad(0)->DisablePlayerControls, (int)(me->Flags() & 1),
              me->AttachedTo() != nullptr, (int)me->AreaCode(), near);
         // The machines' scripts (gymbike, gymbench, gymdumb, gymtread) share these: $7320 the step, $34856 the frames their
         // menu is up. With the enter key down past 20 of them they let the player go, which takes the get-on just like this.

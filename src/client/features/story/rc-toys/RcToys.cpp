@@ -238,7 +238,7 @@ void GiveTurret(CPlayerPed* me) {
     g_own.stood = me->GetPosition();
     g_own.weapon = me->ActiveWeapon().type;
     void* info = Call<0x743C60, void*>(kGun, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo
-    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, 0x14), 0, NUM_WEAPON_SLOTS - 1) : 7];  // m_nSlot
+    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14)), 0, NUM_WEAPON_SLOTS - 1) : 7];  // m_nSlot
     g_own.heavy = had.type, g_own.heavyAmmo = had.ammoTotal;
     Cmd(0x0382).I(g_own.base).I(0).Run();                // SET_OBJECT_COLLISION
     Cmd(0x0750).I(g_own.base).I(0).Run();                // SET_OBJECT_VISIBLE

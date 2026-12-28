@@ -242,7 +242,7 @@ bool WeaponInTable(int type) {
     if (!moved || type < 0 || type > 0x7FFF) return false;                     // the game's index is 16 bits
     auto* info = Call<0x743C60, uint8_t*>(type, 1);
     if (!coop::mem::IsReadable(info, 0x70)) return false;  // past the end of the adjuster's table
-    int model = Field<int32_t>(info, 0x0C), slot = Field<int32_t>(info, 0x14);  // CWeaponInfo: m_nModelId1, m_nSlot
+    int model = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_modelId", 0x0C)), slot = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14));  // CWeaponInfo: m_nModelId1, m_nSlot
     return slot >= 0 && slot < 13 && model > 0 && ModelType(model) == 4;       // MODEL_INFO_WEAPON
 }
 

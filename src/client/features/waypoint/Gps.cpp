@@ -53,7 +53,7 @@ const uint8_t* Node(uint32_t a) {
     if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "NumNodes", 0xFA4) + area * 4)) return nullptr;  // m_anNumNodes
     return AreaNodes(area) + id * 0x1C;
 }
-CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, 0x08) / 8.0f, Field<int16_t>(n, 0x0A) / 8.0f}; }
+CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsX", 0x08)) / 8.0f, Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsY", 0x0A)) / 8.0f}; }
 float Dist(CVector2D a, CVector2D b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 // The car node of the player's road network (flood fill) nearest to p on the map. A waypoint has no height (0), and the

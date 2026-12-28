@@ -152,7 +152,7 @@ void* MakeThing(uint16_t emote) {
         return nullptr;
     }
     void* info = ModelInfoOf(g_thing.model);
-    void* src = info ? Field<void*>(info, 0x1C) : nullptr;  // CBaseModelInfo::m_pRwObject
+    void* src = info ? Field<void*>(info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pRwObject", 0x1C)) : nullptr;  // CBaseModelInfo::m_pRwObject
     if (!src) return nullptr;
     if (Field<uint8_t>(src, 0) == 2) {
         g_thing.obj = Call<0x749F70, void*>(src);  // RpClumpClone
@@ -373,7 +373,7 @@ void* ModelClump(int model) {
         g_askedModel = model;
         return nullptr;
     }
-    return Field<void*>(info, 0x1C);
+    return Field<void*>(info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pRwObject", 0x1C));
 }
 
 void LetModelGo() {

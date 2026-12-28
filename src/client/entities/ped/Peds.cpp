@@ -556,11 +556,11 @@ PedSyncState Peds::Capture(NetPed& np) {
     bool asDriver = enter != nullptr;
     if (!enter) enter = FindTask(ped, TASK_ENTER_CAR_AS_PASSENGER);
     if (enter) {
-        auto* target = Field<CVehicle*>(enter, 0x0C);  // CTaskComplexEnterCar::m_Car
+        auto* target = Field<CVehicle*>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C));  // CTaskComplexEnterCar::m_Car
         // m_TargetDoor once at the door, before that the door the go-to-door task was given (m_TargetSeat). Neither for
         // a passenger of any seat (AMBULAN's patients, seat -1): the game picks the door at the car. Sent as seat 0, the
         // copy went to the front door and was warped to the back seat later (28.10): until then it walks after its owner.
-        int door = Field<int32_t>(enter, 0x14) ? Field<int32_t>(enter, 0x14) : Field<int32_t>(enter, 0x1C);
+        int door = Field<int32_t>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) ? Field<int32_t>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) : Field<int32_t>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetSeat", 0x1C));
         if (target && IsVehicleValid(target) && IsSyncableVehicle(target) && (asDriver || door))
             if (NetVehicle* nv = Vehicles::Instance().EnsureNetworked(target)) {
                 s.flags |= PedSyncState::F_ENTERING;
@@ -572,8 +572,8 @@ PedSyncState Peds::Capture(NetPed& np) {
     }
 
     if (void* gun = FindTask(ped, TASK_SIMPLE_USE_GUN)) {
-        auto* target = Field<CEntity*>(gun, 0x1C);  // CTaskSimpleUseGun::m_pTarget, else m_vecTarget
-        aimAt(target, target ? target->GetPosition() : Field<CVector>(gun, 0x20));
+        auto* target = Field<CEntity*>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_pTargetEntity", 0x1C));  // CTaskSimpleUseGun::m_pTarget, else m_vecTarget
+        aimAt(target, target ? target->GetPosition() : Field<CVector>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecCoords", 0x20)));
         return s;
     }
     CaptureAnim(ped, s);
@@ -932,7 +932,7 @@ bool Peds::CanGiveAwayType(const NetPed& np) {
 
 static int OurWantedLevel() {
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? Field<int32_t>(wanted, 0x2C) : 0;
+    return wanted ? Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;
 }
 
 // Police chase only their own game's player (FindPlayerWanted): the other game's cops walked past a wanted player as if
@@ -1075,8 +1075,8 @@ void Peds::Adopt(NetPed& np) {
     void* in = np.ped->Intelligence();
     bool gang = np.pedType >= PED_TYPE_GANG1 && np.pedType <= PED_TYPE_GANG10;
     Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fHearingRange", 0xBC)) = Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fSeeingRange", 0xC0)) = gang ? 40.0f : 15.0f;  // m_fHearingRange, m_fSeeingRange
-    Field<uint32_t>(in, 0xC4) = 3;                                            // m_nDmNumPedsToScan
-    Field<float>(in, 0xC8) = 15.0f;                                           // m_fDmRadius
+    Field<uint32_t>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_iMaxNumFriendsToInform", 0xC4)) = 3;                                            // m_nDmNumPedsToScan
+    Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fMaxInformFriendDistance", 0xC8)) = 15.0f;                                           // m_fDmRadius
 }
 
 void Peds::HandleSync(uint8_t from, Reader& r) {
@@ -1487,8 +1487,8 @@ void Peds::ApplyMirror(NetPed& np) {
                 x = (st.vel.x * std::cos(h) + st.vel.y * std::sin(h)) / speed;
                 y = (st.vel.x * std::sin(h) - st.vel.y * std::cos(h)) / speed;
             }
-            Field<float>(gun, 0x14) = x, Field<float>(gun, 0x18) = y;
-            Field<bool>(gun, 0x0A) = speed > 0.4f;  // m_HasMoveControl
+            Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14)) = x, Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14) + 4) = y;
+            Field<bool>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_bMoveControl", 0x0A)) = speed > 0.4f;  // m_HasMoveControl
         }
         return;
     }

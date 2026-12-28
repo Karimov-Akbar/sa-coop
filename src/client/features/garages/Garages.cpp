@@ -580,7 +580,7 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
         if (d.shutOnUs && remote == DOOR_OPEN) {
             d.shutOnUs = false;
             void* wanted = RideInside(g) ? Call<0x56E230, void*>(-1) : nullptr;  // FindPlayerWanted
-            if (wanted && Field<int32_t>(wanted, 0x2C)) {                         // CWanted::m_nWantedLevel
+            if (wanted && Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C))) {                         // CWanted::m_nWantedLevel
                 CallMethod<0x5625A0>(wanted);  // CWanted::ClearWantedLevelAndGoOnParole
                 LOGI("Garage %s: the driver's Pay 'n' Spray resprayed the car we ride in, our stars go too", NameOf(g).c_str());
             }

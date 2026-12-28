@@ -628,7 +628,7 @@ bool FirstStartLived() {
 // a reload must not cut into anything: on foot, alive, no cutscene, no mission here or at the host's
 int WantedLevel() {
     void* wanted = game::Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? game::Field<int32_t>(wanted, 0x2C) : 0;  // CWanted::m_nWantedLevel
+    return wanted ? game::Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;  // CWanted::m_nWantedLevel
 }
 
 // Casino tables, the barber's chair, a meal, the gym's machines, basketball and the dance raise no mission flag: the

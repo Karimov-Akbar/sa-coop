@@ -107,7 +107,7 @@ bool Shared(CObject* o) {
     // record here follows (back where the map has it is no change): Pool.cpp moves the other game's
     if (o->ModelIndex() == 2964 || o->ModelIndex() == 3094) return false;
     void* info = Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pObjectInfo", 0x160));  // m_pObjectInfo
-    return !info || !Field<uint8_t>(info, 0x1F);  // m_bCausesExplosion: CObject::Explode names this game's player
+    return !info || !Field<uint8_t>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_causesExplosion", 0x1F));  // m_bCausesExplosion: CObject::Explode names this game's player
 }
 
 uint8_t StageOf(CObject* o) {

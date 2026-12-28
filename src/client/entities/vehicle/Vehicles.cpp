@@ -1338,9 +1338,9 @@ void Vehicles::OnPostProcess() {
                 // CHeli::ProcessControl just switched its searchlight off (no police AI, no player here) and
                 // CHeli::PreRender (0x6C5420) adds the light to this frame at night: as the owner's
                 if (nv.veh->VehicleSubClass() == VEHICLE_TYPE_HELI) {
-                    Field<uint8_t>(nv.veh, 0xA11) = (nv.state.extras & VehicleState::X_LIGHT) != 0;  // m_bSearchLightEnabled
-                    Field<CVector>(nv.veh, 0x9F4) = nv.state.lightTarget;                          // m_vecSearchLightTarget
-                    Field<float>(nv.veh, 0xA00) = nv.state.lightPower;                             // m_fSearchLightIntensity
+                    Field<uint8_t>(nv.veh, GAME_FIELD_OFFSET("CHeli", "m_bSearchLightOn", 0xA11)) = (nv.state.extras & VehicleState::X_LIGHT) != 0;  // m_bSearchLightEnabled
+                    Field<CVector>(nv.veh, GAME_FIELD_OFFSET("CHeli", "m_SearchLightX", 0x9F4)) = nv.state.lightTarget;                          // m_vecSearchLightTarget
+                    Field<float>(nv.veh, GAME_FIELD_OFFSET("CHeli", "m_LightBrightness", 0xA00)) = nv.state.lightPower;                             // m_fSearchLightIntensity
                 }
             }
             continue;

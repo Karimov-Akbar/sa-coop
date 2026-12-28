@@ -135,7 +135,7 @@ bool FreeSeat(CVehicle* v) {
 // the partner's screenshot in the Shamal: the pilot's shoulders and arms from within)
 CVector DriverSeat(CVehicle* v) {
     void* info = ModelInfoOf(v->ModelIndex());
-    auto* parts = info ? Field<const uint8_t*>(info, 0x5C) : nullptr;
+    auto* parts = info ? Field<const uint8_t*>(info, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;
     if (!parts) return {};
     CVector seat = *(const CVector*)(parts + (Boat(v) ? 0 : 4) * 12);
     if (!Boat(v)) seat.x = -seat.x;

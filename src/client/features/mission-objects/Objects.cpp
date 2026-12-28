@@ -172,8 +172,8 @@ void PlaceAs(CObject* o, const CVector& pos, const Quat& rot, bool moving, const
 bool Loose(CObject* o) {
     void* info = Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pObjectInfo", 0x160));  // m_pObjectInfo: +0x00 mass, +0x14 uproot limit, +0x1C collision damage effect
     if (!info || (((CPhysical*)o)->PhysicalFlags() & 4)) return false;  // bDisableCollisionForce (FREEZE_OBJECT_POSITION)
-    float mass = Field<float>(info, 0x00), uproot = Field<float>(info, 0x14);
-    return mass >= 1000.0f && mass < 9000.0f && uproot > 0.0f && uproot <= 200.0f && !Field<uint8_t>(info, 0x1C);
+    float mass = Field<float>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_fMass", 0x00)), uproot = Field<float>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_fUprootLimit", 0x14));
+    return mass >= 1000.0f && mass < 9000.0f && uproot > 0.0f && uproot <= 200.0f && !Field<uint8_t>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_nCollisionDamageEffect", 0x1C));
 }
 
 // The host's object attached to a vehicle (the crates on the train's flat cars in "Catalyst", on the forklift in "Robbing
@@ -236,11 +236,11 @@ CVehicle* RideVehicle(const Ride& ride) {
 bool RideAlong(NetObject& no, const Ride& ride) {
     CVehicle* v = RideVehicle(ride);
     if (!v) return false;
-    float differs = (Field<CVector>(no.obj, 0x100) - ride.offset).Length() + (Field<CVector>(no.obj, 0x10C) - ride.angles).Length();
+    float differs = (Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)) - ride.offset).Length() + (Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) - ride.angles).Length();
     for (int i = 0; i < 4; ++i) differs += std::fabs(Field<float>(no.obj, 0x118 + 4 * i) - ride.quat[i]);
     if (no.rides == v && no.obj->AttachedTo() == (CPhysical*)v && differs < 0.01f) return true;
     Cmd(0x0550).I(no.handle).I(0).Run();     // FREEZE_OBJECT_POSITION off: it rides the vehicle (as on a toy's magnet)
-    Field<CVector>(no.obj, 0x10C) = ride.angles;  // taken when the quaternion is not set
+    Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) = ride.angles;  // taken when the quaternion is not set
     CVector off = ride.offset;
     float quat[4] = {ride.quat[0], ride.quat[1], ride.quat[2], ride.quat[3]};
     CallMethod<0x54D690>(no.obj, (CPhysical*)v, &off, (void*)quat);  // CPhysical::AttachEntityToEntity(to, offset, rotation)
@@ -351,7 +351,7 @@ void HostScan() {
             float turn = std::fabs(rot.x - no.rot.x) + std::fabs(rot.y - no.rot.y) + std::fabs(rot.z - no.rot.z) +
                          std::fabs(rot.w - no.rot.w);
             bool attached = no.obj->AttachedTo() != nullptr;
-            float scale = Field<float>(no.obj, 0x15C);
+            float scale = Field<float>(no.obj, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C));
             uint8_t flags = no.heldBy != 0xFF ? no.flags : FlagsOf(no.obj) | (no.flags & OBJ_SCM);  // carried by the partner: as it was
             int8_t area = (int8_t)no.obj->AreaCode();  // a crate carried out of the house goes into the street's area
             // and again every 2 s at rest: the state channel can lose the last one, and a pushed box stood half-way there
@@ -923,8 +923,8 @@ bool __fastcall HookTakePhotograph(void* weapon, void* edx, CEntity* owner, CVec
         peds.push_back(np->netId);
     }
     for (auto& [id, no] : g_mirrors)
-        if (Alive(no) && (Field<uint32_t>(no.obj, 0x140) & kObjectPhotographed) && objects.size() < 100) {
-            Field<uint32_t>(no.obj, 0x140) &= ~kObjectPhotographed;
+        if (Alive(no) && (Field<uint32_t>(no.obj, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & kObjectPhotographed) && objects.size() < 100) {
+            Field<uint32_t>(no.obj, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) &= ~kObjectPhotographed;
             objects.push_back(id);
         }
     if (peds.empty() && objects.empty()) return taken;
@@ -945,7 +945,7 @@ void HandlePhoto(uint8_t from, Reader& r) {
         if (CPed* p = Peds::Instance().FindOwned(r.U16()); p && r.Ok()) p->PedFlags2() |= kPedPhotographed, ++peds;
     for (int n = r.U8(); n > 0 && r.Ok(); --n)
         if (auto it = g_owned.find(r.U16()); r.Ok() && it != g_owned.end() && Alive(it->second))
-            Field<uint32_t>(it->second.obj, 0x140) |= kObjectPhotographed, ++objects;
+            Field<uint32_t>(it->second.obj, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) |= kObjectPhotographed, ++objects;
     LOGI("Player %d photographed %d of our people and %d of our objects", from, peds, objects);
 }
 
