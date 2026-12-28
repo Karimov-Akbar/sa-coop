@@ -15,6 +15,16 @@
 namespace coop {
 
 namespace {
+#ifdef _WIN64
+inline uintptr_t CtxIp(const CONTEXT& c) { return (uintptr_t)c.Rip; }
+inline uintptr_t CtxSp(const CONTEXT& c) { return (uintptr_t)c.Rsp; }
+inline uintptr_t CtxBp(const CONTEXT& c) { return (uintptr_t)c.Rbp; }
+#else
+inline uintptr_t CtxIp(const CONTEXT& c) { return (uintptr_t)c.Eip; }
+inline uintptr_t CtxSp(const CONTEXT& c) { return (uintptr_t)c.Esp; }
+inline uintptr_t CtxBp(const CONTEXT& c) { return (uintptr_t)c.Ebp; }
+#endif
+
 std::wstring g_crashPath;
 LPTOP_LEVEL_EXCEPTION_FILTER g_prevFilter = nullptr;
 volatile LONG g_firstChanceReports = 0, g_unhandledReports = 0;  // apart: first-chance ones used up the real crash's
@@ -30,7 +40,11 @@ bool DescribeAddress(uintptr_t addr, char* out, size_t outSize) {
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             (LPCWSTR)addr, &mod) ||
         !mod) {
+#ifdef _WIN64
+        snprintf(out, outSize, "%016llX", (unsigned long long)addr);
+#else
         snprintf(out, outSize, "%08X", (unsigned)addr);
+#endif
         return false;
     }
     wchar_t path[MAX_PATH];
@@ -38,10 +52,18 @@ bool DescribeAddress(uintptr_t addr, char* out, size_t outSize) {
     const wchar_t* name = wcsrchr(path, L'\\');
     name = name ? name + 1 : path;
     std::string n = WideToUtf8(name);
+#ifdef _WIN64
+    if (mod == GetModuleHandleW(nullptr))
+        snprintf(out, outSize, "%016llX (gta_sa.exe)", (unsigned long long)addr);
+    else
+        snprintf(out, outSize, "%016llX (%s+%llX)", (unsigned long long)addr, n.c_str(),
+                 (unsigned long long)(addr - (uintptr_t)mod));
+#else
     if (mod == GetModuleHandleW(nullptr))
         snprintf(out, outSize, "%08X (gta_sa.exe)", (unsigned)addr);
     else
         snprintf(out, outSize, "%08X (%s+%X)", (unsigned)addr, n.c_str(), (unsigned)(addr - (uintptr_t)mod));
+#endif
     return true;
 }
 
@@ -53,15 +75,19 @@ bool IsExecutable(uintptr_t addr) {
            (p == PAGE_EXECUTE || p == PAGE_EXECUTE_READ || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY);
 }
 
-// Writes return-address-looking values of a stack (from its top at esp).
+// Writes return-address-looking values of a stack (from its top at esp/rsp). One machine word a slot.
 void WriteStack(FILE* f, const uint8_t* stack, size_t size, int most = 40) {
     int found = 0;
-    for (size_t a = 0; a + 4 <= size && found < most; a += 4) {
+    for (size_t a = 0; a + sizeof(uintptr_t) <= size && found < most; a += sizeof(uintptr_t)) {
         uintptr_t v = *(const uintptr_t*)(stack + a);
         if (v < 0x401000 || !IsExecutable(v)) continue;
         char d[160];
         DescribeAddress(v, d, sizeof(d));
+#ifdef _WIN64
+        fprintf(f, "  [rsp+%03X] %s\r\n", (unsigned)a, d);
+#else
         fprintf(f, "  [esp+%03X] %s\r\n", (unsigned)a, d);
+#endif
         ++found;
     }
 }
@@ -88,14 +114,30 @@ void WriteReport(EXCEPTION_POINTERS* ep, bool firstChance) {
     if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2)
         fprintf(f, "  %s address %08X\r\n", er->ExceptionInformation[0] ? "write to" : "read from",
                 (unsigned)er->ExceptionInformation[1]);
+#ifdef _WIN64
+    fprintf(f, "RAX=%016llX RBX=%016llX RCX=%016llX RDX=%016llX\r\nRSI=%016llX RDI=%016llX RBP=%016llX RSP=%016llX\r\n"
+               "R8 =%016llX R9 =%016llX R10=%016llX R11=%016llX\r\nR12=%016llX R13=%016llX R14=%016llX R15=%016llX\r\n"
+               "RIP=%016llX EFL=%08X\r\n",
+            (unsigned long long)ctx->Rax, (unsigned long long)ctx->Rbx, (unsigned long long)ctx->Rcx,
+            (unsigned long long)ctx->Rdx, (unsigned long long)ctx->Rsi, (unsigned long long)ctx->Rdi,
+            (unsigned long long)ctx->Rbp, (unsigned long long)ctx->Rsp, (unsigned long long)ctx->R8,
+            (unsigned long long)ctx->R9, (unsigned long long)ctx->R10, (unsigned long long)ctx->R11,
+            (unsigned long long)ctx->R12, (unsigned long long)ctx->R13, (unsigned long long)ctx->R14,
+            (unsigned long long)ctx->R15, (unsigned long long)ctx->Rip, (unsigned)ctx->EFlags);
+#else
     fprintf(f, "EAX=%08X EBX=%08X ECX=%08X EDX=%08X ESI=%08X EDI=%08X\r\nEBP=%08X ESP=%08X EIP=%08X EFL=%08X\r\n",
             (unsigned)ctx->Eax, (unsigned)ctx->Ebx, (unsigned)ctx->Ecx, (unsigned)ctx->Edx, (unsigned)ctx->Esi,
             (unsigned)ctx->Edi, (unsigned)ctx->Ebp, (unsigned)ctx->Esp, (unsigned)ctx->Eip, (unsigned)ctx->EFlags);
+#endif
     fprintf(f, "Probable call stack (return addresses on the stack):\r\n");
     // the handler runs on the faulting thread: its stack lies between NT_TIB::StackLimit and StackBase. A stack pointer
     // off it (the crash itself broke it) is not read: the read faulted in here, and the whole report was lost.
     auto* tib = (NT_TIB*)NtCurrentTeb();
-    uintptr_t base = (uintptr_t)tib->StackBase, limit = (uintptr_t)tib->StackLimit, sp = (uintptr_t)ctx->Esp;
+#ifdef _WIN64
+    uintptr_t base = (uintptr_t)tib->StackBase, limit = (uintptr_t)tib->StackLimit, sp = (uintptr_t)ctx->Rsp;
+#else
+    uintptr_t base = (uintptr_t)tib->StackBase, limit = (uintptr_t)tib->StackLimit, sp = CtxSp(*ctx);
+#endif
     if (sp >= limit && sp < base) WriteStack(f, (const uint8_t*)sp, std::min<uintptr_t>(base, sp + 4096) - sp);
     else fprintf(f, "  ESP is not on the thread's stack\r\n");
     fclose(f);
@@ -106,7 +148,13 @@ void WriteReport(EXCEPTION_POINTERS* ep, bool firstChance) {
 // The game left its main loop (RsGlobal.quit): what breaks now breaks in the teardown, after CGame::FinalShutdown.
 // Plugins that keep the players alive past it (MixSets' SkipShutdown, a GPS mod's ~CPlayerPed) crashed there on the
 // freed texture pool, ten "crashes" in one player's report that were the game closing.
-bool Quitting() { return *(volatile uint8_t*)0xC17050 != 0; }
+bool Quitting() {
+#ifdef _WIN64
+    return false;  // TODO(x64): read the game's quit flag once addresses come from the build's symbols
+#else
+    return *(volatile uint8_t*)0xC17050 != 0;
+#endif
+}
 
 LONG WINAPI VectoredHandler(EXCEPTION_POINTERS* ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
@@ -180,9 +228,10 @@ bool Freeze(DWORD tid, CONTEXT& ctx, uint8_t* stack, size_t cap, size_t& size) {
     }
     bool got = GetThreadContext(th, &ctx) != 0;
     MEMORY_BASIC_INFORMATION mbi{};
-    if (got && VirtualQuery((void*)ctx.Esp, &mbi, sizeof(mbi)) && mbi.State == MEM_COMMIT) {
-        size = std::min<uintptr_t>((uintptr_t)mbi.BaseAddress + mbi.RegionSize - ctx.Esp, cap);
-        memcpy(stack, (void*)ctx.Esp, size);
+    uintptr_t sp = CtxSp(ctx);
+    if (got && VirtualQuery((void*)sp, &mbi, sizeof(mbi)) && mbi.State == MEM_COMMIT) {
+        size = std::min<uintptr_t>((uintptr_t)mbi.BaseAddress + mbi.RegionSize - sp, cap);
+        memcpy(stack, (void*)sp, size);
     }
     ResumeThread(th);
     CloseHandle(th);
@@ -213,7 +262,7 @@ void DumpOtherThreads(DWORD mainTid) {
         Shot& s = shots[n];
         if (!Freeze(te.th32ThreadID, ctx, s.stack, sizeof(s.stack), s.size)) continue;
         s.tid = te.th32ThreadID;
-        s.eip = ctx.Eip;
+        s.eip = CtxIp(ctx);
         ++n;
     }
     CloseHandle(snap);
@@ -237,13 +286,19 @@ void DumpThread(DWORD tid, const char* why, bool others) {
     CONTEXT ctx;
     if (!Freeze(tid, ctx, stack, sizeof(stack), size)) return;
     char where[160];
-    DescribeAddress(ctx.Eip, where, sizeof(where));
+    DescribeAddress(CtxIp(ctx), where, sizeof(where));
     if (FILE* f = _wfopen(g_crashPath.c_str(), L"ab")) {
         SYSTEMTIME st;
         GetLocalTime(&st);
+#ifdef _WIN64
+        fprintf(f, "\r\n==== %s %s - %04d-%02d-%02d %02d:%02d:%02d - main thread %s ====\r\nRIP %s RSP=%016llX RBP=%016llX\r\n",
+                COOP_NAME, COOP_VERSION_STR, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, why, where,
+                (unsigned long long)CtxSp(ctx), (unsigned long long)CtxBp(ctx));
+#else
         fprintf(f, "\r\n==== %s %s - %04d-%02d-%02d %02d:%02d:%02d - main thread %s ====\r\nEIP %s ESP=%08X EBP=%08X\r\n",
                 COOP_NAME, COOP_VERSION_STR, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, why, where,
                 (unsigned)ctx.Esp, (unsigned)ctx.Ebp);
+#endif
         // deeper than a crash's: 40 return addresses ended inside the CRT's file open, short of whoever called it (21.11)
         WriteStack(f, stack, size, 120);
         WriteStreaming(f);

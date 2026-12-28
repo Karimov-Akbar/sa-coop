@@ -736,6 +736,10 @@ bool __cdecl HookStencilForObject(void* shadow, void* arg) {
 // decoder opens but reports no length (a broken or emptied file of a game's audio) divided by zero in the audio
 // thread, in both players' games at once (Ryder's barber shop). Such a track starts from its beginning.
 // Here: eax = the length (GetStreamLengthMs), [esp+0x1C] = the asked position; on to 0x4F1466 with the cursor in edx.
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+static void StreamCursorStub() {}
+#else
 __attribute__((naked)) void StreamCursorStub() {
     __asm__ volatile(
         "movl %eax, %ecx\n\t"
@@ -748,6 +752,7 @@ __attribute__((naked)) void StreamCursorStub() {
         "pushl $0x4F1466\n\t"
         "ret\n\t");
 }
+#endif /* _WIN64 */
 
 }  // namespace
 }  // namespace coop::patches
@@ -770,6 +775,10 @@ extern "C" __attribute__((used)) unsigned long __cdecl CoopCdSyncWait(uint8_t* c
     }
 }
 // in place of "call [WaitForSingleObject]" (the semaphore and INFINITE on the stack, the channel in esi)
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+extern "C" __attribute__((used)) void CoopCdSyncWaitStub() {}
+#else
 extern "C" __attribute__((naked)) void CoopCdSyncWaitStub() {
     __asm__ volatile(
         "pushl 4(%esp)\n\t"
@@ -778,6 +787,7 @@ extern "C" __attribute__((naked)) void CoopCdSyncWaitStub() {
         "addl $8, %esp\n\t"
         "ret $8\n\t");
 }
+#endif /* _WIN64 */
 
 namespace coop::patches {
 namespace {
@@ -1097,6 +1107,10 @@ void ReadArrayChecked(void* script, int32_t updateIP, uint16_t* outBase, int32_t
 extern "C" __attribute__((used)) void __cdecl CoopReadArray(void* script, int32_t updateIP, uint16_t* outBase, int32_t* outIndex) {
     coop::patches::ReadArrayChecked(script, updateIP, outBase, outIndex);
 }
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+extern "C" __attribute__((used)) void CoopReadArrayStub() {}
+#else
 extern "C" __attribute__((naked)) void CoopReadArrayStub() {
     __asm__ volatile(
         "pushl %ecx\n\t"       // kept for the caller
@@ -1109,6 +1123,7 @@ extern "C" __attribute__((naked)) void CoopReadArrayStub() {
         "popl %ecx\n\t"
         "ret $12\n\t");
 }
+#endif /* _WIN64 */
 
 namespace coop::patches {
 namespace {

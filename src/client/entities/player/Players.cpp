@@ -3383,6 +3383,10 @@ extern "C" __attribute__((used)) bool __cdecl CoopDriveByWeaponOk(void* info, ga
 extern "C" __attribute__((used)) bool __cdecl CoopUsesModelWalk(game::CPed* ped) { return coop::UsesModelWalk(ped); }
 
 // at 0x609A1F in CPlayerPed::ProcessAnimGroups for "cmp [esi+0x598], 1; jne" (esi: the player): "test al, al; jz" after it
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+extern "C" __attribute__((used)) void CoopModelWalkStub() {}
+#else
 extern "C" __attribute__((naked)) void CoopModelWalkStub() {
     __asm__ volatile(
         "pushl %ecx\n\t"
@@ -3394,8 +3398,13 @@ extern "C" __attribute__((naked)) void CoopModelWalkStub() {
         "popl %ecx\n\t"
         "ret\n\t");
 }
+#endif /* _WIN64 */
 
 // at 0x6446B6 for "mov al, [cheat]", with the driver (esi); the code after it tests al
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+extern "C" __attribute__((used)) void CoopDriverDriveByStub() {}
+#else
 extern "C" __attribute__((naked)) void CoopDriverDriveByStub() {
     __asm__ volatile(
         "pushl %ecx\n\t"
@@ -3407,8 +3416,13 @@ extern "C" __attribute__((naked)) void CoopDriverDriveByStub() {
         "popl %ecx\n\t"
         "ret\n\t");
 }
+#endif /* _WIN64 */
 
 // at 0x62D3DB for the gun test (eax: the gun's info, ebp: the ped): ZF set goes on, the jne after it ends the lean-out
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+extern "C" __attribute__((used)) void CoopDriveByWeaponStub() {}
+#else
 extern "C" __attribute__((naked)) void CoopDriveByWeaponStub() {
     __asm__ volatile(
         "pushl %eax\n\t"
@@ -3424,9 +3438,14 @@ extern "C" __attribute__((naked)) void CoopDriveByWeaponStub() {
         "popl %eax\n\t"
         "ret\n\t");
 }
+#endif /* _WIN64 */
 
 // at 0x58E1C7 (eax: the gun in hand, cx: the camera's mode): 37 as before, and 35 or 36 aiming from a car (mode 0x37), go
 // on drawing the circle (0x58E1CC); the rest as before (0x58E1E1)
+#ifdef _WIN64
+// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
+extern "C" __attribute__((used)) void CoopRocketCrossHairStub() {}
+#else
 extern "C" __attribute__((naked)) void CoopRocketCrossHairStub() {
     __asm__ volatile(
         "cmpl $0x25, %eax\n\t"
@@ -3444,3 +3463,4 @@ extern "C" __attribute__((naked)) void CoopRocketCrossHairStub() {
         "pushl $0x58E1CC\n\t"
         "ret\n\t");
 }
+#endif /* _WIN64 */

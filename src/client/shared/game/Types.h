@@ -59,7 +59,9 @@ struct CMatrix {
     bool ownsAttachedMatrix;
     uint8_t pad4[3];
 };
+#ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts; the view is the 32-bit one
 static_assert(sizeof(CMatrix) == 0x48);
+#endif
 
 struct CQuaternion {
     float x = 0, y = 0, z = 0, w = 1;

@@ -26,8 +26,18 @@ ROOT = Path(__file__).resolve().parent.parent
 TC = ROOT / "toolchain" / "llvm-mingw" / "bin"
 BUILD = ROOT / "build"
 
-CC = TC / "i686-w64-mingw32-clang.exe"
-CXX = TC / "i686-w64-mingw32-clang++.exe"
+# Each architecture the build knows: its compiler driver prefix and the flags that choose the machine. The
+# x86 targets stay the ones the package ships for the original 1.0 US game; x64 is the sa_modern target.
+TOOLCHAINS = {
+    "x86": {"cc": "i686-w64-mingw32-clang.exe", "cxx": "i686-w64-mingw32-clang++.exe",
+            "windres": "i686-w64-mingw32-windres.exe", "flags": ["-m32", "-march=i686", "-mfpmath=sse", "-msse2"]},
+    "x64": {"cc": "x86_64-w64-mingw32-clang.exe", "cxx": "x86_64-w64-mingw32-clang++.exe",
+            "windres": "x86_64-w64-mingw32-windres.exe", "flags": []},
+}
+
+
+def tool(arch, key):
+    return TC / TOOLCHAINS[arch][key]
 # The exes' imports come from System32 alone (DependentLoadFlags = LOAD_LIBRARY_SEARCH_SYSTEM32, Windows 10 1607 and newer):
 # a version.dll put beside SA-COOP.exe in Downloads loaded into it (the security check of 09.12.2026). Not for coop.asi:
 # mods put their own DLLs in the game's folder on purpose.
@@ -36,7 +46,6 @@ DLLS_FROM_SYSTEM32 = "-Wl,--dependent-load-flag=0x800"
 STEAMWORKS_NOTE = ("coop\\steam_api.dll is the Steam Client API of Valve Corporation (Steamworks SDK), as Valve ships and\n"
                    "signs it. It is not part of SA:COOP and not under its license. SA:COOP loads it to invite and join\n"
                    "friends through Steam (as Valve's test application Spacewar, AppID 480).\n")
-WINDRES = TC / "i686-w64-mingw32-windres.exe"
 
 COMMON_DEFS = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-D_WIN32_WINNT=0x0601", "-D_CRT_SECURE_NO_WARNINGS"]
 WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initializers",
@@ -44,7 +53,7 @@ WARN = ["-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-missing-field-initial
 
 
 def lib(name, sources, includes=(), defines=(), cflags=()):
-    return {"name": name, "kind": "objs", "sources": sources, "includes": list(includes),
+    return {"name": name, "kind": "objs", "arch": "x86", "sources": sources, "includes": list(includes),
             "defines": list(defines), "cflags": list(cflags)}
 
 
@@ -59,7 +68,8 @@ ENET = lib("enet", [f"third_party/enet/{f}.c" for f in
                     ("callbacks", "compress", "host", "list", "packet", "peer", "protocol", "win32")],
            includes=["third_party/enet/include"], cflags=["-w"])
 MINHOOK = lib("minhook", ["third_party/minhook/src/buffer.c", "third_party/minhook/src/hook.c",
-                          "third_party/minhook/src/trampoline.c", "third_party/minhook/src/hde/hde32.c"],
+                          "third_party/minhook/src/trampoline.c", "third_party/minhook/src/hde/hde32.c",
+                          "third_party/minhook/src/hde/hde64.c"],
               includes=["third_party/minhook/include"], cflags=["-w"])
 # The core of ZeroTier One 1.16.2 (node/, MPL 2.0): the joiner's way to a host whose packets its network keeps out
 # (common/api/nat-traversal/ZtLink.h). Changed here: osdep/Phy.hpp includes Metrics.hpp on Windows too, and
@@ -89,6 +99,9 @@ def targets(extra=()):
         "libs": ["-lws2_32", "-lwinmm", "-lgdi32", "-luser32", "-lkernel32", "-lole32", "-loleaut32", "-lshell32", "-luuid",
                  "-ldbghelp", "-lwinhttp", "-liphlpapi"],
     }
+    # The 64-bit client for sa_modern's x86-64 build: the same sources, compiled as a 64-bit library. Its
+    # dependencies are compiled again for x86-64 (compile_target puts each architecture's objects in its own folder).
+    client64 = dict(client, name="client64", out="coop64.dll", arch="x64")
     server = {
         "name": "server", "kind": "exe", "out": "coop-server.exe",
         "sources": glob("src/server", "**/*.cpp"),
@@ -123,7 +136,7 @@ def targets(extra=()):
                  "-lwevtapi"],
         "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
     }
-    return {"client": client, "server": server, "loader": loader, "launcher": launcher}
+    return {"client": client, "client64": client64, "server": server, "loader": loader, "launcher": launcher}
 
 
 def parse_depfile(text: str):
@@ -175,10 +188,10 @@ def needs_rebuild(obj: Path, dep: Path, src: Path, flags: list) -> bool:
     return False
 
 
-def compile_one(src, obj, flags, is_c):
+def compile_one(src, obj, flags, compiler):
     obj.parent.mkdir(parents=True, exist_ok=True)
     dep = obj.with_suffix(".d")
-    cmd = [str(CC if is_c else CXX)] + flags + ["-MMD", "-MF", str(dep), "-c", str(ROOT / src), "-o", str(obj)]
+    cmd = [str(compiler)] + flags + ["-MMD", "-MF", str(dep), "-c", str(ROOT / src), "-o", str(obj)]
     stamp = obj.with_suffix(".flags")
     stamp.unlink(missing_ok=True)
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
@@ -188,26 +201,30 @@ def compile_one(src, obj, flags, is_c):
 
 
 def build_flags(t, debug):
+    arch = t.get("arch", "x86")
     opt = ["-O0", "-g"] if debug else ["-O2", "-g"]
     inc = [f"-I{ROOT / i}" for i in t["includes"]]
-    return opt + ["-gcodeview", "-m32", "-march=i686", "-mfpmath=sse", "-msse2", "-fno-strict-aliasing",
-                  "-ffunction-sections", "-fdata-sections"] + COMMON_DEFS + t.get("defines", []) + inc + t.get("cflags", [])
+    return opt + ["-gcodeview"] + TOOLCHAINS[arch]["flags"] + ["-fno-strict-aliasing", "-ffunction-sections",
+                  "-fdata-sections"] + COMMON_DEFS + t.get("defines", []) + inc + t.get("cflags", [])
 
 
 def compile_target(t, debug, pool, compdb):
+    arch = t.get("arch", "x86")
+    cc, cxx = tool(arch, "cc"), tool(arch, "cxx")
     flags_c = build_flags(t, debug) + ["-std=c11"] + (["-w"] if "-w" in t.get("cflags", []) else WARN)
     flags_cpp = build_flags(t, debug) + ["-std=c++20"] + ([] if "-w" in t.get("cflags", []) else WARN)
-    objdir = BUILD / ("debug" if debug else "release") / "obj" / t["name"]
+    objdir = BUILD / ("debug" if debug else "release") / "obj" / (t["name"] if arch == "x86" else t["name"] + "-" + arch)
     jobs, objs = [], []
     for src in t["sources"]:
         is_c = src.endswith(".c")
         obj = objdir / (re.sub(r"[\\/:\s]+", "_", src).rsplit(".", 1)[0] + ".o")
         objs.append(obj)
         flags = flags_c if is_c else flags_cpp
+        compiler = cc if is_c else cxx
         compdb.append({"directory": str(ROOT), "file": str(ROOT / src),
-                       "arguments": [str(CC if is_c else CXX)] + flags + ["-c", str(ROOT / src)]})
+                       "arguments": [str(compiler)] + flags + ["-c", str(ROOT / src)]})
         if needs_rebuild(obj, obj.with_suffix(".d"), ROOT / src, flags):
-            jobs.append(pool.submit(compile_one, src, obj, flags, is_c))
+            jobs.append(pool.submit(compile_one, src, obj, flags, compiler))
     ok = True
     for j in jobs:
         src, rc, out, cmd = j.result()
@@ -241,14 +258,15 @@ def set_pe_checksum(path: Path):
 
 
 def link_target(t, debug, objs, dep_objs):
+    arch = t.get("arch", "x86")
     outdir = BUILD / ("debug" if debug else "release") / "bin"
     outdir.mkdir(parents=True, exist_ok=True)
     out = outdir / t["out"]
     res_objs = []
     for rc in t.get("rc", []):
-        res = BUILD / ("debug" if debug else "release") / "obj" / t["name"] / (Path(rc).stem + ".res.o")
+        res = BUILD / ("debug" if debug else "release") / "obj" / (t["name"] if arch == "x86" else t["name"] + "-" + arch) / (Path(rc).stem + ".res.o")
         res.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run([str(WINDRES), "-I", str(ROOT / "src"), "-D", f"COOP_FILEVERSION={file_version()}",
+        r = subprocess.run([str(tool(arch, "windres")), "-I", str(ROOT / "src"), "-D", f"COOP_FILEVERSION={file_version()}",
                             str(ROOT / rc), "-O", "coff", "-o", str(res)], cwd=ROOT, capture_output=True, text=True)
         if r.returncode != 0:
             print(r.stdout + r.stderr)
@@ -261,8 +279,8 @@ def link_target(t, debug, objs, dep_objs):
     if out.exists() and out.stat().st_mtime >= newest and listing.exists() and listing.read_text() == linked:
         return True
     pdb = out.with_suffix(".pdb")
-    cmd = [str(CXX), "-m32", "-static", "-g", "-gcodeview", f"-Wl,--pdb={pdb}", "-Wl,--gc-sections",
-           "-o", str(out)] + t.get("ldflags", []) + [str(o) for o in all_objs] + t["libs"]
+    cmd = [str(tool(arch, "cxx"))] + TOOLCHAINS[arch]["flags"] + ["-static", "-g", "-gcodeview", f"-Wl,--pdb={pdb}",
+           "-Wl,--gc-sections", "-o", str(out)] + t.get("ldflags", []) + [str(o) for o in all_objs] + t["libs"]
     if not debug:
         cmd.insert(1, "-Wl,--strip-debug")  # the DWARF sections (/4, /67...): the PDB holds what crash reports need
     if t["kind"] == "dll":
@@ -332,8 +350,8 @@ def main():
             shutil.rmtree(BUILD / out, ignore_errors=True)
         print("cleaned")
         return 0
-    if not CXX.exists():
-        print(f"toolchain not found: {CXX}\nrun: powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1")
+    if not tool("x86", "cxx").exists():
+        print(f"toolchain not found: {tool('x86', 'cxx')}\nrun: powershell -ExecutionPolicy Bypass -File tools/get-toolchain.ps1")
         return 1
     extra = [str(p.resolve()) for d in args.extra for p in sorted(Path(d).glob("**/*.cpp"))]
     all_t = targets(extra)
@@ -348,12 +366,15 @@ def main():
                 print(f"  [{name}] no sources yet, skipped")
                 continue
             dep_objs = []
+            arch = t.get("arch", "x86")
             for d in t.get("deps", []):
-                if d["name"] not in built_deps:
+                d = dict(d, arch=arch)
+                key = (d["name"], arch)
+                if key not in built_deps:
                     good, objs = compile_target(d, args.debug, pool, compdb)
                     ok &= good
-                    built_deps[d["name"]] = objs
-                dep_objs += built_deps[d["name"]]
+                    built_deps[key] = objs
+                dep_objs += built_deps[key]
             good, objs = compile_target(t, args.debug, pool, compdb)
             ok &= good
             if good and ok:

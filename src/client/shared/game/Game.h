@@ -198,7 +198,9 @@ struct CWeapon {
     uint8_t f14, f15, f16, f17;
     void* fxSystem;        // 0x18
 };
+#ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts
 static_assert(sizeof(CWeapon) == 0x1C);
+#endif
 
 struct CPedClothesDesc {
     uint32_t modelKeys[10];    // 0x00
@@ -386,7 +388,9 @@ struct CPlayerInfo {
     uint8_t maxArmour;     // 0x150
     uint8_t _pad151[0x190 - 0x151];
 };
+#ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts
 static_assert(sizeof(CPlayerInfo) == 0x190);
+#endif
 
 // CPool<T> header (0x14 bytes)
 struct CPoolHeader {
