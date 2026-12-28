@@ -1,0 +1,53 @@
+#pragma once
+// Names of the game's functions and data, for builds that carry a symbols file next to their executable.
+//
+// sa_modern writes gta_sa.symbols.txt next to every executable it links (tools/linksymbols.py; README, "Modding:
+// the symbols file"). The file holds one "address name" line per linker symbol, with the readable demangled name
+// after a tab where the build could produce one, and a first line describing the image:
+//
+//   # gta_sa.exe i386 PE, base 0x400000, relocatable, sha256 <sha256 of the exe>
+//
+// Addresses are virtual addresses at the header's base. A relocatable image (relocatable, PIE) can be loaded at
+// another base at run time, so the address in this process is moduleBase + (address - base), where moduleBase is
+// where the described executable actually is (GetModuleHandleW(nullptr) for the game's own module).
+//
+// The point of reading names instead of holding numbers is that a rebuild of the game moves every address but
+// keeps the names: the same code then works on every build without a new table of hex values.
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace game {
+
+class Symbols {
+public:
+    // Reads the symbols file at path for an executable loaded at moduleBase. Returns false when the file cannot
+    // be read or its header or a line does not parse; Error() then says why.
+    bool Load(const std::wstring& path, uintptr_t moduleBase);
+
+    // Address in this process of the function or datum named name, matched against either the linker's
+    // decorated name or the readable demangled name where the file has one. Returns 0 when the file names neither.
+    uintptr_t Find(std::string_view name) const;
+
+    const std::string& Image() const { return m_image; }      // "gta_sa.exe"
+    const std::string& Kind() const { return m_kind; }        // "i386 PE", "x86-64 PE", "i386 ELF"...
+    uintptr_t Base() const { return m_base; }                 // base the file's addresses are given at
+    bool Movable() const { return m_movable; }                // relocatable or PIE: the image may load at another base
+    const std::string& Sha256() const { return m_sha256; }    // of the executable the file describes
+    size_t Count() const { return m_names.size(); }           // distinct names in the file
+    const std::string& Error() const { return m_error; }
+
+private:
+    struct Entry {
+        std::string name;
+        uintptr_t address;
+    };
+
+    std::vector<Entry> m_names;  // sorted by name, one line per name and alias
+    std::string m_image, m_kind, m_sha256, m_error;
+    uintptr_t m_base = 0;
+    bool m_movable = false;
+};
+
+}  // namespace game
