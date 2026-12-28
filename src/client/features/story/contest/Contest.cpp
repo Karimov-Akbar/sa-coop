@@ -294,7 +294,7 @@ void StartRun(uint8_t kind, int32_t variant) {
     g_run = {};
     g_run.kind = kind, g_run.variant = variant;
     g_run.gameStart = GameMs();
-    g_run.moneyStart = PlayerInfos()[0].money;
+    g_run.moneyStart = PlayerInfos()[0].Money();
     g_run.callUntil = g_c.phase == Phase::OFF && !Net().Peers().empty() ? NowMs() + kCallMs : 0;
     LOGI("Contest activity %u (%d) started", kind, variant);
     if (g_c.phase != Phase::ON || g_c.kind != kind || g_c.me.state != WAITING) return;
@@ -319,7 +319,7 @@ void Bind() {
 }
 
 void UpdateRun() {
-    int32_t money = PlayerInfos()[0].money;
+    int32_t money = PlayerInfos()[0].Money();
     if (money != g_run.moneyStart) g_run.moneyMoved = true;
     switch (g_run.kind) {
         case BASKET: g_run.value = Global(kBasketPoints); break;

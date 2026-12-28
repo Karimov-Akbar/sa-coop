@@ -276,7 +276,7 @@ void RenderPlayersMenu() {
         g.Text(FONT_MENU_SMALL, colRole, cy + (rowH - ch) * 0.5f, isHost ? TR("хост", "host") : TR("напарник", "partner"),
                isHost ? kSaBlue : kSaGreen);
         int32_t m = 0;
-        if (me ? (m = game::PlayerInfos()[0].money, true) : money::Of(id, m))
+        if (me ? (m = game::PlayerInfos()[0].Money(), true) : money::Of(id, m))
             g.Text(FONT_NORMAL, colMoney, ty, MoneyText(m), kSaGreen, TEXT_RIGHT | TEXT_SHADOW);
         g.Text(FONT_SMALL, colPing, cy + (rowH - sh) * 0.5f, Format(TR("%u мс", "%u ms"), ping), kSaMuted, TEXT_RIGHT);
         if (!me) {
@@ -350,7 +350,7 @@ void RenderPlayersMenu() {
         cy += 12 * s - gap;
         g.Text(FONT_SMALL, cx, cy,
                Format(TR("Сколько передать игроку %s (у вас %s)", "How much to give %s (you have %s)"), net.PeerName(g_giveTo).c_str(),
-                      MoneyText(game::PlayerInfos()[0].money).c_str()),
+                      MoneyText(game::PlayerInfos()[0].Money()).c_str()),
                kSaMuted, TEXT_SHADOW);
         cy += sh + 8 * s;
         float boxW = 300 * s;

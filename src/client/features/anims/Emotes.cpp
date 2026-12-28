@@ -1014,7 +1014,7 @@ std::string WhyNot() {
     void* hold = FindTask(me, TASK_SIMPLE_HOLD_ENTITY);
     CEntity* held = hold ? Field<CEntity*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08)) : nullptr;
     if ((task != 0 && task != TASK_SIMPLE_NAMED_ANIM) || me->Health() <= 0.0f || FindTask(me, TASK_COMPLEX_USE_MOBILE_PHONE) ||
-        (held && held != (CEntity*)g_held.obj) || me->AttachedTo() || PlayerInfos()[0].remoteVehicle)
+        (held && held != (CEntity*)g_held.obj) || me->AttachedTo() || PlayerInfos()[0].RemoteVehicle())
         return TR("CJ сейчас занят.", "CJ is busy right now.");
     return "";
 }

@@ -1544,7 +1544,7 @@ void Revive(CPlayerPed* me, const RemotePlayer& rp) {
         me->Vehicle() = nullptr;
         me->PedFlags() &= ~0x100u;  // bInVehicle
     }
-    me->Health() = (float)PlayerInfos()[0].maxHealth;
+    me->Health() = (float)PlayerInfos()[0].MaxHealth();
     Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nTimeOfDeath", 0x750)) = 0;                   // CPed::m_nDeathTimeMS
     me->Flags() = (me->Flags() | 0x80u) & ~0x800u;  // bIsVisible, not bRemoveFromWorld
     if (me->PedFlags() & 0x8000u) {                  // a katana took the head (as HookRestorePlayer)
@@ -5121,7 +5121,7 @@ void EndCredits() {
     int h = GetPedRef(me);
     Cmd(0x04D7).I(h).I(0).Run();  // FREEZE_CHAR_POSITION off
     LOGI("The credits are over here");
-    if (me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0) return;  // the hospital takes it from here
+    if (me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0) return;  // the hospital takes it from here
     Cmd(0x0792).I(h).Run();        // CLEAR_CHAR_TASKS_IMMEDIATELY, as the script: one of the places is the bay
     Cmd(0x03CB).F(kAfterCredits.x).F(kAfterCredits.y).F(kAfterCredits.z).Run();  // LOAD_SCENE
     float heading = kAfterCreditsHeading / 57.29578f;
@@ -5138,7 +5138,7 @@ void CreditsUpdate() {
     if (!g_credits.on) {
         // after our copy of the last cutscene, and as any scene of the host's: not in a shop, in the air, on a vehicle's back
         if (!host || !host->hasState || !flow::InHostWorld() || g_csState != 0 || g_inScene || OwnActivity() || InAirOrWater() ||
-            me->AttachedTo() || CurrentArea() != 0 || me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0)
+            me->AttachedTo() || CurrentArea() != 0 || me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0)
             return;
         g_credits.on = g_credits.music = true;
         Call<0x7170E0>();                                                     // CCredits::Start
@@ -5151,7 +5151,7 @@ void CreditsUpdate() {
         }
         LOGI("The host's credits roll here (%d ms after its own)", (int)(NowMs() - g_credits.toldMs));
     }
-    if (!host || !host->hasState || me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0) return EndCredits();
+    if (!host || !host->hasState || me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0) return EndCredits();
     if (g_credits.music) {
         int status = 0;
         Cmd(0x0953).Out(&status).Run();  // GET_BEAT_TRACK_STATUS: 2 loaded
@@ -5201,7 +5201,7 @@ bool SceneWatchable(bool keep) {
     CPlayerPed* me = FindPlayerPed(0);
     const RemotePlayer* host = Players::Instance().Get(Net().HostId());
     if (!flow::InHostWorld() || OwnActivity() || g_csState != 0 || g_inScene || !host || !host->hasState) return false;
-    if (me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0) return false;  // dead, busted
+    if (me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0) return false;  // dead, busted
     if (g_sceneLast.area != CurrentArea()) return false;
     if (g_credits.on) return true;  // our CJ is up there with the host's, or at the next place already
     if (InAirOrWater()) return false;
@@ -5541,7 +5541,7 @@ void HandleMissionEnd(uint8_t from, Reader& r) {
 void HandleReward(uint8_t from, Reader& r) {
     int32_t money = r.I32();
     if (!r.Ok() || from != Net().HostId() || Net().IsHost() || !core::IsPlayerReady() || !flow::InHostWorld() || money <= 0 || money > 10000000) return;
-    PlayerInfos()[0].money += money;
+    PlayerInfos()[0].Money() += money;
     ui::TheChat().AddSystem(Format(TR("Награда за миссию: $%d.", "Mission reward: $%d."), money));
 }
 
@@ -5684,7 +5684,7 @@ void StartParallel() {
 }
 // the money our own job brought since its start, less what the other's paid us meanwhile: the other player gets it too
 void PayOther(uint8_t to) {
-    if (int32_t earned = PlayerInfos()[0].money - g_side.moneyAtStart - g_side.received; earned > g_side.paid) {
+    if (int32_t earned = PlayerInfos()[0].Money() - g_side.moneyAtStart - g_side.received; earned > g_side.paid) {
         SendSide(SIDE_PAY, to, g_side.name, earned - g_side.paid);
         g_side.paid = earned;
     }
@@ -5836,7 +5836,7 @@ void SideUpdate() {
         g_side.name = name;
         g_side.offerUntil = NowMs() + 20000;
         g_side.offered = false;
-        g_side.moneyAtStart = PlayerInfos()[0].money;
+        g_side.moneyAtStart = PlayerInfos()[0].Money();
         g_side.paid = 0;
         g_side.received = 0;
         g_baseline.clear();
@@ -5847,7 +5847,7 @@ void SideUpdate() {
     } else if (!shareable && !g_side.name.empty()) {  // ours is over
         if (SideOwning()) {
             // the rest of it
-            int32_t earned = std::max(0, PlayerInfos()[0].money - g_side.moneyAtStart - g_side.received - g_side.paid);
+            int32_t earned = std::max(0, PlayerInfos()[0].Money() - g_side.moneyAtStart - g_side.received - g_side.paid);
             Writer w(proto::G_BLIP);
             w.U8(BLIP_CLEAR);
             Net().Send(proto::CH_RELIABLE, w);
@@ -6059,7 +6059,7 @@ void HandleSide(uint8_t from, Reader& r) {
         DropJoined();
         ui::TheChat().AddSystem(Format(TR("Конец %s.", "This is the end of %s."), JobOf(name).c_str()));
         if (money > 0 && money <= 10000000) {
-            PlayerInfos()[0].money += money;
+            PlayerInfos()[0].Money() += money;
             g_side.received += money;  // our own taxi job goes on: not its money
             ui::TheChat().AddSystem(Format(TR("Награда за задание: $%d.", "Reward for the job: $%d."), money));
         }
@@ -6071,7 +6071,7 @@ void HandleSide(uint8_t from, Reader& r) {
         // the owner's job's money, or the fares of the taxi job of its own who joined our taxi job drives (Side::parallel)
         bool owner = SideJoined() && from == g_side.owner, helper = SideHelps(from);
         if ((!owner && !helper) || money <= 0 || money > 10000000) return;
-        PlayerInfos()[0].money += money;
+        PlayerInfos()[0].Money() += money;
         g_side.received += money;
         ui::TheChat().AddSystem(owner ? Format(TR("За задание: +$%d.", "For the job: +$%d."), money)
                                       : Format(TR("За пассажиров игрока %s: +$%d.",
@@ -6460,7 +6460,7 @@ private:
                 if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
             g_sentBlips.clear();
             g_missionName.clear();
-            g_moneyAtStart = PlayerInfos()[0].money;
+            g_moneyAtStart = PlayerInfos()[0].Money();
             LOGI("Mission started (%s)", name.c_str());
         }
         if (active && name != g_missionName && !name.empty()) {
@@ -6485,7 +6485,7 @@ private:
             Writer end(proto::G_MISSION_END);
             if (passed != g_lastPassed) end.Str(passed, 8);
             Net().Send(proto::CH_RELIABLE, end);
-            if (int32_t earned = PlayerInfos()[0].money - g_moneyAtStart; earned > 0 && passed != g_lastPassed) {
+            if (int32_t earned = PlayerInfos()[0].Money() - g_moneyAtStart; earned > 0 && passed != g_lastPassed) {
                 Writer rw(proto::G_MISSION_REWARD);
                 rw.I32(earned);
                 Net().Send(proto::CH_RELIABLE, rw);

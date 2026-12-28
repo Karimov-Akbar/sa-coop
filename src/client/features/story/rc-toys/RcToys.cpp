@@ -55,7 +55,7 @@ const CVector kDoor{-2244.55f, 134.5f, 34.32f};
 constexpr float kNearShop = 300.0f;                      // a partner farther from Zero's shop is brought to its door
 constexpr uint64_t kAgainMs = 8000;                      // a new toy after ours was blown up
 
-CVehicle* Toy() { return PlayerInfos()[0].remoteVehicle; }  // CPlayerInfo::m_pRemoteVehicle
+CVehicle* Toy() { return PlayerInfos()[0].RemoteVehicle(); }  // CPlayerInfo::m_pRemoteVehicle
 
 // The toy given up: REMOVE_RC_BUGGY (CPlayerInfo::BlowUpRCBuggy(false)) only takes it from the player, and a plane left in
 // the air fell and blew up, which the host saw as the partner blowing up ("Supply Lines", 01.11). It goes with it.

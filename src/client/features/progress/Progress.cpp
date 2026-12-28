@@ -1024,7 +1024,7 @@ public:
         CPlayerPed* me = FindPlayerPed(0);
         uint64_t now = NowMs();
         // back from wasted or busted: what the restart left goes to the server at once, not up to 30 s later (#164)
-        bool down = PlayerInfos()[0].playerState == 1 || PlayerInfos()[0].playerState == 2;
+        bool down = PlayerInfos()[0].PlayerState() == 1 || PlayerInfos()[0].PlayerState() == 2;
         if (m_wasDown && !down) SaveNow();
         m_wasDown = down;
         if (Net().IsHost() && (g_newGame || now - g_gameStartMs > 5000) && (!g_gameSentOk || g_gameSent != g_gameId)) {
@@ -1180,10 +1180,10 @@ public:
                 // (0x5A834D) with one that builds FindPlayerPed()'s clothes, and each player saw the other in its own (#106,
                 // found 04.11). Skins go another way and showed.
                 int8_t focus = PlayerInFocus();
-                CPlayerPed* slot = PlayerInfo(1)->ped;
-                PlayerInFocus() = 1, PlayerInfo(1)->ped = rp->ped;
+                CPlayerPed* slot = PlayerInfo(1)->Ped();
+                PlayerInFocus() = 1, PlayerInfo(1)->Ped() = rp->ped;
                 RebuildPlayer(rp->ped, true);  // fat/muscle from the description, not from our stats
-                PlayerInFocus() = focus, PlayerInfo(1)->ped = slot;
+                PlayerInFocus() = focus, PlayerInfo(1)->Ped() = slot;
             }
             l.appliedTo = rp->pedHandle;
             rp->lookStale = false;

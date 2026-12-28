@@ -363,6 +363,7 @@
 {0x00B61414u, "?s_NextSpeechSlot@CAEPedSpeechAudioEntity@@2FA"},  // auto
 {0x00B61C38u, "?s_PedSpeechSlots@CAEPedSpeechAudioEntity@@2PAVCAEPedSpeechSlot@@A"},  // auto
 {0x00B6EC1Cu, "?m_fMouseAccelHorzntl@CCamera@@2MA"},  // auto
+{0x00B6EC2Eu, "?m_bUseMouse3rdPerson@CCamera@@2_NA"},  // catalog_manual.tsv
 {0x00B6F028u, "?TheCamera@@3VCCamera@@A"},  // catalog_manual.tsv
 {0x00B7014Au, "?ms_Stored_nGameClockMinutes@CClock@@2EA"},  // auto
 {0x00B7014Bu, "?ms_Stored_nGameClockHours@CClock@@2EA"},  // auto

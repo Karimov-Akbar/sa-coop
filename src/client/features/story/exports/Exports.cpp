@@ -139,7 +139,7 @@ void TakeDelivery(void* s, const Incoming& in) {
     if (Net().IsHost())  // the world's progress: the partner's follows it
         for (int slot : kProgressSlots)
             if (before <= slot && slot < after) Cmd(0x030C).I(1).Run();  // PLAYER_MADE_PROGRESS
-    int32_t& money = PlayerInfos()[0].money;
+    int32_t& money = PlayerInfos()[0].Money();
     money = (int32_t)std::min<int64_t>((int64_t)money + in.paid, kMaxMoney);
     if (!Net().IsHost()) SaveProfileNow();  // a world reload puts the profile's money back
     Show(s, shown);

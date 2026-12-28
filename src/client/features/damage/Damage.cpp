@@ -121,7 +121,7 @@ CPed* DriverOf(CEntity* e) { return e && e->IsVehicle() ? ((CVehicle*)e)->Driver
 
 bool IsLocalPlayerEntity(CEntity* e) {
     CPlayerPed* me = FindPlayerPed(0);
-    return e && me && (e == me || DriverOf(e) == me || e == (CEntity*)PlayerInfos()[0].remoteVehicle);  // its toy too
+    return e && me && (e == me || DriverOf(e) == me || e == (CEntity*)PlayerInfos()[0].RemoteVehicle());  // its toy too
 }
 
 bool IsRemotePlayerEntity(CEntity* e) {
@@ -547,7 +547,7 @@ bool CarriesPlayerBut(CVehicle* v, uint8_t shooter) {
     if (me && me->AttachedTo() == (CPhysical*)v) return true;
     for (auto& [id, rp] : Players::Instance().All())
         if (id != shooter && rp.ped && rp.ped->AttachedTo() == (CPhysical*)v) return true;
-    return PlayerInfos()[0].remoteVehicle == v;
+    return PlayerInfos()[0].RemoteVehicle() == v;
 }
 
 // The petrol cap: a player's bullet within 0.25 m of the model's dummy 8 blows the car up (CVehicle::InflictDamage
@@ -577,7 +577,7 @@ void __fastcall HookInflictDamage(CVehicle* v, void* edx, CEntity* damager, int 
             // misses at the Russians hit Smoke's bike with the host on it, and its bar ran out about twice as fast (30.10)
             // A toy's gun (the RC Baron's, the RC Goblin's: CWeapon::FireOneInstantHitRound) hits with no damager and the
             // micro SMG's id: with our toy out, that is ours (RcToys, Zero's missions for two)
-            bool toyRound = !damager && weapon == 28 && PlayerInfos()[0].remoteVehicle;
+            bool toyRound = !damager && weapon == 28 && PlayerInfos()[0].RemoteVehicle();
             CPlayerPed* me = FindPlayerPed(0);
             bool weRideIt = me && me->AttachedTo() == (CPhysical*)v;  // a gunner on it: spared with friendly fire too (SameRide)
             if (!IsCollision(weapon) && !weRideIt && (IsLocalPlayerEntity(damager) || toyRound) &&

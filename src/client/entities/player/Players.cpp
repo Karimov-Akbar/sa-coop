@@ -119,7 +119,7 @@ void SaveLocal(LocalContext& c) {
     c.showUpdateStats = Ref<uint8_t>(kShowUpdateStats);
     memcpy(c.pads, GetPad(0), sizeof c.pads);
     c.focus = PlayerInFocus();
-    c.slotPed = PlayerInfo(kRemoteSlot)->ped;
+    c.slotPed = PlayerInfo(kRemoteSlot)->Ped();
     c.camMode = cam::Mode();
     memcpy(c.weaponMode, (void*)kCamWeaponMode(), sizeof c.weaponMode);
     memcpy(c.aimingCoors, (void*)kCamAimingCoors(), sizeof c.aimingCoors);
@@ -127,7 +127,7 @@ void SaveLocal(LocalContext& c) {
     memcpy(c.vision, (void*)kVision, sizeof c.vision);
     c.shake = Ref<float>(kCamShake());
     c.shakeStart = Ref<uint32_t>(kCamShakeStart());
-    c.myHealth = PlayerInfo(0)->ped ? PlayerInfo(0)->ped->Health() : 0.0f;
+    c.myHealth = PlayerInfo(0)->Ped() ? PlayerInfo(0)->Ped()->Health() : 0.0f;
     c.fov = cam::Fov();
     c.orientation = cam::Orientation();
     c.alpha = cam::Alpha();
@@ -145,7 +145,7 @@ void RestoreLocal(const LocalContext& c) {
     Ref<uint8_t>(kShowUpdateStats) = c.showUpdateStats;
     memcpy(GetPad(0), c.pads, sizeof c.pads);
     PlayerInFocus() = c.focus;
-    PlayerInfo(kRemoteSlot)->ped = c.slotPed;
+    PlayerInfo(kRemoteSlot)->Ped() = c.slotPed;
     cam::Mode() = c.camMode;
     memcpy((void*)kCamWeaponMode(), c.weaponMode, sizeof c.weaponMode);
     memcpy((void*)kCamAimingCoors(), c.aimingCoors, sizeof c.aimingCoors);
@@ -153,7 +153,7 @@ void RestoreLocal(const LocalContext& c) {
     memcpy((void*)kVision, c.vision, sizeof c.vision);
     Ref<float>(kCamShake()) = c.shake;
     Ref<uint32_t>(kCamShakeStart()) = c.shakeStart;
-    if (PlayerInfo(0)->ped) PlayerInfo(0)->ped->Health() = c.myHealth;
+    if (PlayerInfo(0)->Ped()) PlayerInfo(0)->Ped()->Health() = c.myHealth;
     cam::Fov() = c.fov;
     cam::Orientation() = c.orientation;
     cam::Alpha() = c.alpha;
@@ -182,7 +182,7 @@ void ApplyRemote(RemotePlayer& rp) {
     p0->DisablePlayerControls = 0;
     memset(&p0->bApplyBrakes, 0, 8);
     PlayerInFocus() = (int8_t)kRemoteSlot;
-    PlayerInfo(kRemoteSlot)->ped = rp.ped;
+    PlayerInfo(kRemoteSlot)->Ped() = rp.ped;
     memcpy(SlotData(), rp.ped->PlayerData(), 8);  // m_pWanted, m_pPedClothesDesc: FindPlayerWanted reads the slot's
     Field<uint8_t>(PlayerInfo(kRemoteSlot), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) = rp.canDriveBy;
     const CameraState& c = rp.state.cam;
@@ -1001,7 +1001,7 @@ bool __cdecl HookLoadPedPool() {
     g_loadDropped.clear();
     bool ok = g_origLoadPedPool();
     if (g_loadKept && !g_loadDropped.empty()) {
-        PlayerInfo(0)->ped = g_loadKept;  // every loaded player ped was made player 0 in turn
+        PlayerInfo(0)->Ped() = g_loadKept;  // every loaded player ped was made player 0 in turn
         for (CPlayerPed* p : g_loadDropped)
             if (IsPedValid(p)) {
                 WorldRemove(p);
@@ -1301,7 +1301,7 @@ bool FarFromUs(const CVector& at, int8_t area, float within) {
     CPlayerPed* me = FindPlayerPed(0);
     // (a cutscene takes our player away for its length: the street stays as it is)
     if (Net().Peers().size() < 2 || !me || Ref<uint8_t>(0xB5F851)) return false;
-    CVehicle* toy = PlayerInfos()[0].remoteVehicle;
+    CVehicle* toy = PlayerInfos()[0].RemoteVehicle();
     return area != PlayerArea(me) || ((at - me->GetPosition()).Length() > within && (!toy || (at - toy->GetPosition()).Length() > within));
 }
 
@@ -1677,7 +1677,7 @@ void Players::OnGameShutdown() {
         DestroyRemote(rp);
         rp.blip = 0;
     }
-    PlayerInfo(kRemoteSlot)->ped = nullptr;
+    PlayerInfo(kRemoteSlot)->Ped() = nullptr;
 }
 
 void Players::SpawnRemote(RemotePlayer& rp) {
@@ -1755,7 +1755,7 @@ void Players::DestroyRemote(RemotePlayer& rp) {
             CVector p = ped->GetPosition();
             Cmd(0x0362).I(rp.pedHandle).F(p.x).F(p.y).F(p.z + 1.0f).Run();  // WARP_CHAR_FROM_CAR_TO_COORD
         }
-        if (PlayerInfo(kRemoteSlot)->ped == ped) PlayerInfo(kRemoteSlot)->ped = nullptr;
+        if (PlayerInfo(kRemoteSlot)->Ped() == ped) PlayerInfo(kRemoteSlot)->Ped() = nullptr;
         if (CPlayerPed* me = FindPlayerPed(0); me && Field<CEntity*>(me, GAME_FIELD_OFFSET("CPhysical", "m_pNOCollisionVehicle", 0x128)) == ped) Field<CEntity*>(me, GAME_FIELD_OFFSET("CPhysical", "m_pNOCollisionVehicle", 0x128)) = nullptr;  // KeepApart
         // What it holds goes out of the world with its hold task (CTaskSimpleHoldEntity's destructor sets m_bRemoveFromWorld)
         // though a script of ours made it: POOL2's cue of the bar's opponent in a game for two, and POOL2 crashed on its next

@@ -63,7 +63,7 @@ constexpr int kBet = 155;   // POOL2's bet on its bet screen ($ 50..1000, no mor
 // exit button still down from before (1 at its start: it counts once let go), and the exit taken
 constexpr int kPart = 34, kStage = 35, kExitHeld = 127, kExit = 108;
 
-int32_t& Money() { return PlayerInfos()[0].money; }
+int32_t& Money() { return PlayerInfos()[0].Money(); }
 void SendStake(uint8_t to, int32_t stake) {
     Writer w(proto::G_POOL);
     w.U8(OP_STAKE), w.U8(to), w.I32(stake);

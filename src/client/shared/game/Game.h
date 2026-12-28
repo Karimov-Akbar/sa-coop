@@ -429,6 +429,12 @@ struct CPlayerInfo {
     uint8_t maxHealth;     // 0x14F
     uint8_t maxArmour;     // 0x150
     uint8_t _pad151[0x190 - 0x151];
+    CPlayerPed*& Ped() { return Field<CPlayerPed*>(this, GAME_FIELD_OFFSET("CPlayerInfo", "pPed", 0x00)); }
+    CVehicle*& RemoteVehicle() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CPlayerInfo", "pRemoteVehicle", 0xB0)); }
+    int32_t& Money() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "Score", 0xB8)); }
+    uint8_t& PlayerState() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "PlayerState", 0xDC)); }
+    uint8_t& MaxHealth() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "MaxHealth", 0x14F)); }
+    uint8_t& MaxArmour() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "MaxArmour", 0x150)); }
 };
 #ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts
 static_assert(sizeof(CPlayerInfo) == 0x190);
@@ -572,21 +578,34 @@ inline int ScreenHeight() { return ScreenHeightRef(); }  // RsGlobal.maximumHeig
 
 // TheCamera (CCamera @0xB6F028) and its active CCam (0x238 bytes each, array at +0x174)
 namespace cam {
-inline uint8_t& ActiveCamIndex() { return Ref<uint8_t>(addr::TheCamera + 0x59); }
-inline uintptr_t Active() { return addr::TheCamera + 0x174 + (uintptr_t)ActiveCamIndex() * 0x238; }
-inline uint16_t& Mode() { return Ref<uint16_t>(Active() + 0x0C); }
-inline float& Fov() { return Ref<float>(Active() + 0xB4); }
-inline float& Alpha() { return Ref<float>(Active() + 0xAC); }  // m_fVerticalAngle
-inline float& Beta() { return Ref<float>(Active() + 0xBC); }   // m_fHorizontalAngle
-inline CVector& Front() { return Ref<CVector>(Active() + 0x190); }
-inline CVector& Source() { return Ref<CVector>(Active() + 0x19C); }
-inline CVector& Up() { return Ref<CVector>(Active() + 0x1B4); }
-inline float& Orientation() { return Ref<float>(addr::TheCamera + 0x150); }   // CCamera::m_fOrientation
-inline uint16_t& WeaponMode() { return Ref<uint16_t>(addr::TheCamera + 0x830); }  // m_PlayerWeaponMode.m_nMode
+inline uint8_t& ActiveCamIndex() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "ActiveCam", 0x59)); }
+inline uintptr_t Active() {
+    return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "Cams", 0x174) +
+           (uintptr_t)ActiveCamIndex() * GAME_CLASS_SIZE("CCam", 0x238);
+}
+inline uint16_t& Mode() { return Ref<uint16_t>(Active() + GAME_FIELD_OFFSET("CCam", "Mode", 0x0C)); }
+inline float& Fov() { return Ref<float>(Active() + GAME_FIELD_OFFSET("CCam", "FOV", 0xB4)); }
+inline float& Alpha() { return Ref<float>(Active() + GAME_FIELD_OFFSET("CCam", "Alpha", 0xAC)); }
+inline float& Beta() { return Ref<float>(Active() + GAME_FIELD_OFFSET("CCam", "Beta", 0xBC)); }
+inline CVector& Front() { return Ref<CVector>(Active() + GAME_FIELD_OFFSET("CCam", "Front", 0x190)); }
+inline CVector& Source() { return Ref<CVector>(Active() + GAME_FIELD_OFFSET("CCam", "Source", 0x19C)); }
+inline CVector& Up() { return Ref<CVector>(Active() + GAME_FIELD_OFFSET("CCam", "Up", 0x1B4)); }
+inline float& Orientation() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "Orientation", 0x150)); }
+inline uint16_t& WeaponMode() {
+    return Ref<uint16_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "PlayerWeaponMode", 0x830) +
+                         GAME_FIELD_OFFSET("CQueuedMode", "Mode", 0x00));
+}
 inline uint8_t& UseMouse3rdPerson() { return Ref<uint8_t>(0xB6EC2E); }
+#ifdef _WIN64
+// The legacy crosshair multiplier globals have no symbol in sa_modern; keep the values in client storage.
+inline float g_crosshairMultX = 1.0f, g_crosshairMultY = 1.0f;
+inline float& CrosshairMultX() { return g_crosshairMultX; }
+inline float& CrosshairMultY() { return g_crosshairMultY; }
+#else
 inline float& CrosshairMultX() { return Ref<float>(0xB6EC14); }
 inline float& CrosshairMultY() { return Ref<float>(0xB6EC10); }
-inline bool WideScreenOn() { return Ref<uint8_t>(addr::TheCamera + 0x3D) != 0; }
+#endif
+inline bool WideScreenOn() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_WideScreenOn", 0x3D)) != 0; }
 }  // namespace cam
 
 // =====================================================================================

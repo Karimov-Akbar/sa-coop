@@ -65,7 +65,7 @@ void UpdateSuppression() {
             // around its player. Both CJs on Zero's roof, the partner's toy had none of its own and none of the host's
             // (31.10).
             CVector ours = me->GetPosition(), theirs = src->state.pos;
-            if (CVehicle* toy = PlayerInfos()[0].remoteVehicle) ours = toy->GetPosition();
+            if (CVehicle* toy = PlayerInfos()[0].RemoteVehicle()) ours = toy->GetPosition();
             if (CVehicle* t = RemoteToy(*src)) theirs = t->GetPosition();
             return src->state.area == game::PlayerArea(me) && (theirs - ours).Length2D() < limit;
         };

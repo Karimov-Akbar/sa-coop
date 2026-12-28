@@ -621,7 +621,7 @@ void DropMagnet() {
 }
 
 void PartnerMagnet() {
-    CVehicle* toy = PlayerInfos()[0].remoteVehicle;
+    CVehicle* toy = PlayerInfos()[0].RemoteVehicle();
     if (!TableToy(toy)) {
         DropMagnet();
         TakeDownMagnet(g_magnetObj);

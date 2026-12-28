@@ -1193,7 +1193,7 @@ void Vehicles::ScanTraffic() {
     if (!pool) return;
     std::vector<uint16_t> gone;
     // our remote-controlled toy goes out wherever it flies: the other game learns from it where we look (RcToys)
-    CVehicle* toy = PlayerInfos()[0].remoteVehicle;
+    CVehicle* toy = PlayerInfos()[0].RemoteVehicle();
     // and the one our player is a gunner on: the partner goes onto its copy from anywhere, and that copy went from under it
     // as the mission flew the helicopter 840 m off in one frame ("The Da Nang Thang", 04.11)
     CEntity* onVehicle = FindPlayerPed(0)->AttachedTo();
