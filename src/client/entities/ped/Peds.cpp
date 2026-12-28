@@ -453,11 +453,11 @@ int Peds::SpecialModelFor(const std::string& name) {
 void Peds::OnInstallHooks() {
     mem::HookFn(0x409D10, &HookRequestSpecialModel, &g_origRequestSpecial, "CStreaming::RequestSpecialModel");
     mem::HookFn(0x608540, &HookGetVacantSlot, &g_origVacantSlot, "CPedScriptedTaskRecord::GetVacantSlot");
-    mem::HookFn(0x5E4A00, &HookSetMoveAnim, &g_origSetMoveAnim, "CPed::SetMoveAnim");
-    mem::HookFn(0x4C0BD0, &HookVehCollisionResponse, &g_origVehCollision, "CEventHandler::ComputeVehiclePotentialCollisionResponse");
+    mem::HookFnShift<&HookSetMoveAnim>(0x5E4A00, &g_origSetMoveAnim, "CPed::SetMoveAnim");
+    mem::HookFnShift<&HookVehCollisionResponse>(0x4C0BD0, &g_origVehCollision, "CEventHandler::ComputeVehiclePotentialCollisionResponse");
     mem::HookFn(0x444530, &HookTellGangMembersTo, &g_origTellGang, "CGangWars::TellGangMembersTo");
-    mem::HookFn(0x5E47E0, &HookSetCharCreatedBy, &g_origSetCreatedBy, "CPed::SetCharCreatedBy");
-    mem::HookFn(0x742300, &HookWeaponFire, &g_origWeaponFire, "CWeapon::Fire");
+    mem::HookFnShift<&HookSetCharCreatedBy>(0x5E47E0, &g_origSetCreatedBy, "CPed::SetCharCreatedBy");
+    mem::HookFnShift<&HookWeaponFire>(0x742300, &g_origWeaponFire, "CWeapon::Fire");
     Net().SetHandler(proto::G_PED_CREATE, [](uint8_t from, Reader& r) { Instance().HandleCreate(from, r); });
     Net().SetHandler(proto::G_PED_REMOVE, [](uint8_t from, Reader& r) { Instance().HandleRemove(from, r); });
     Net().SetHandler(proto::G_PED_SYNC, [](uint8_t from, Reader& r) { Instance().HandleSync(from, r); });

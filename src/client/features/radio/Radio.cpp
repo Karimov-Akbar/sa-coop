@@ -433,7 +433,7 @@ public:
     const char* Name() const override { return "SharedRadio"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x4F23D0, &HookPrepareStream, &g_origPrepareStream, "CAEStreamingChannel::PrepareStream");
+        mem::HookFnShift<&HookPrepareStream>(0x4F23D0, &g_origPrepareStream, "CAEStreamingChannel::PrepareStream");
         mem::RedirectCallFn(0x4EB9F4, &HookCheckForStationRetune, &g_origRetune);  // CAERadioTrackManager::Service
         mem::RedirectCallFn(0x4EB9FD, &HookCheckForStationRetuneDuringPause, &g_origRetunePaused);
         mem::RedirectCallFn(0x4EBB11, &HookPlayTrack, &g_origPlayTrack);

@@ -1322,9 +1322,9 @@ CVehicle* RemoteToy(const RemotePlayer& rp) {
 
 // ------------------------------------------------------------------ module
 void Players::OnInstallHooks() {
-    mem::HookFn(0x60EA90, &HookPlayerProcessControl, &g_origProcessControl, "CPlayerPed::ProcessControl");
-    mem::HookFn(0x5E1FA0, &HookPedBuoyancy, &g_origBuoyancy, "CPed::ProcessBuoyancy");
-    mem::HookFn(0x624ED0, &HookUseGunPosition, &g_origUseGunPosition, "CTaskSimpleUseGun::SetPedPosition");
+    mem::HookFnShift<&HookPlayerProcessControl>(0x60EA90, &g_origProcessControl, "CPlayerPed::ProcessControl");
+    mem::HookFnShift<&HookPedBuoyancy>(0x5E1FA0, &g_origBuoyancy, "CPed::ProcessBuoyancy");
+    mem::HookFnShift<&HookUseGunPosition>(0x624ED0, &g_origUseGunPosition, "CTaskSimpleUseGun::SetPedPosition");
     void* coopGame = nullptr;  // CGameLogic::IsCoopGameGoingOn, always false (Patches)
     mem::RedirectCall(0x644A1A, (const void*)&PassengerDriveBy, &coopGame);
     mem::Nop(0x644A27, 28);  // the SMG slot holds a weapon with ammo (PassengerDriveBy checks the gun in hand)
@@ -1368,24 +1368,24 @@ void Players::OnInstallHooks() {
     } else {
         LOGW("A skin's walk: unexpected bytes at 0x609A1F (another mod?), CJ's walk in any skin");
     }
-    mem::HookFn(0x62D3B0, &HookGangDriveByProcess, &g_origGangDriveBy, "CTaskSimpleGangDriveBy::ProcessPed");
+    mem::HookFnShift<&HookGangDriveByProcess>(0x62D3B0, &g_origGangDriveBy, "CTaskSimpleGangDriveBy::ProcessPed");
     if (!mem::RedirectCallFn(0x527404, &HookMouseCam, &g_origMouseCam) ||      // CCam::Process -> Using3rdPersonMouseCam
         !mem::RedirectCallFn(0x52B840, &HookCamControl, &g_origCamControl))  // CCamera::Process -> CamControl
         LOGW("The aim camera in a car smooths as the game's: no call at 0x527404 or 0x52B840 (another mod?)");
     mem::HookFn(0x6528F0, &HookNearestCarDoor, &g_origNearestDoor, "CCarEnterExit::GetNearestCarDoor");
-    mem::HookFn(0x63E040, &HookEnterCarSubTask, &g_origEnterCarSubTask, "CTaskComplexEnterCar::CreateSubTask");
-    mem::HookFn(0x5E6370, &HookRemoveWeaponEnter, &g_origRemoveWeaponEnter, "CPed::RemoveWeaponWhenEnteringVehicle");
+    mem::HookFnShift<&HookEnterCarSubTask>(0x63E040, &g_origEnterCarSubTask, "CTaskComplexEnterCar::CreateSubTask");
+    mem::HookFnShift<&HookRemoveWeaponEnter>(0x5E6370, &g_origRemoveWeaponEnter, "CPed::RemoveWeaponWhenEnteringVehicle");
     if (!mem::RedirectCallFn(0x4EB72A, &HookNextStation, &g_origNextStation) ||  // CAERadioTrackManager -> CPad::NextStationJustUp
         !mem::RedirectCallFn(0x4EB753, &HookLastStation, &g_origLastStation))    // -> CPad::LastStationJustUp
         LOGW("The radio keeps the wheel for a passenger leaning out: no call at 0x4EB72A or 0x4EB753 (another mod?)");
     mem::HookFn(0x442060, &HookRestorePlayer, &g_origRestore, "CGameLogic::RestorePlayerStuffDuringResurrection");
-    mem::HookFn(0x630040, &HookDieCtor, &g_origDieCtor, "CTaskComplexDie::CTaskComplexDie");
-    mem::HookFn(0x4B0020, &HookKnockForces, &g_origKnockForces, "CEventKnockOffBike::CalcForcesAndAnims");
+    mem::HookFnShift<&HookDieCtor>(0x630040, &g_origDieCtor, "CTaskComplexDie::CTaskComplexDie");
+    mem::HookFnShift<&HookKnockForces>(0x4B0020, &g_origKnockForces, "CEventKnockOffBike::CalcForcesAndAnims");
     mem::RedirectCallFn(0x4677A5, &HookDeleteChar, &g_origRemoveThisPed);  // DELETE_CHAR -> CTheScripts::RemoveThisPed
-    mem::HookFn(0x609FF0, &HookGetPlayerInfoForThisPlayerPed, &g_origGetPlayerInfo,
+    mem::HookFnShift<&HookGetPlayerInfoForThisPlayerPed>(0x609FF0, &g_origGetPlayerInfo,
                 "CPlayerPed::GetPlayerInfoForThisPlayerPed");
-    mem::HookFn(0x706970, &HookGetRealTimeShadow, &g_origGetShadow, "CRealTimeShadowManager::GetRealTimeShadow");
-    mem::HookFn(0x502280, &HookVehicleAudioService, &g_origVehicleAudio, "CAEVehicleAudioEntity::Service");
+    mem::HookFnShift<&HookGetRealTimeShadow>(0x706970, &g_origGetShadow, "CRealTimeShadowManager::GetRealTimeShadow");
+    mem::HookFnShift<&HookVehicleAudioService>(0x502280, &g_origVehicleAudio, "CAEVehicleAudioEntity::Service");
     mem::HookFn(0x58FAE0, &HookHudDraw, &g_origHudDraw, "CHud::Draw");
     mem::RedirectCallFn(0x60F595, &HookGroupBehaviour, &g_origGroupBehaviour);  // CPlayerPed::ProcessControl
     mem::RedirectCallFn(0x74278B, &HookTakePhotograph, &g_origTakePhoto);      // CWeapon::Fire, the camera

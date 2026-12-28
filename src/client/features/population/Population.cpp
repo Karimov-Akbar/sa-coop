@@ -398,7 +398,7 @@ public:
         // start into freed memory with the same low 16 bits, the way a plugin's own hook there copying our jump without
         // fixing its offset would end (crash.log of 08.12, a guess); with ours on the call, its first bytes stay the game's
         mem::RedirectCallFn(0x53C06A, &HookCarGeneratorsProcess, &g_origCarGenerators);  // CTheCarGenerators::Process
-        mem::HookFn(0x6F32E0, &HookCarGenBlockage, &g_origCarGenBlockage, "CCarGenerator::CheckForBlockage");
+        mem::HookFnShift<&HookCarGenBlockage>(0x6F32E0, &g_origCarGenBlockage, "CCarGenerator::CheckForBlockage");
         mem::HookFn(0x611FC0, &HookManagePed, &g_origManagePed, "CPopulation::ManagePed");
         mem::HookFn(0x424F80, &HookPossiblyRemoveVehicle, &g_origPossiblyRemove, "CCarCtrl::PossiblyRemoveVehicle");
     }

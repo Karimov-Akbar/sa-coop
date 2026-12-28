@@ -6166,8 +6166,8 @@ public:
         mem::RedirectCallFn(0x46A21B, &HookScriptProcess, &g_origScriptProcess);
         mem::RedirectCallFn(0x484361, &HookScriptClearArea, &g_origClearArea);  // CLEAR_AREA (opcode 0395)
         mem::RedirectCallFn(0x5D1520, &HookRadarSave, &g_origRadarSave);  // CGenericGameStorage::GenericSave -> CRadar::Save
-        mem::HookFn(0x609590, &HookCanPlayerStartMission, &g_origCanStart, "CPlayerPed::CanPlayerStartMission");
-        mem::HookFn(0x56E580, &HookKillPlayer, &g_origKillPlayer, "CPlayerInfo::KillPlayer");
+        mem::HookFnShift<&HookCanPlayerStartMission>(0x609590, &g_origCanStart, "CPlayerPed::CanPlayerStartMission");
+        mem::HookFnShift<&HookKillPlayer>(0x56E580, &g_origKillPlayer, "CPlayerInfo::KillPlayer");
         mem::HookFn(0x464C20, &HookStartNewScript, &g_origStartScript, "CTheScripts::StartNewScript");
         mem::HookFn(0x69F0B0, &HookMsg, &g_origMsg, "CMessages::AddMessage");
         mem::HookFn(0x69F1E0, &HookMsgQ, &g_origMsgQ, "CMessages::AddMessageJumpQ");
@@ -6211,7 +6211,7 @@ public:
             memcpy(call + 1, &rel, 4);
             mem::Write(0x469FF2, call, sizeof call);
             // only with the stub: ScriptCommand ends the script that got the place of no use
-            mem::HookFn(0x464790, &HookScriptVariable, &g_origScriptVariable, "CRunningScript::GetPointerToScriptVariable");
+            mem::HookFnShift<&HookScriptVariable>(0x464790, &g_origScriptVariable, "CRunningScript::GetPointerToScriptVariable");
         } else {
             LOGW("Script commands: unexpected bytes at 0x469FF2 (another mod?), the mission's commands are not watched");
         }

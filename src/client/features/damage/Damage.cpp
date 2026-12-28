@@ -823,21 +823,21 @@ public:
     const char* Name() const override { return "Damage"; }
     void OnInstallHooks() override {
         mem::HookFn(0x73A530, &HookGenerateDamageEvent, &g_origGenerateDamage, "CWeapon::GenerateDamageEvent");
-        mem::HookFn(0x53A050, &HookStartFireOn, &g_origStartFireOn, "CFireManager::StartFire (entity)");
-        mem::HookFn(0x539F00, &HookStartFireAt, &g_origStartFireAt, "CFireManager::StartFire (place)");
-        mem::HookFn(0x53A570, &HookProcessFire, &g_origProcessFire, "CFire::ProcessFire");
-        mem::HookFn(0x6D7C90, &HookInflictDamage, &g_origInflictDamage, "CVehicle::InflictDamage");
-        mem::HookFn(0x5F0360, &HookKillPedWithCar, &g_origKillWithCar, "CPed::KillPedWithCar");
-        mem::HookFn(0x601E00, &HookTestForStealthKill, &g_origStealthTest, "CPedIntelligence::TestForStealthKill");
+        mem::HookFnShift<&HookStartFireOn>(0x53A050, &g_origStartFireOn, "CFireManager::StartFire (entity)");
+        mem::HookFnShift<&HookStartFireAt>(0x539F00, &g_origStartFireAt, "CFireManager::StartFire (place)");
+        mem::HookFnShift<&HookProcessFire>(0x53A570, &g_origProcessFire, "CFire::ProcessFire");
+        mem::HookFnShift<&HookInflictDamage>(0x6D7C90, &g_origInflictDamage, "CVehicle::InflictDamage");
+        mem::HookFnShift<&HookKillPedWithCar>(0x5F0360, &g_origKillWithCar, "CPed::KillPedWithCar");
+        mem::HookFnShift<&HookTestForStealthKill>(0x601E00, &g_origStealthTest, "CPedIntelligence::TestForStealthKill");
         mem::HookFn(0x4B9340, &HookRegisterKill, &g_origRegisterKill, "CEventHandler::RegisterKill");
         mem::HookFn(0x532010, &HookReportCrime, &g_origReportCrime, "CCrime::ReportCrime");
-        mem::HookFn(0x6B8EC0, &HookBikeDamage, &g_origBikeDamage, "CBike::VehicleDamage");
-        mem::HookFn(0x6A7650, &HookCarDamage, &g_origCarDamage, "CAutomobile::VehicleDamage");
-        mem::HookFn(0x4B27D0, &HookHitAndRunReport, &g_origHitAndRunReport, "CEventVehicleHitAndRun::ReportCriminalEvent");
-        mem::HookFn(0x4B3440, &HookDamageReport, &g_origDamageReport, "CEventDamage::ReportCriminalEvent");
-        mem::HookFn(0x4B50B0, &HookVehDamageReport, &g_origVehDamageReport, "CEventVehicleDamage::ReportCriminalEvent");
-        mem::HookFn(0x4B4E80, &HookKnockOffReport, &g_origKnockOffReport, "CEventKnockOffBike::ReportCriminalEvent");
-        mem::HookFn(0x655F20, &HookEvasiveDive, &g_origDive, "CTaskSimpleEvasiveDive::StartAnim");
+        mem::HookFnShift<&HookBikeDamage>(0x6B8EC0, &g_origBikeDamage, "CBike::VehicleDamage");
+        mem::HookFnShift<&HookCarDamage>(0x6A7650, &g_origCarDamage, "CAutomobile::VehicleDamage");
+        mem::HookFnShift<&HookHitAndRunReport>(0x4B27D0, &g_origHitAndRunReport, "CEventVehicleHitAndRun::ReportCriminalEvent");
+        mem::HookFnShift<&HookDamageReport>(0x4B3440, &g_origDamageReport, "CEventDamage::ReportCriminalEvent");
+        mem::HookFnShift<&HookVehDamageReport>(0x4B50B0, &g_origVehDamageReport, "CEventVehicleDamage::ReportCriminalEvent");
+        mem::HookFnShift<&HookKnockOffReport>(0x4B4E80, &g_origKnockOffReport, "CEventKnockOffBike::ReportCriminalEvent");
+        mem::HookFnShift<&HookEvasiveDive>(0x655F20, &g_origDive, "CTaskSimpleEvasiveDive::StartAnim");
         Net().SetHandler(proto::G_DAMAGE, &HandleDamage);
         Net().SetHandler(proto::G_STEALTH, &HandleStealth);
     }

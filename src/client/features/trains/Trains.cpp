@@ -353,7 +353,7 @@ public:
 
     void OnInstallHooks() override {
         mem::HookFn(0x6F7550, &HookCreateMissionTrain, &g_origCreateTrain, "CTrain::CreateMissionTrain");
-        mem::HookFn(0x500710, &HookDummyTrainEngine, &g_origDummyTrainEngine, "CAEVehicleAudioEntity::ProcessDummyTrainEngine");
+        mem::HookFnShift<&HookDummyTrainEngine>(0x500710, &g_origDummyTrainEngine, "CAEVehicleAudioEntity::ProcessDummyTrainEngine");
         Net().SetHandler(proto::G_TRAIN, &HandleTrain);
     }
     void OnSessionEnd() override {

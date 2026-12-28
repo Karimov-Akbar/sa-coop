@@ -59,6 +59,37 @@ template <typename F>
 inline bool HookFn(uintptr_t addr, F detour, F* original, const char* name) {
     return Hook(addr, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(original), name);
 }
+
+#ifdef _WIN64
+namespace detail {
+// The 1.0 US hooks are written for 32-bit __fastcall methods: a dummy `void* edx` follows `this`. On Windows
+// x86-64 the dummy would shift every real argument by one register. ShiftHook adapts a detour written with the
+// dummy to the modern ABI on entry and adapts its saved original pointer back on the way out.
+template <auto Detour, typename F = decltype(Detour)>
+struct ShiftHook;
+template <auto Detour, typename R, typename A0, typename A1, typename... Rest>
+struct ShiftHook<Detour, R (*)(A0, A1, Rest...)> {
+    using Orig = R (*)(A0, Rest...);
+    static inline Orig trampoline = nullptr;
+    static R Entry(A0 a0, Rest... rest) { return Detour(a0, A1{}, rest...); }
+    static R OrigThunk(A0 a0, A1, Rest... rest) { return trampoline(a0, rest...); }
+};
+}  // namespace detail
+template <auto Detour, typename F>
+inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
+    using S = detail::ShiftHook<Detour, F>;
+    void* tramp = nullptr;
+    if (!Hook(addr, reinterpret_cast<void*>(&S::Entry), &tramp, name)) return false;
+    S::trampoline = reinterpret_cast<typename S::Orig>(tramp);
+    *original = reinterpret_cast<F>(&S::OrigThunk);
+    return true;
+}
+#else
+template <auto Detour, typename F>
+inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
+    return Hook(addr, reinterpret_cast<void*>(Detour), reinterpret_cast<void**>(original), name);
+}
+#endif
 template <typename F>
 inline bool RedirectCallFn(uintptr_t addr, F detour, F* previous) {
     return RedirectCall(addr, reinterpret_cast<const void*>(detour), reinterpret_cast<void**>(previous));

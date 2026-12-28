@@ -262,8 +262,8 @@ public:
     const char* Name() const override { return "Anims"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x6872C0, &HookPlayIdleAnimations, &g_origPlayIdle, "CTaskSimplePlayerOnFoot::PlayIdleAnimations");
-        mem::HookFn(0x4B0C00, &HookInAirAffectsPed, &g_origInAirAffects, "CEventInAir::AffectsPed");
+        mem::HookFnShift<&HookPlayIdleAnimations>(0x6872C0, &g_origPlayIdle, "CTaskSimplePlayerOnFoot::PlayIdleAnimations");
+        mem::HookFnShift<&HookInAirAffectsPed>(0x4B0C00, &g_origInAirAffects, "CEventInAir::AffectsPed");
         Net().SetHandler(proto::G_PLAYER_ANIM, [](uint8_t from, Reader& r) { Instance().Handle(from, r); });
     }
 

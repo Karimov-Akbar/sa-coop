@@ -1380,7 +1380,7 @@ void Apply() {
     // looks for both functions by their first bytes at its start and reads address 0 when they are changed (#222)
     for (uintptr_t at : {0x574519, 0x57D0A0}) mem::RedirectCallFn(at, &HookCentreMousePointer, &g_origCentreMouse);
     mem::RedirectCallFn(0x53E9F1, &HookIdleMouseSetPos, &g_origIdleMouseSetPos);  // Idle -> RsMouseSetPos
-    mem::HookFn(0x53F3C0, &HookUpdateMouse, &g_origUpdateMouse, "CPad::UpdateMouse");
+    mem::HookFnShift<&HookUpdateMouse>(0x53F3C0, &g_origUpdateMouse, "CPad::UpdateMouse");
     mem::HookFn(0x561AF0, &HookStartUserPause, &g_origStartUserPause, "CTimer::StartUserPause");
     mem::HookFn(0x4600F0, &HookTriggerReplay, &g_origTriggerReplay, "CReplay::TriggerPlayback");
     mem::RedirectCallFn(0x576C55, &HookMenuStopRadio, &g_origMenuStopRadio);  // CMenuManager::CheckForMenuClosing
@@ -1410,16 +1410,16 @@ void Apply() {
     g_origObjectDelete = (ObjectDeleteFn)mem::SwapVTableKey(0x866F60, 0, (void*)&HookObjectDelete, "CObject");  // CObject's vtable
     mem::HookFn(0x615DC0, &HookManageObject, &g_origManageObject, "CPopulation::ManageObject");
     mem::HookFn(0x5A1910, &HookDeleteAllMissionObjects, &g_origDeleteMissionObjects, "CObject::DeleteAllMissionObjects");
-    mem::HookFn(0x4CF190, &HookForAllFrames, &g_origForAllFrames, "CAnimBlendClumpData::ForAllFrames");
-    mem::HookFn(0x46B270, &HookBrainStart, &g_origBrainStart, "CScriptsForBrains::StartNewStreamedScriptBrain");
-    mem::HookFn(0x6DFA20, &HookAddUpgrade, &g_origAddUpgrade, "CVehicle::AddUpgrade");
-    mem::HookFn(0x6E3D10, &HookDoorOffsets, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
+    mem::HookFnShift<&HookForAllFrames>(0x4CF190, &g_origForAllFrames, "CAnimBlendClumpData::ForAllFrames");
+    mem::HookFnShift<&HookBrainStart>(0x46B270, &g_origBrainStart, "CScriptsForBrains::StartNewStreamedScriptBrain");
+    mem::HookFnShift<&HookAddUpgrade>(0x6DFA20, &g_origAddUpgrade, "CVehicle::AddUpgrade");
+    mem::HookFnShift<&HookDoorOffsets>(0x6E3D10, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
     mem::HookFn(0x463CF0, (ReadArrayFn)(void*)&CoopReadArrayStub, &g_origReadArray, "CRunningScript::ReadArrayInformation");
     mem::HookFn(0x54FF90, &HookGetPed, &g_origGetPed, "CPools::GetPed");
     mem::HookFn(0x54FFF0, &HookGetVehicle, &g_origGetVehicle, "CPools::GetVehicle");
     mem::HookFn(0x550050, &HookGetObject, &g_origGetObject, "CPools::GetObject");
     mem::HookFn(0x5D4940, &HookSaveObjects, &g_origSaveObjects, "CPools::SaveObjectPool");
-    mem::HookFn(0x6B7F90, &HookFixHandsToBars, &g_origFixHands, "CBike::FixHandsToBars");
+    mem::HookFnShift<&HookFixHandsToBars>(0x6B7F90, &g_origFixHands, "CBike::FixHandsToBars");
     // through the tasks' tables, as the task manager calls them: scripts and SetPedInCarDirect call them straight with a car
     g_origSetInDriver = (CarStepFn)mem::SwapVTableKey(0x86EE28, 7, (void*)&HookSetInDriver, "CTaskSimpleCarSetPedInAsDriver");
     g_origSetInPassenger = (CarStepFn)mem::SwapVTableKey(0x86EE04, 7, (void*)&HookSetInPassenger, "CTaskSimpleCarSetPedInAsPassenger");

@@ -200,8 +200,8 @@ public:
     const char* Name() const override { return "PedSpeech"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x4E6550, &HookAddSayEvent, &g_origSay, "CAEPedSpeechAudioEntity::AddSayEvent");
-        mem::HookFn(0x4E4840, &HookLoadAndPlaySpeech, &g_origPlay, "CAEPedSpeechAudioEntity::LoadAndPlaySpeech");
+        mem::HookFnShift<&HookAddSayEvent>(0x4E6550, &g_origSay, "CAEPedSpeechAudioEntity::AddSayEvent");
+        mem::HookFnShift<&HookLoadAndPlaySpeech>(0x4E4840, &g_origPlay, "CAEPedSpeechAudioEntity::LoadAndPlaySpeech");
         Net().SetHandler(proto::G_PED_SPEECH, [](uint8_t from, Reader& r) { Handle(from, r); });
     }
 

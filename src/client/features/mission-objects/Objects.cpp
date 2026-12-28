@@ -954,7 +954,7 @@ public:
     const char* Name() const override { return "Objects"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x5A0D90, &HookObjectDamage, &g_origObjectDamage, "CObject::ObjectDamage");
+        mem::HookFnShift<&HookObjectDamage>(0x5A0D90, &g_origObjectDamage, "CObject::ObjectDamage");
         mem::RedirectCallFn(0x74278B, &HookTakePhotograph, &g_origTakePhoto);  // CWeapon::Fire, the camera (Players' too)
         Net().SetHandler(proto::G_PHOTO, &HandlePhoto);
         Net().SetHandler(proto::G_OBJ_HOLD, &HandleHold);

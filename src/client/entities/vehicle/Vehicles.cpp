@@ -200,9 +200,9 @@ static bool HasNitroBottle(CVehicle* v) {
 }
 
 void Vehicles::OnInstallHooks() {
-    mem::HookFn(0x6A3EA0, &HookNitrousControl, &g_origNitrous, "CAutomobile::NitrousControl");
+    mem::HookFnShift<&HookNitrousControl>(0x6A3EA0, &g_origNitrous, "CAutomobile::NitrousControl");
     mem::HookFn(0x437C20, &HookSteerAICarWithPhysics, &g_origSteerAI, "CCarCtrl::SteerAICarWithPhysics");
-    mem::HookFn(0x4F61E0, &HookGetHornState, &g_origHornState, "CAEVehicleAudioEntity::GetHornState");
+    mem::HookFnShift<&HookGetHornState>(0x4F61E0, &g_origHornState, "CAEVehicleAudioEntity::GetHornState");
     mem::HookFn(0x6C45B0, &HookAddSearchLight, &g_origAddSearchLight, "CHeli::AddHeliSearchLight");
     Net().SetHandler(proto::G_VEH_CREATE, [](uint8_t from, Reader& r) { Instance().HandleCreate(from, r); });
     Net().SetHandler(proto::G_VEH_REMOVE, [](uint8_t from, Reader& r) { Instance().HandleRemove(from, r); });

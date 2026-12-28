@@ -86,7 +86,7 @@ class Courier : public Module {
 public:
     const char* Name() const override { return "Courier"; }
     void OnInstallHooks() override {
-        mem::HookFn(0x6D1280, &HookCanBeDamaged, &g_origCanBeDamaged, "CVehicle::CanVehicleBeDamaged");
+        mem::HookFnShift<&HookCanBeDamaged>(0x6D1280, &g_origCanBeDamaged, "CVehicle::CanVehicleBeDamaged");
     }
 
     static Courier& Instance() {

@@ -168,7 +168,7 @@ class Shots : public Module {
 public:
     const char* Name() const override { return "Shots"; }
     void OnInstallHooks() override {
-        mem::HookFn(0x73B550, &HookDoBulletImpact, &g_origImpact, "CWeapon::DoBulletImpact");
+        mem::HookFnShift<&HookDoBulletImpact>(0x73B550, &g_origImpact, "CWeapon::DoBulletImpact");
         mem::RedirectCallFn(0x73E0BA, &HookFixedRound, &g_origRound);  // CVehicle::FireFixedMachineGuns, its two rounds
         mem::RedirectCallFn(0x73E1F7, &HookFixedRound, &g_origRound);
         Net().SetHandler(proto::G_BULLET, &Handle);

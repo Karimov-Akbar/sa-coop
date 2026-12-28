@@ -245,13 +245,13 @@ class MissionSpeech : public Module {
 public:
     const char* Name() const override { return "MissionSpeech"; }
     void OnInstallHooks() override {
-        mem::HookFn(0x507290, &HookPreload, &g_origPreload, "CAudioEngine::PreloadMissionAudio");
-        mem::HookFn(0x5072B0, &HookPlay, &g_origPlay, "CAudioEngine::PlayLoadedMissionAudio");
-        mem::HookFn(0x5072F0, &HookClear, &g_origClear, "CAudioEngine::ClearMissionAudio");
-        mem::HookFn(0x507300, &HookPosition, &g_origPosition, "CAudioEngine::SetMissionAudioPosition");
-        mem::HookFn(0x507310, &HookAttachPed, &g_origAttachPed, "CAudioEngine::AttachMissionAudioToPed");
-        mem::HookFn(0x507320, &HookAttachObject, &g_origAttachObject, "CAudioEngine::AttachMissionAudioToObject");
-        mem::HookFn(0x507330, &HookAttachPhysical, &g_origAttachPhysical, "CAudioEngine::AttachMissionAudioToPhysical");
+        mem::HookFnShift<&HookPreload>(0x507290, &g_origPreload, "CAudioEngine::PreloadMissionAudio");
+        mem::HookFnShift<&HookPlay>(0x5072B0, &g_origPlay, "CAudioEngine::PlayLoadedMissionAudio");
+        mem::HookFnShift<&HookClear>(0x5072F0, &g_origClear, "CAudioEngine::ClearMissionAudio");
+        mem::HookFnShift<&HookPosition>(0x507300, &g_origPosition, "CAudioEngine::SetMissionAudioPosition");
+        mem::HookFnShift<&HookAttachPed>(0x507310, &g_origAttachPed, "CAudioEngine::AttachMissionAudioToPed");
+        mem::HookFnShift<&HookAttachObject>(0x507320, &g_origAttachObject, "CAudioEngine::AttachMissionAudioToObject");
+        mem::HookFnShift<&HookAttachPhysical>(0x507330, &g_origAttachPhysical, "CAudioEngine::AttachMissionAudioToPhysical");
         Net().SetHandler(proto::G_MISSION_AUDIO, &Handle);
     }
     void OnPreProcess() override {

@@ -457,7 +457,7 @@ public:
     const char* Name() const override { return "Pickups"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x457410, &HookPickupUpdate, &g_origPickupUpdate, "CPickup::Update");
+        mem::HookFnShift<&HookPickupUpdate>(0x457410, &g_origPickupUpdate, "CPickup::Update");
         mem::HookFn(0x456A70, &HookPictureTaken, &g_origPictureTaken, "CPickups::PictureTaken");
         mem::HookFn(0x456F20, &HookGenerateNewOne, &g_origGenerate, "CPickups::GenerateNewOne");
         mem::HookFn(0x4573D0, &HookRemovePickUp, &g_origRemovePickUp, "CPickups::RemovePickUp");

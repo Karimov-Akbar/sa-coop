@@ -184,7 +184,7 @@ public:
     const char* Name() const override { return "SceneVoice"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x4E0D20, &HookGetDataStream, &g_origGetStream, "CAETrackLoader::GetDataStream");
+        mem::HookFnShift<&HookGetDataStream>(0x4E0D20, &g_origGetStream, "CAETrackLoader::GetDataStream");
         mem::RedirectCallFn(0x5B05FC, &HookPreload, &g_origPreload);  // CCutsceneMgr::LoadCutsceneData_preload
     }
 };

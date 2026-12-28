@@ -665,7 +665,7 @@ public:
             }
         });
         Net().SetHandler(proto::G_MISSION_ENV, &HandleEnv);
-        mem::HookFn(0x557530, &HookRopeUpdate, &g_origRopeUpdate, "CRope::Update");
+        mem::HookFnShift<&HookRopeUpdate>(0x557530, &g_origRopeUpdate, "CRope::Update");
         Net().SetHandler(proto::G_MISSION_FX, &HandleFx);
     }
     void OnPostProcess() override {
