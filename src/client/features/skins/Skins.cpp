@@ -240,17 +240,17 @@ void WriteFace(void* o) {
     auto* data = clump && clump[0] == 2 ? Field<uint8_t*>(clump, Ref<uint32_t>(kClumpOffset)) : nullptr;
     void* rest = PedAnimation("IDLE_stance");
     void* talk = PedAnimation("factalk");
-    auto* frames = data ? Field<uint8_t*>(data, 0x10) : nullptr;  // CAnimBlendClumpData::m_FrameDatas
-    int n = data ? Field<int32_t>(data, 0x08) : 0;
+    auto* frames = data ? Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10)) : nullptr;  // CAnimBlendClumpData::m_FrameDatas
+    int n = data ? Field<int32_t>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_numFrames", 0x08)) : 0;
     for (int i = 0; frames && i < n; ++i) {
         uint8_t* fd = frames + i * 0x18;  // AnimBlendFrameData
-        uint32_t bone = Field<uint32_t>(fd, 0x14);
+        uint32_t bone = Field<uint32_t>(fd, GAME_FIELD_OFFSET("AnimBlendFrameData", "boneTag", 0x14));
         Quat q;
         bool talking = bone == 8 && talk && NowMs() < g_talkUntil;
         bool ours = (bone >= 6 && bone <= 8) || (!g_csShoulders && (bone == 301 || bone == 302));
         if (!ours || !RotationAt(SequenceOf(talking ? talk : rest, bone), talking ? g_talkTime : 0.0f, q)) continue;
-        Field<uint8_t>(fd, 0x00) |= 0x02;  // KeyFramesIgnoreNodeOrientation: the animation update leaves it to us
-        if (auto* key = Field<float*>(fd, 0x10)) key[0] = q.x, key[1] = q.y, key[2] = q.z, key[3] = q.w;  // its KeyFrame's rotation
+        Field<uint8_t>(fd, GAME_FIELD_OFFSET("AnimBlendFrameData", "Flags", 0x00)) |= 0x02;  // KeyFramesIgnoreNodeOrientation: the animation update leaves it to us
+        if (auto* key = Field<float*>(fd, GAME_FIELD_OFFSET("AnimBlendFrameData", "pStdKeyFrame", 0x10))) key[0] = q.x, key[1] = q.y, key[2] = q.z, key[3] = q.w;  // its KeyFrame's rotation
     }
 }
 
@@ -258,7 +258,7 @@ void WriteFace(void* o) {
 void UpdateTalk() {
     float dt = std::clamp((float)(NowMs() - g_faceMs) / 1000.0f, 0.0f, 0.1f);
     g_faceMs = NowMs();
-    auto* clump = (uint8_t*)Field<void*>(g_csCj, 0x18);
+    auto* clump = (uint8_t*)Field<void*>(g_csCj, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18));
     void* a = clump && clump[0] == 2 ? anim::First(clump) : nullptr;
     const uint8_t* jaw = a ? SequenceOf(anim::Hierarchy(a), 5015) : nullptr;
     Quat now, before;
@@ -284,7 +284,7 @@ void* __cdecl HookCreateCutsceneObject(int model) {
         g_talkUntil = 0, g_talkTime = 0.0f, g_faceMs = NowMs();
         // the shoulders turned as CSPLAY's only on a skin rigged as CJ (ShoulderHelpers); without the bones the game's
         // turn writes before the bones' matrices (RpHAnimIDGetIndex gives -1)
-        auto* clump = g_csCj ? Field<uint8_t*>(o, 0x18) : nullptr;
+        auto* clump = g_csCj ? Field<uint8_t*>(o, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18)) : nullptr;
         g_csShoulders = clump && clump[0] == 2 && ShoulderHelpers(clump);
         if (g_csCj) LOGI("Cutscene: its CJ made of the skin (model %d%s)", skin, g_csShoulders ? ", its shoulders turned as CJ's" : "");
     } else if (o == g_csCj) {
@@ -304,7 +304,7 @@ void* __cdecl HookCreateCutsceneObject(int model) {
 using SetCsAnimFn = void(__cdecl*)(const char*, void*);
 SetCsAnimFn g_origSetCsAnim = nullptr;
 void __cdecl HookSetCutsceneAnim(const char* name, void* object) {
-    auto* clump = object && object == g_csCj ? Field<uint8_t*>(object, 0x18) : nullptr;
+    auto* clump = object && object == g_csCj ? Field<uint8_t*>(object, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18)) : nullptr;
     auto* data = clump && clump[0] == 2 ? Field<uint8_t*>(clump, Ref<uint32_t>(kClumpOffset)) : nullptr;
     // CCutsceneMgr::ms_cutsceneAssociations.GetAnimation: the CAnimBlendStaticAssociation the game is about to copy
     void* tracks = data && name ? CallMethod<0x4CE040, void*>((void*)0xBC4020, name) : nullptr;
@@ -316,7 +316,7 @@ void __cdecl HookSetCutsceneAnim(const char* name, void* object) {
         int n = Field<int16_t>(tracks, 0x04), kept = 0;
         for (uint32_t bone : {301u, 302u}) {
             auto* fd = g_csShoulders ? nullptr : Call<0x4D6400, uint8_t*>((void*)clump, bone);  // RpAnimBlendClumpFindBone
-            int i = fd ? (int)((fd - Field<uint8_t*>(data, 0x10)) / 0x18) : -1;                  // AnimBlendFrameData
+            int i = fd ? (int)((fd - Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10))) / 0x18) : -1;                  // AnimBlendFrameData
             if (seqs && i >= 0 && i < n) seqs[i] = nullptr;
         }
         for (int i = 0; seqs && i < n; ++i) kept += seqs[i] != nullptr;

@@ -69,7 +69,7 @@ RwMat Facing(const CVector& at, const CVector& pos) {  // a frame looking along 
 }
 
 void SetFrame(void* frame, const RwMat& m) {
-    Field<RwMat>(frame, 0x10) = m;  // RwFrame::modelling
+    Field<RwMat>(frame, GAME_FIELD_OFFSET("RwFrame", "modelling", 0x10)) = m;  // RwFrame::modelling
     Call<0x7F0910>(frame);         // RwFrameUpdateObjects
 }
 
@@ -195,8 +195,8 @@ bool MakeBody(Body& b, void* src) {  // a copy of that clump: a ped's, or a mode
     }
     Call<0x749B70>(c, (void*)0x4C4EF0, h);  // RpClumpForAllAtomics(SetHierarchyForSkinAtomic): the copied skin had the original's
     void* animation = Call<0x4D60E0, void*>(h);  // RpAnimBlendCreateAnimationForHierarchy
-    Call<0x7CD5A0>(Field<void*>(h, 0x20), animation);  // RtAnimInterpolatorSetCurrentAnim(currentAnim, ...)
-    Field<int32_t>(h, 0x00) = 0x3000;  // rpHANIMHIERARCHYUPDATEMODELLINGMATRICES | rpHANIMHIERARCHYUPDATELTMS
+    Call<0x7CD5A0>(Field<void*>(h, GAME_FIELD_OFFSET("RpHAnimHierarchy", "currentAnim", 0x20)), animation);  // RtAnimInterpolatorSetCurrentAnim(currentAnim, ...)
+    Field<int32_t>(h, GAME_FIELD_OFFSET("RpHAnimHierarchy", "flags", 0x00)) = 0x3000;  // rpHANIMHIERARCHYUPDATEMODELLINGMATRICES | rpHANIMHIERARCHYUPDATELTMS
     Call<0x4D6720>(c);  // RpAnimBlendClumpInit
     // the root as a ped's: its data points at a moving shift (CPed::SetModelIndex, CCutsceneObject's too), so the root
     // goes through the velocity extraction (0x4D1680). Without it an emote laid over the standing took the root's place
@@ -251,7 +251,7 @@ void FreeCamera() {
 uint32_t& ScreenMultisample() { return Ref<uint32_t>(0xC9C050); }  // g_D3Dpp.MultiSampleType (MultiSampleQuality after)
 
 bool DepthMultisampled() {
-    void* z = g_cam && ScreenMultisample() ? Field<void*>(g_cam, 0x64) : nullptr;
+    void* z = g_cam && ScreenMultisample() ? Field<void*>(g_cam, GAME_FIELD_OFFSET("RwCamera", "zBuffer", 0x64)) : nullptr;
     auto* surface = z ? Field<IDirect3DSurface9*>(z, Ref<int32_t>(0xB4E9E0)) : nullptr;  // _rwD3D9RasterExt's first
     D3DSURFACE_DESC desc{};
     return surface && SUCCEEDED(surface->GetDesc(&desc)) && desc.MultiSampleType != D3DMULTISAMPLE_NONE;
@@ -281,8 +281,8 @@ bool MakeCamera() {
         return false;
     }
     Call<0x804EF0>(cam, frame);  // _rwObjectHasFrameSetFrame
-    Field<void*>(cam, 0x60) = raster;  // RwCamera::frameBuffer
-    Field<void*>(cam, 0x64) = z;       // RwCamera::zBuffer
+    Field<void*>(cam, GAME_FIELD_OFFSET("RwCamera", "frameBuffer", 0x60)) = raster;  // RwCamera::frameBuffer
+    Field<void*>(cam, GAME_FIELD_OFFSET("RwCamera", "zBuffer", 0x64)) = z;       // RwCamera::zBuffer
     Call<0x7EE1D0>(cam, 0.3f);         // RwCameraSetNearClipPlane
     Call<0x7EE2A0>(cam, 40.0f);        // RwCameraSetFarClipPlane
     Call<0x7EE3A0>(cam, 1);            // RwCameraSetProjection(rwPERSPECTIVE)
@@ -303,8 +303,8 @@ void FreeAll() {
 // where the body's bones are: their matrices are the world's (the hierarchy's LTMs), the skin reaches a little past them
 void Bones(Body& b) {
     b.lo = {1e9f, 1e9f, 1e9f}, b.hi = {-1e9f, -1e9f, -1e9f};
-    int n = Field<int32_t>(b.hier, 0x04);       // numNodes
-    auto* m = Field<RwMat*>(b.hier, 0x08);      // pMatrixArray
+    int n = Field<int32_t>(b.hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "numNodes", 0x04));       // numNodes
+    auto* m = Field<RwMat*>(b.hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "pMatrixArray", 0x08));      // pMatrixArray
     for (int i = 0; m && i < n; ++i) b.lo = Min(b.lo, m[i].pos), b.hi = Max(b.hi, m[i].pos);
 }
 
@@ -447,7 +447,7 @@ void Draw() {
     void* thing = !pair && g_model < 0 ? MakeThing(g_want) : nullptr;
     if (thing) {
         int i = Call<0x7C51A0, int>(g_body[0].hier, g_thing.bone);  // RpHAnimIDGetIndex
-        auto* m = Field<RwMat*>(g_body[0].hier, 0x08);             // the bones' matrices, in the picture's world
+        auto* m = Field<RwMat*>(g_body[0].hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "pMatrixArray", 0x08));             // the bones' matrices, in the picture's world
         if (i < 0 || !m) {
             thing = nullptr;
         } else {
@@ -462,7 +462,7 @@ void Draw() {
     if (g_seenFor != g_want || !g_seenSet) g_faceAtMs = NowMs() + 400;
     if (g_faceAtMs && NowMs() >= g_faceAtMs) {
         g_faceAtMs = 0;
-        auto* m = Field<RwMat*>(g_body[0].hier, 0x08);
+        auto* m = Field<RwMat*>(g_body[0].hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "pMatrixArray", 0x08));
         int l = Call<0x7C51A0, int>(g_body[0].hier, 41), r = Call<0x7C51A0, int>(g_body[0].hier, 51);  // RpHAnimIDGetIndex
         CVector fwd = l >= 0 && r >= 0 ? (m[l].pos - m[r].pos).Cross({0, 0, 1}) : CVector{0, 1, 0};
         if (fwd.Length2D() > 0.01f) g_faceTo = std::atan2(fwd.x, fwd.y);
@@ -477,8 +477,8 @@ void Draw() {
     CVector side = (back * -1.0f).Cross({0, 0, 1}).Normalized(), up = back.Cross(side);
     auto eachBone = [&](auto fn) {
         for (int i = 0; i < bodies; ++i) {
-            int n = Field<int32_t>(g_body[i].hier, 0x04);
-            auto* m = Field<RwMat*>(g_body[i].hier, 0x08);
+            int n = Field<int32_t>(g_body[i].hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "numNodes", 0x04));
+            auto* m = Field<RwMat*>(g_body[i].hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "pMatrixArray", 0x08));
             for (int k = 0; m && k < n; ++k) fn(m[k].pos);
         }
     };
@@ -519,7 +519,7 @@ void Draw() {
     void* direct = Ref<void*>(0xC886EC);  // pDirect
     void* lightFrame = direct ? Field<void*>(direct, 0x04) : nullptr;
     if (!lightFrame || !world) return;
-    RwMat savedLight = Field<RwMat>(lightFrame, 0x10);
+    RwMat savedLight = Field<RwMat>(lightFrame, GAME_FIELD_OFFSET("RwFrame", "modelling", 0x10));
     uint8_t savedFlags = Field<uint8_t>(direct, 0x02);
     RwRGBAReal fill{0.5f, 0.52f, 0.56f, 1.0f}, key{0.85f, 0.8f, 0.72f, 1.0f};
     Call<0x735D50>(&fill);             // SetAmbientColours
@@ -615,7 +615,7 @@ void PreviewHide() {
 }
 
 void* PreviewTexture() {
-    void* raster = g_cam && g_drawn ? Field<void*>(g_cam, 0x60) : nullptr;
+    void* raster = g_cam && g_drawn ? Field<void*>(g_cam, GAME_FIELD_OFFSET("RwCamera", "frameBuffer", 0x60)) : nullptr;
     return raster ? Field<void*>(raster, Ref<int32_t>(0xB4E9E0)) : nullptr;  // _rwD3D9RasterExt::texture (_RwD3D9RasterExtOffset)
 }
 
