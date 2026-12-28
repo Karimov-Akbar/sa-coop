@@ -627,6 +627,24 @@ class Garages : public Module {
 public:
     const char* Name() const override { return "Garages"; }
     void OnInstallHooks() override {
+#ifdef _WIN64
+        // StoreAndRemoveCarsForThisHideOut is ICF-folded with StoreAndRemoveCarsForThisImpoundingGarage; hook the
+        // folded entry once, which covers both CGarage::Update and CloseHideOutGaragesBeforeSave.
+        {
+            uintptr_t store = game::binding::Symbol("?StoreAndRemoveCarsForThisHideOut@CGarage@@QEAAXPEAVCStoredCar@@H@Z");
+            if (store)
+                mem::HookResolvedFnShift<&HookStoreClosing>(store, &g_origStoreClosing,
+                                                            "CGarage::StoreAndRemoveCarsForThisHideOut");
+            else
+                LOGW("CGarage::StoreAndRemoveCarsForThisHideOut is missing from this build");
+        }
+        mem::RedirectCallIn("?Save@CGarages@@SA_NXZ", "?CloseHideOutGaragesBeforeSave@CGarages@@SAXXZ", 0,
+                            &HookCloseBeforeSave, &g_origCloseBeforeSave, "CGarages::Save -> CloseHideOutGaragesBeforeSave");
+        mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?Save@CGarages@@SA_NXZ", 0,
+                            &HookGaragesSave, &g_origGaragesSave, "GenericSave -> CGarages::Save");
+        mem::RedirectCallInShift<&HookGarageUpdate>("?Update@CGarages@@SAXXZ", "?Update@CGarage@@QEAAXH@Z", 0,
+                                                    &g_origGarageUpdate, "CGarages::Update -> CGarage::Update");
+#else
         mem::RedirectCallFn(0x44BE44, &HookStoreClosing, &g_origStoreClosing);        // CGarage::Update
         mem::RedirectCallFn(0x44A1EA, &HookStoreBeforeSave, &g_origStoreBeforeSave);  // CGarages::CloseHideOutGaragesBeforeSave
         mem::RedirectCallFn(0x44C1E1, &HookRestore, &g_origRestore);                  // CGarage::Update
@@ -634,6 +652,7 @@ public:
         mem::RedirectCallFn(0x5D14E9, &HookGaragesSave, &g_origGaragesSave);          // CGenericGameStorage::GenericSave
         mem::RedirectCallFn(0x44C910, &HookGarageUpdate, &g_origGarageUpdate);        // CGarages::Update
         mem::RedirectCallFn(0x44BF27, &HookHideoutCount, &g_origCount);               // CGarage::Update
+#endif
         g_sentCount.fill(-1);
         g_hostCount.fill(-1);
         Net().SetHandler(proto::G_GARAGE, &Handle);

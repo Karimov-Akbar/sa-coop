@@ -379,10 +379,25 @@ class Population : public Module {
 public:
     const char* Name() const override { return "Population"; }
     void OnInstallHooks() override {
+#ifdef _WIN64
+        // In sa_modern InteriorGroup_c::Update calls the split SetupHousePeds / SetupShopPeds functions directly;
+        // hook both calls with the two legacy detours chained.
+        for (const char* setup : {"?SetupHousePeds@InteriorGroup_c@@AEAAXXZ", "?SetupShopPeds@InteriorGroup_c@@AEAAXXZ"}) {
+            mem::RedirectCallInShift<&HookSetupInteriorPeds>("?Update@InteriorGroup_c@@QEAAXXZ", setup, 0,
+                                                             &g_origSetupInteriorPeds,
+                                                             "InteriorGroup_c::Update -> SetupPeds (inside)");
+            mem::RedirectCallInShift<&HookSetupPeds>("?Update@InteriorGroup_c@@QEAAXXZ", setup, 0, &g_origSetupPeds,
+                                                     "InteriorGroup_c::Update -> SetupPeds (house)");
+        }
+        mem::RedirectCallIn("?TransitionFinished@CEntryExit@@QEAA_NPEAVCPed@@@Z", "?RemoveAllRandomPeds@CPopulation@@SAXXZ",
+                            0, &HookRemoveAllRandomPeds, &g_origRemoveAllRandom,
+                            "CEntryExit::TransitionFinished -> RemoveAllRandomPeds");
+#else
         mem::RedirectCallFn(0x59690F, &HookSetupInteriorPeds, &g_origSetupInteriorPeds);  // InteriorGroup_c::Update
         mem::RedirectCallFn(0x43E983, &HookPopulateInterior, &g_origPopulateInterior);    // CEntryExit::GenerateAmbientPeds
         mem::RedirectCallFn(0x59690F, &HookSetupPeds, &g_origSetupPeds);                // InteriorGroup_c::Update
         mem::RedirectCallFn(0x4407B7, &HookRemoveAllRandomPeds, &g_origRemoveAllRandom);  // CEntryExit::TransitionFinished
+#endif
         mem::RedirectCallFn(0x616837, &HookAttractorPeds, &g_origAttractorPeds);          // CPopulation::Update
         // CPedPlacement::IsPositionClearForPed in AddToPopulation where "not clear" gives up (its other two calls use
         // the entities it lists, or go on when it says no), CCarCtrl::GenerateCarCreationCoors2 in GenerateOneRandomCar
@@ -397,7 +412,12 @@ public:
         // at its only call (CGame::Process) and not at its first bytes: a game with many plugins fell twice right at its
         // start into freed memory with the same low 16 bits, the way a plugin's own hook there copying our jump without
         // fixing its offset would end (crash.log of 08.12, a guess); with ours on the call, its first bytes stay the game's
+#ifdef _WIN64
+        mem::RedirectCallIn("?Process@CGame@@SAXXZ", "?Process@CTheCarGenerators@@SAXXZ", 0, &HookCarGeneratorsProcess,
+                            &g_origCarGenerators, "CGame::Process -> CTheCarGenerators::Process");
+#else
         mem::RedirectCallFn(0x53C06A, &HookCarGeneratorsProcess, &g_origCarGenerators);  // CTheCarGenerators::Process
+#endif
         mem::HookFnShift<&HookCarGenBlockage>(0x6F32E0, &g_origCarGenBlockage, "CCarGenerator::CheckForBlockage");
         mem::HookFn(0x611FC0, &HookManagePed, &g_origManagePed, "CPopulation::ManagePed");
         mem::HookFn(0x424F80, &HookPossiblyRemoveVehicle, &g_origPossiblyRemove, "CCarCtrl::PossiblyRemoveVehicle");
