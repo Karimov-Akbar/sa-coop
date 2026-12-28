@@ -376,7 +376,7 @@ bool DriverDriveBy(CPed* ped) {  // the driver processed: ours, or the other pla
 bool UsesModelWalk(CPed* ped) {
     bool ours = ped == (CPed*)FindPlayerPed(0);
     const RemotePlayer* copy = ours ? nullptr : Players::Instance().FindByPed(ped);
-    if (Field<int32_t>(ped, 0x598) != 1 && (!(ours || copy) || ped->ModelIndex() == 0)) return false;  // PLAYER2
+    if (Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nPedType", 0x598)) != 1 && (!(ours || copy) || ped->ModelIndex() == 0)) return false;  // PLAYER2
     void* mi = ModelInfoOf(ped->ModelIndex());
     int set = mi ? Field<int32_t>(mi, 0x24) : -1;  // CPedModelInfo::m_nAnimType
     bool own = PedWalkGroup(set);

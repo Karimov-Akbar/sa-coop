@@ -900,7 +900,7 @@ bool __fastcall HookSetInPassenger(void* task, void* edx, game::CPed* ped) {  //
     return CarGone(task, ped) || g_origSetInPassenger(task, edx, ped);
 }
 bool __fastcall HookSetOut(void* task, void* edx, game::CPed* ped) {  // CTaskSimpleCarSetPedOut::ProcessPed
-    if (!game::Field<void*>(task, 0x08) && ped && !(game::Field<uint32_t>(ped, 0x46C) & 0x100)) {  // no car, not bInVehicle
+    if (!game::Field<void*>(task, 0x08) && ped && !(game::Field<uint32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) & 0x100)) {  // no car, not bInVehicle
         game::Call<0x64F680>(ped);        // CCarEnterExit::RemoveCarSitAnim
         game::CallMethod<0x5DED50>(ped);  // CPed::RestartNonPartialAnims
         return true;
