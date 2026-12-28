@@ -925,7 +925,9 @@ bool Peds::CanGiveAwayType(const NetPed& np) {
     // tattooist: the population put it at its attractor and the brain runs it): handed to the other player's game as the
     // owner walked out, it stood there as a copy with neither, the attractor looked empty, and that game put its own
     // cashier beside it
-    if (np.ped && ((Field<uint8_t>(np.ped, 0x476) & 0x80) || (Field<uint8_t>(np.ped, 0x477) & 1)))  // bHasAScriptBrain, bWaitingForScriptBrainToLoad
+    uint32_t pedFlags = np.ped ? Field<uint32_t>(np.ped, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) +
+                                                         GAME_FIELD_OFFSET("CPedFlags", "bHasAScriptBrain", 0x08)) : 0;
+    if (np.ped && (pedFlags & ((1u << 23) | (1u << 24))))  // bHasAScriptBrain, bWaitingForScriptBrainToLoad
         return false;
     return np.pedType != PED_TYPE_COP && np.pedType != PED_TYPE_MEDIC && np.pedType != PED_TYPE_FIREMAN;
 }
