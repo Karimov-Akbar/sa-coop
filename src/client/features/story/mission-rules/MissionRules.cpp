@@ -294,11 +294,11 @@ std::map<int32_t, Unwanted> g_winchLetGo;  // owner: a car another game asked ou
 
 uintptr_t RopeOf(CEntity* holder) {
     for (int i = 0; holder && i < 8; ++i)
-        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + 0x325) && Ref<CEntity*>(rope + 0x310) == holder) return rope;
+        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "RopeType", 0x325)) && Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310)) == holder) return rope;
     return 0;
 }
 void LetGo(uintptr_t rope) {  // CRope::ReleasePickedUpObject: it turns its hook's collision back on unchecked
-    if (Ref<void*>(rope + 0x318) && Ref<void*>(rope + 0x314)) CallMethod<0x556030>((void*)rope);
+    if (Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318)) && Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchHookObject", 0x314))) CallMethod<0x556030>((void*)rope);
 }
 NetVehicle* Holder(int32_t key) {
     NetVehicle* nv = (key & kRopeVehicle) ? Vehicles::Instance().Find((uint16_t)(key & 0xFFFF)) : nullptr;
@@ -311,7 +311,7 @@ NetVehicle* Holder(int32_t key) {
 using RopeUpdateFn = void(__fastcall*)(void*, void*);
 RopeUpdateFn g_origRopeUpdate = nullptr;
 void __fastcall HookRopeUpdate(void* rope, void* edx) {
-    auto* holder = Ref<CEntity*>((uintptr_t)rope + 0x310);
+    auto* holder = Ref<CEntity*>((uintptr_t)rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310));
     NetVehicle* nv = Net().Online() && holder && holder->IsVehicle() ? Vehicles::Instance().Find((CVehicle*)holder) : nullptr;
     if (!nv || !Vehicles::Instance().IsMirror(*nv)) return g_origRopeUpdate(rope, edx);
     uint8_t keys[3];
@@ -329,8 +329,8 @@ void SendRopes() {
     if (say) sentMs = NowMs();
     for (int i = 0; i < 8; ++i) {
         uintptr_t rope = RopeAt(i);
-        uint8_t type = Ref<uint8_t>(rope + 0x325);
-        auto* holder = Ref<CEntity*>(rope + 0x310);
+        uint8_t type = Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "RopeType", 0x325));
+        auto* holder = Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310));
         if (!type || type > 7 || !holder) continue;  // free, a SWAT officer's (none holds it)
         int32_t key = 0;
         bool ours = true;
@@ -346,7 +346,7 @@ void SendRopes() {
             continue;
         }
         key |= (int32_t)type << 20;
-        float length = Ref<float>(rope + 0x31C);
+        float length = Ref<float>(rope + GAME_FIELD_OFFSET("CRope", "m_fWinchHeight", 0x31C));
         RopeSeen& seen = g_ropesSent[key];
         if (say && (std::fabs(length - seen.length) >= 0.005f || NowMs() - seen.ms >= 2000)) {  // again every 2 s at rest
             seen = {length, NowMs()};
@@ -355,13 +355,13 @@ void SendRopes() {
             SendEnv(ENV_ROPE, key, bits);
         }
         if (!(key & kRopeVehicle) || !ours) continue;
-        auto* carried = Ref<CEntity*>(rope + 0x318);
+        auto* carried = Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318));
         if (auto no = g_winchLetGo.find(key); no != g_winchLetGo.end()) {
             if (NowMs() >= no->second.until) {
                 g_winchLetGo.erase(no);
             } else {
                 if (carried == no->second.thing) LetGo(rope), carried = nullptr;
-                Ref<uint8_t>(rope + 0x326) = 60;  // nothing picked up meanwhile: the hook still hangs by it
+                Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "m_WinchDisabled", 0x326)) = 60;  // nothing picked up meanwhile: the hook still hangs by it
             }
         }
         NetVehicle* held = carried && carried->IsVehicle() ? Vehicles::Instance().Find((CVehicle*)carried) : nullptr;
@@ -377,7 +377,7 @@ void SendRopes() {
 
 void RemoveRopeOf(CEntity* holder) {
     for (int i = 0; i < 8; ++i)
-        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + 0x325) && Ref<CEntity*>(rope + 0x310) == holder)
+        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "RopeType", 0x325)) && Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310)) == holder)
             CallMethod<0x556780>((void*)rope);  // CRope::Remove: its hook too
 }
 
@@ -417,8 +417,8 @@ void ApplyRopes() {
         }
         uintptr_t rope = holder && copy ? RopeOf(holder) : 0;
         if (rope) {
-            if (NowMs() - want.lengthMs < 6000) Ref<float>(rope + 0x31C) = want.length;
-            auto* carried = Ref<CEntity*>(rope + 0x318);
+            if (NowMs() - want.lengthMs < 6000) Ref<float>(rope + GAME_FIELD_OFFSET("CRope", "m_fWinchHeight", 0x31C)) = want.length;
+            auto* carried = Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318));
             NetVehicle* held = want.hold != kNothing ? Vehicles::Instance().Find(want.hold) : nullptr;
             CVehicle* ours = held && Vehicles::Alive(*held) && !Vehicles::Instance().IsMirror(*held) ? held->veh : nullptr;
             if (want.hold != kNothing && !want.hung) {
@@ -444,7 +444,7 @@ void ApplyRopes() {
                 want.hold = kNothing, want.hung = false;
             }
             if (carried && (!want.hung || carried != (CEntity*)ours)) LetGo(rope);
-            Ref<uint8_t>(rope + 0x326) = 60;  // what CRope::ReleasePickedUpObject leaves: no pick up for 60 frames
+            Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "m_WinchDisabled", 0x326)) = 60;  // what CRope::ReleasePickedUpObject leaves: no pick up for 60 frames
         }
         ++it;
     }
@@ -484,7 +484,7 @@ void TakeWinch(uint8_t from, int32_t key, int32_t id) {
         want.hold = held && Vehicles::Alive(*held) && !Vehicles::Instance().IsMirror(*held) ? hold : kNothing;
     } else if (id < 0 && !Vehicles::Instance().IsMirror(*nv)) {  // ours: another game let go of the car our magnet holds
         uintptr_t rope = RopeOf(nv->veh);
-        auto* carried = rope ? Ref<CEntity*>(rope + 0x318) : nullptr;
+        auto* carried = rope ? Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318)) : nullptr;
         if (!carried) return;
         LetGo(rope);
         g_winchLetGo[key] = {carried, NowMs() + 3000};

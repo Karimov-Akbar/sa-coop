@@ -76,15 +76,15 @@ constexpr uintptr_t kShowUpdateStats = 0x8CDE56;
 // The remote player is a PLAYER1 ped as well, and what its processing does to the player's aim stays its own:
 // CCamera::m_PlayerWeaponMode (cleared when it does not aim), m_vecAimingTargetCoors, and the lock-on crosshair
 // CWeaponEffects gCrossHair[0] (the engine picks it by the ped type)
-inline uintptr_t kCamWeaponMode() { return addr::TheCamera + 0x830; }
-inline uintptr_t kCamAimingCoors() { return addr::TheCamera + 0x854; }
+inline uintptr_t kCamWeaponMode() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "PlayerWeaponMode", 0x830); }
+inline uintptr_t kCamAimingCoors() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_cvecAimingTargetCoors", 0x854); }
 constexpr uintptr_t kCrossHair = 0xC8A838;
 // Goggles it puts on switch the screen's night or thermal vision (CPed::AddGogglesModel points the ped's
 // m_pGogglesState, +0x500, at CPostEffects::m_bNightVision / m_bInfraredVision): the screen is this game's player's
 constexpr uintptr_t kVision = 0xC402B8;
 // its sniper shots shake the camera (CamShakeNoPos: TheCamera +0x12C force, +0x5C start) and every gun the pads
-inline uintptr_t kCamShake() { return addr::TheCamera + 0x12C; }
-inline uintptr_t kCamShakeStart() { return addr::TheCamera + 0x5C; }
+inline uintptr_t kCamShake() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fCamShakeForce", 0x12C); }
+inline uintptr_t kCamShakeStart() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_uiCamShakeStart", 0x5C); }
 
 // CPad::Mode, the control set. The game's is 0; GInput puts its second one here (ControlsSet=2, GTA IV's: a gun fires with
 // R2 and aims with L2, R2 and L2 drive) and reads the buttons by it in the CPad functions it replaces.
@@ -262,7 +262,7 @@ void DriveBy(CPlayerPed* ped) {
         typeStatus = saved;
         return;
     }
-    auto* camLook = (uint8_t*)(cam::Active() + 0x08);
+    auto* camLook = (uint8_t*)(cam::Active() + GAME_FIELD_OFFSET("CCam", "LookingLeft", 0x08));
     uint8_t look[2] = {camLook[0], camLook[1]};
     camLook[0] = rp->state.cam.lookLeft;
     camLook[1] = rp->state.cam.lookRight;
@@ -1404,8 +1404,8 @@ void Players::OnInstallHooks() {
     });
     Net().SetHandler(proto::G_PLAYER_DEATH, [](uint8_t from, Reader& r) {
         int16_t anim = r.I16();
-        uintptr_t grp = Ref<uintptr_t>(0xB4EA34);  // CAnimManager::ms_aAnimAssocGroups[0]: the default group (ped.ifp)
-        int first = grp ? (int)Ref<uint32_t>(grp + 0x0C) : 0, count = grp ? (int)Ref<uint32_t>(grp + 0x08) : 0;
+        uintptr_t grp = Ref<uintptr_t>(game::ResolveKey(0xB4EA34));  // CAnimManager::ms_aAnimAssocGroups[0]: the default group (ped.ifp)
+        int first = grp ? (int)Ref<uint32_t>(grp + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_idOffset", 0x0C)) : 0, count = grp ? (int)Ref<uint32_t>(grp + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_numAssociations", 0x08)) : 0;
         RemotePlayer* rp = Instance().Get(from);
         if (!r.Ok() || !rp || anim < first || anim >= first + count) return;
         rp->dieAnim = anim;
@@ -1465,7 +1465,7 @@ void Players::HandleKnockOff(uint8_t from, Reader& r) {
     CVector m{move.x, move.y, move.z}, i{impact.x, impact.y, impact.z};
     // CEventKnockOffBike(vehicle, move speed, impact velocity, intensity, force, type, side, time, by, driver, forced)
     CallMethod<0x4AFCF0>(ev, v, &m, &i, intensity, force, type, side, 0, (CPed*)nullptr, false, true);
-    CallMethod<0x4AB420>((uint8_t*)me->Intelligence() + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
+    CallMethod<0x4AB420>((uint8_t*)me->Intelligence() + GAME_FIELD_OFFSET("CPedIntelligence", "m_eventGroup", 0x68), ev, false);  // CEventGroup::Add (takes a copy)
     if (CEntity* held = Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38))) CallMethod<0x571A00>(held, &Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38)));  // its reference: CleanUpOldReference
     if (RemotePlayer* rp = Get(from)) rp->exitTaskMs = NowMs();  // no step-off on top of it (ApplyState)
     LOGI("Player %d's game threw our copy off its vehicle %04X (type %d, side %d): our player comes off the same way", from, netId, type, side);
