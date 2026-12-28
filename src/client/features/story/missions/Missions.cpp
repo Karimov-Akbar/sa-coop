@@ -6190,7 +6190,13 @@ public:
         mem::HookFn(0x69DCD0, &HookClear, &g_origClear, "CMessages::ClearMessages");
         mem::HookFn(0x69DD30, &HookClearSmall, &g_origClearSmall, "CMessages::ClearSmallMessagesOnly");
         mem::HookFn(0x485E00, &HookHighlight, &g_origHighlight, "CTheScripts::HighlightImportantArea");
+#ifdef _WIN64
+        mem::RedirectCallIn("?ProcessCommands900To999@CRunningScript@@QEAACH@Z",
+                            "?PlaceMarkerSet@C3dMarkers@@SAPEAVC3dMarker@@_KGAEAVCVector@@MEEEEGMF@Z", 0,
+                            &HookDrawSphere, &g_origDrawSphere, "DRAW_SPHERE -> C3dMarkers::PlaceMarkerSet");
+#else
         mem::RedirectCallFn(0x4845F8, &HookDrawSphere, &g_origDrawSphere);  // DRAW_SPHERE -> C3dMarkers::PlaceMarkerSet
+#endif
 #ifdef _WIN64
         mem::RedirectCallIn("?DrawCoordBlip@CRadar@@SAXHE@Z", "?IsPlayerOnAMission@CTheScripts@@SAEXZ", 0,
                             &RadarOnMission, &g_origRadarOnMission, "CRadar::DrawCoordBlip -> IsPlayerOnAMission");
@@ -6203,7 +6209,12 @@ public:
         mem::HookFn(0x4D5E80, &HookLoadCutscene, &g_origLoadCutscene, "CCutsceneMgr::LoadCutsceneData");
         mem::HookFn(0x5B1460, &HookStartCutscene, &g_origStartCutscene, "CCutsceneMgr::StartCutscene");
         mem::RedirectCallFn(0x4D5EA3, &HookRebuildCutscenePlayer, &g_origCutscenePlayer);  // in LoadCutsceneData
+#ifdef _WIN64
+        mem::RedirectCallIn("?Update_overlay@CCutsceneMgr@@CAXXZ", "?IsCutsceneSkipButtonBeingPressed@CCutsceneMgr@@SA_NXZ", 0,
+                            &HookSkipButton, &g_origSkipButton, "Update_overlay -> IsCutsceneSkipButtonBeingPressed");
+#else
         mem::RedirectCallFn(0x5B1947, &HookSkipButton, &g_origSkipButton);  // the skip check of CCutsceneMgr::Update_overlay
+#endif
         Net().SetHandler(proto::G_TEXT, &HandleText);
         Net().SetHandler(proto::G_BLIP, &HandleBlip);
         Net().SetHandler(proto::G_MARKER, &HandleMarkers);
@@ -6212,11 +6223,29 @@ public:
         Net().SetHandler(proto::G_MISSION_POLICY, &HandlePolicy);
         Net().SetHandler(proto::G_MAP_EDIT, &HandleMapEdit);
         Net().SetHandler(proto::G_IPL, &HandleIpl);
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookSpottedChar>("?ProcessCommands800To899@CRunningScript@@QEAACH@Z",
+                                                  "?OurPedCanSeeThisEntity@CPed@@QEAA_NPEAVCEntity@@_N@Z", 0,
+                                                  &g_origCanSee, "HAS_CHAR_SPOTTED_CHAR -> OurPedCanSeeThisEntity");
+        mem::RedirectCallInShift<&HookSpottedChar>("?ProcessCommands2500To2599@CRunningScript@@QEAACH@Z",
+                                                  "?OurPedCanSeeThisEntity@CPed@@QEAA_NPEAVCEntity@@_N@Z", 0,
+                                                  &g_origCanSee, "HAS_CHAR_SPOTTED_CHAR_IN_FRONT -> OurPedCanSeeThisEntity");
+        mem::RedirectCallIn("?ProcessCommands1900To1999@CRunningScript@@QEAACH@Z",
+                            "?RequestIplAndIgnore@CIplStore@@SAXH@Z", 0, &HookScriptIpl<0>, &g_origIpl[0],
+                            "REQUEST_IPL -> CIplStore::RequestIplAndIgnore");
+        mem::RedirectCallIn("?ProcessCommands1900To1999@CRunningScript@@QEAACH@Z",
+                            "?RemoveIplAndIgnore@CIplStore@@SAXH@Z", 0, &HookScriptIpl<1>, &g_origIpl[1],
+                            "REMOVE_IPL -> CIplStore::RemoveIplAndIgnore");
+        mem::RedirectCallIn("?ProcessCommands1900To1999@CRunningScript@@QEAACH@Z",
+                            "?RemoveIplWhenFarAway@CIplStore@@SAXH@Z", 0, &HookScriptIpl<2>, &g_origIpl[2],
+                            "REMOVE_IPL_DISCREETLY -> CIplStore::RemoveIplWhenFarAway");
+#else
         mem::RedirectCallFn(0x4831D9, &HookSpottedChar, &g_origCanSee);  // HAS_CHAR_SPOTTED_CHAR
         mem::RedirectCallFn(0x47B2A0, &HookSpottedChar, &g_origCanSee);  // HAS_CHAR_SPOTTED_CHAR_IN_FRONT
         mem::RedirectCallFn(0x46B6ED, &HookScriptIpl<0>, &g_origIpl[0]);  // REQUEST_IPL
         mem::RedirectCallFn(0x46B715, &HookScriptIpl<1>, &g_origIpl[1]);  // REMOVE_IPL
         mem::RedirectCallFn(0x46B73D, &HookScriptIpl<2>, &g_origIpl[2]);  // REMOVE_IPL_DISCREETLY
+#endif
         Net().SetHandler(proto::G_VEH_SCRIPT, &HandleCarCommand);
         // The scripts' commands: CRunningScript::Process reads each one and calls its handler itself (ProcessOneCommand,
         // 0x469EB0, has no caller in 1.0 US: a hook on it saw only this mod's own commands, never a mission's). Its call
