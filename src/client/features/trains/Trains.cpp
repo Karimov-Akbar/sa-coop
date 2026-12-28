@@ -201,7 +201,7 @@ void HandleDriver(uint8_t from, uint8_t op, uint16_t id, Reader& r) {
 // our player sets off into the cab of a copy: the copy of our player there walks in too
 void SendEntering() {
     void* task = nullptr;
-    CVehicle* target = ActivePrimaryTaskType(FindPlayerPed(0), &task) == 701 ? Field<CVehicle*>(task, 0x0C) : nullptr;  // TASK_COMPLEX_ENTER_CAR_AS_DRIVER
+    CVehicle* target = ActivePrimaryTaskType(FindPlayerPed(0), &task) == 701 ? Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) : nullptr;  // TASK_COMPLEX_ENTER_CAR_AS_DRIVER
     if (target == g_entering) return;
     g_entering = target;
     for (auto& [key, c] : g_copies)

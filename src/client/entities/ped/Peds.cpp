@@ -172,7 +172,7 @@ bool PlayerGettingIn(CVehicle* v) {
     if (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nNumGettingIn", 0x485))) return true;
     auto entering = [v](CPed* p) {
         for (int t : {TASK_ENTER_CAR_AS_DRIVER, 713 /* TASK_ENTER_CAR_AS_DRIVER_TIMED */})
-            if (void* task = p ? FindTask(p, t) : nullptr; task && Field<CVehicle*>(task, 0x0C) == v) return true;
+            if (void* task = p ? FindTask(p, t) : nullptr; task && Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) == v) return true;
         return false;
     };
     if (entering(FindPlayerPed(0))) return true;

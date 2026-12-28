@@ -522,13 +522,13 @@ EnterCarSubTaskFn g_origEnterCarSubTask = nullptr;
 void* __fastcall HookEnterCarSubTask(void* task, void* edx, int type, CPed* ped) {
     void* sub = g_origEnterCarSubTask(task, edx, type, ped);
     if (type != 1302 || !ped || !ped->IsPlayer() || !ped->InVehicle()) return sub;  // TASK_FINISHED, a player got in
-    auto* v = Field<CVehicle*>(task, 0x0C);                                         // CTaskComplexEnterCar::m_Car
-    float speed = Field<float>(task, 0x48);  // m_CruiseSpeed: -1 when the car had none to keep
+    auto* v = Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C));  // CTaskComplexEnterCar::m_Car
+    float speed = Field<float>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_fCruiseSpeed", 0x48));  // m_CruiseSpeed: -1 when the car had none to keep
     CPed* driver = v && ped->Vehicle() == v ? v->Driver() : nullptr;
-    if (!driver || driver == ped || driver->IsPlayer() || speed < 1.0f || Field<uint8_t>(v, 0x3D0) != 0) return sub;
+    if (!driver || driver == ped || driver->IsPlayer() || speed < 1.0f || Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "AutoPilot", 0x390) + GAME_FIELD_OFFSET("CAutoPilot", "CruiseSpeed", 0x40)) != 0) return sub;
     // a mission's driver or car (and the other game's car: a mission one here) is its script's to drive on
     if (driver->CreatedBy() != 1 /* PED_GAME */ || (v->CreatedBy() != 1 && v->CreatedBy() != 3)) return sub;  // RANDOM, PARKED
-    Field<uint8_t>(v, 0x3D0) = (uint8_t)std::min(speed, 255.0f);  // CAutoPilot::m_nCruiseSpeed
+    Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "AutoPilot", 0x390) + GAME_FIELD_OFFSET("CAutoPilot", "CruiseSpeed", 0x40)) = (uint8_t)std::min(speed, 255.0f);  // CAutoPilot::m_nCruiseSpeed
     LOGI("A player got in beside a passer-by at the wheel: its cruise speed %d back", (int)speed);
     return sub;
 }
@@ -1193,7 +1193,7 @@ void StopEntering(CVehicle* v) {
         int type = ActivePrimaryTaskType(ped, &task);
         bool entering = type == TASK_ENTER_CAR_AS_PASSENGER || type == TASK_ENTER_CAR_AS_DRIVER ||
                         type == TASK_ENTER_CAR_AS_PASSENGER_TIMED || type == TASK_ENTER_CAR_AS_DRIVER_TIMED;
-        if (entering && Field<CVehicle*>(task, 0x0C) == v) CallMethod<0x601640>(ped->Intelligence(), true);  // FlushImmediately
+        if (entering && Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) == v) CallMethod<0x601640>(ped->Intelligence(), true);  // FlushImmediately
     }
 }
 
@@ -2558,7 +2558,7 @@ void Players::DetectCarTasks() {
     if (!task && find(TASK_LEAVE_CAR)) type = TASK_LEAVE_CAR;
     bool passenger = type == TASK_ENTER_CAR_AS_PASSENGER || type == TASK_ENTER_CAR_AS_PASSENGER_TIMED;
     if ((type == TASK_ENTER_CAR_AS_DRIVER || passenger) && task) {
-        auto* target = Field<CVehicle*>(task, 0x0C);  // CTaskComplexEnterCar::m_Car, ...AsPassengerTimed::m_TargetCar
+        auto* target = Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C));  // CTaskComplexEnterCar::m_Car, ...AsPassengerTimed::m_TargetCar
         // The other player drives it: the enter key goes for a passenger seat at once, as G does. The driver's way
         // (held half a second for a seat) had been told to the other game already, and its copy dragged it out (#29).
         if (type == TASK_ENTER_CAR_AS_DRIVER && target && IsVehicleValid(target) && target->Driver() &&
@@ -2585,9 +2585,9 @@ void Players::DetectCarTasks() {
             if (NetVehicle* nv = Vehicles::Instance().EnsureNetworked(target)) {
                 int seat = -1;
                 if (type == TASK_ENTER_CAR_AS_PASSENGER_TIMED)  // the door the command chose for its seat (0: any)
-                    seat = SeatOfTargetDoor(Field<int32_t>(task, 0x14));
+                    seat = SeatOfTargetDoor(Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)));
                 else if (passenger)  // m_TargetDoor once at the door, else m_TargetSeat (a door too)
-                    seat = SeatOfTargetDoor(Field<int32_t>(task, 0x14) ? Field<int32_t>(task, 0x14) : Field<int32_t>(task, 0x1C));
+                    seat = SeatOfTargetDoor(Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) ? Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) : Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetSeat", 0x1C)));
                 Writer w(proto::G_PLAYER_ENTER_CAR);
                 w.U16(nv->netId);
                 w.I8((int8_t)seat);

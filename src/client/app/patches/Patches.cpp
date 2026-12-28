@@ -725,9 +725,9 @@ bool __cdecl HookStencilForObject(void* shadow, void* arg) {
     auto* data = col ? game::Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;           // CColModel::m_pColData
     if (data) {
         auto* verts = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pTriCompressedShadVectorArray", 0x28));  // CCollisionData::m_pShadowVertices
-        auto* tris = game::Field<uint8_t*>(data, 0x2C);   // m_pShadowTriangles
+        auto* tris = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pShadTriangleArray", 0x2C));   // m_pShadowTriangles
         bool inside = verts > data && tris > data && verts - data < 0x100000 && tris - data < 0x100000;
-        if (!inside || game::Field<uint32_t>(data, 0x20) != game::Field<uint16_t>(shadow, 4)) return false;  // m_nNumShadowTriangles
+        if (!inside || game::Field<uint32_t>(data, GAME_FIELD_OFFSET("CCollisionData", "m_nNoOfShadTriangles", 0x20)) != game::Field<uint16_t>(shadow, 4)) return false;  // m_nNumShadowTriangles
     }
     return g_origStencilForObject(shadow, arg);
 }
