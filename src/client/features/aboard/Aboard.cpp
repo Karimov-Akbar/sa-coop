@@ -106,7 +106,7 @@ void CabinLook(CPlayerPed* me, CVehicle* v) {
     // another took the camera (a cutscene, a scene of the host's mission): it stays that one's
     if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached) != v) return;
     const float fov = 70.0f / 80.0f;  // MODE_ATTACHCAM's own field of view (Process_AttachedCam)
-    float mx = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 4);  // CPad::NewMouseControllerState: this frame's move
+    float mx = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY);  // CPad::NewMouseControllerState: this frame's move
     if (mx != 0.0f || my != 0.0f) {
         g_cabin.yaw += 3.0f * mx * fov * Ref<float>(0xB6EC1C);    // CCamera::m_fMouseAccelHorzntl
         g_cabin.pitch += 4.0f * my * fov * Ref<float>(0xB6EC18);  // m_fMouseAccelVertical
@@ -164,7 +164,7 @@ CVector SpotOn(CVehicle* v) {
     o.y -= 0.6f;
     o.z = seat.z + 0.8f;  // no deck found: about standing at the seat
     CVector at = m->pos + m->right * o.x + m->forward * o.y;
-    CVector from = at + m->up * (Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + 0x8) + 1.0f), to = at + m->up * Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + 0x8);
+    CVector from = at + m->up * (Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + game::kVecZ) + 1.0f), to = at + m->up * Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + 0x8);
     uint8_t cp[0x2C] = {};  // CColPoint: m_vecPoint first
     CEntity* hit = nullptr;
     // CWorld::ProcessLineOfSight: the vehicles alone
@@ -490,7 +490,7 @@ bool StandOn() {
     if (!nv || !m || !col) return false;
     CVector d = me->GetPosition() - m->pos;  // where he stands, in its axes
     CVector o{d.Dot(m->right), d.Dot(m->forward), d.Dot(m->up)};
-    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + 0x8) - 0.35f) return false;  // his feet; CColModel's box top
+    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + game::kVecZ) - 0.35f) return false;  // his feet; CColModel's box top
     int gun = me->ActiveWeapon().type;
     int weapon = gun >= 22 && gun <= 34 ? gun : 0;  // the pistols to the rifles, as on a boat
     int h = GetPedRef(me);

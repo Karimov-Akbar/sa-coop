@@ -78,6 +78,9 @@ inline R CallVirtual(C* self, Args... args) {
 #define GAME_CLASS_SIZE(cls, legacySize) (legacySize)
 #endif
 
+// CVector component byte offsets (three floats on both targets).
+constexpr int kVecX = 0, kVecY = (int)sizeof(float), kVecZ = 2 * (int)sizeof(float);
+
 // =====================================================================================
 //  Enumerations
 // =====================================================================================

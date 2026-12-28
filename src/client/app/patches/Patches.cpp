@@ -61,7 +61,7 @@ void __fastcall HookUpdateMouse(void* self, void* edx) {
             float sx = mpsh[0] ? -1.0f : 1.0f, sy = mpsh[1] ? -1.0f : 1.0f;
             ui::In().FeedGameMouse(
                 game::Field<float>(s, GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)) * sx,
-                game::Field<float>(s, GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 0x4) * sy, s[0] != 0,
+                game::Field<float>(s, GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY) * sy, s[0] != 0,
                 s[3] ? 1 : s[4] ? -1 : 0);
         }
         memset((void*)game::ResolveKey(0xB73418), 0, 0x14);  // CPad::NewMouseControllerState
@@ -1157,7 +1157,7 @@ game::CVector* __fastcall HookDoorOffsets(void* group, void* edx, game::CVector*
     // jacked LHS, RHS
     static const int kAnims[7] = {0x167, 0x169, 0x16B, 0x175, 0x177, 0x17A, 0x17B};
     if (door < 0 || door > 6) return g_origDoorOffsets(group, edx, out, door);
-    const float* memo = (const float*)((const uint8_t*)group + 0x40 + door * 12);  // the remembered one goes back at once
+    const float* memo = (const float*)((const uint8_t*)group + GAME_FIELD_OFFSET("CVehicleAnimGroup", "m_offsets", 0x40) + door * GAME_CLASS_SIZE("CVector", 12));  // the remembered one goes back at once
     if (memo[0] != 0.0f || memo[1] != 0.0f || memo[2] != 0.0f) return g_origDoorOffsets(group, edx, out, door);
     int anim = kAnims[door];
     int assocGroup = game::CallMethod<0x6E3B00, int>(group, anim);  // CVehicleAnimGroup::GetGroup

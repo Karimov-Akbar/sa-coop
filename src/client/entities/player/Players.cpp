@@ -240,7 +240,7 @@ void ApplyRemote(RemotePlayer& rp) {
         if (info && !(Field<uint8_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nFlags", 0x18)) & 6)) {
             float h = rp.state.rotation, vx = rp.state.vel.x, vy = rp.state.vel.y;
             float along = -std::sin(h) * vx + std::cos(h) * vy, aside = std::cos(h) * vx + std::sin(h) * vy;
-            Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14)) = aside / speed, Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14) + 0x4) = -along / speed;
+            Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14)) = aside / speed, Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14) + game::kVecY) = -along / speed;
             Field<uint8_t>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_bMoveControl", 0x0A)) = 1;
         }
     }

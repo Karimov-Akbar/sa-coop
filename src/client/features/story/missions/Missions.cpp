@@ -4484,7 +4484,7 @@ CVector BesideVehicle(CVehicle* v, float apart) {
     if (place == 1) return m->right * -apart;
     if (place >= 2) {
         void* col = CallMethod<0x535300, void*>(v);  // CEntity::GetColModel: its box's least y is its back
-        return m->forward * ((col ? Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + 0x4) : -2.5f) - 1.5f);
+        return m->forward * ((col ? Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + game::kVecY) : -2.5f) - 1.5f);
     }
     return m->right * apart;
 }
