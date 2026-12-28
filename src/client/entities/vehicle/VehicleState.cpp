@@ -138,7 +138,7 @@ VehicleState VehicleState::Capture(game::CVehicle* v) {
         s.misc = game::Field<uint16_t>(v, 0x86C);
     }
     // nitro in it (bNosInst) and burning: CAutomobile::NitrousControl (0x6A3EA0) keeps its timer (+0x8A4) below 0 then
-    if (type <= game::VEHICLE_TYPE_QUAD && (game::Field<uint32_t>(v, 0x38C) & 0x80000) && game::Field<float>(v, 0x8A4) < 0.0f)
+    if (type <= game::VEHICLE_TYPE_QUAD && (game::Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) & 0x80000) && game::Field<float>(v, 0x8A4) < 0.0f)
         s.extras |= X_NITRO;
     if (type == game::VEHICLE_TYPE_PLANE) {
         s.extras |= X_GEAR;

@@ -264,7 +264,7 @@ VehicleSpawn Vehicles::SpawnOf(const NetVehicle& nv) const {
     sp.area = TrueArea(v);
     sp.lockState = (uint8_t)v->DoorLock();
     sp.script = nv.createdByUs ? nv.script : v->CreatedBy() == VEHICLE_CREATED_MISSION;
-    sp.owned = (Field<uint8_t>(v, 0x42A) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
+    sp.owned = (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x2) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
     sp.extras[0] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp1", 0x438)), sp.extras[1] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp2", 0x439));  // CVehicle::m_anExtras
     return sp;
 }
@@ -455,7 +455,7 @@ CVehicle* Vehicles::SpawnMirror(const VehicleSpawn& sp) {
     if (!sp.script) v->VehicleFlagsLo() &= ~8u;
     // CCarCtrl::CreateCarForScript marks it as a player's own (bHasBeenOwnedByPlayer, 0x4321E7): stealing the other game's
     // traffic was never reported here (#92). As its owner's game has it: a car a player had is no theft.
-    if (!sp.script && !sp.owned) Field<uint8_t>(v, 0x42A) &= ~2u;
+    if (!sp.script && !sp.owned) Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x2) &= ~2u;
     SetVehicleMatrix(v, sp.pos, sp.rot);
     memcpy(v->Colors(), sp.colors, 4);
     v->Health() = sp.health;
@@ -595,7 +595,7 @@ void Vehicles::Release(NetVehicle& nv) {
     nv.noCollision = false;
     // ours now: with the nitro flag and no bottle its own NitrousControl would show flames that never go out
     if (nv.nosForced && IsVehicleValid(v) && !HasNitroBottle(v)) {
-        Field<uint32_t>(v, 0x38C) &= ~0x80000u;
+        Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) &= ~0x80000u;
         CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
     }
     nv.nosForced = false;
@@ -765,7 +765,7 @@ void Vehicles::HandleRemove(uint8_t from, Reader& r) {
 static bool CanGiveAway(CVehicle* v) {
     uint8_t by = v->CreatedBy();
     if ((by != VEHICLE_CREATED_RANDOM && by != VEHICLE_CREATED_PARKED) || v->Status() == STATUS_WRECKED ||
-        Field<CVehicle*>(v, 0x4C4) || Field<CVehicle*>(v, 0x4C8) ||  // towing or towed: the pair stays together
+        Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) || Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)) ||  // towing or towed: the pair stays together
         !CallMethod<0x6D1180, bool>(v) ||                             // CVehicle::CanBeDeleted: the engine's own test
         CallMethod<0x534540, bool>(v) || ScriptHolds(v))               // CEntity::GetIsOnScreen: it does not vanish in view
         return false;
@@ -960,7 +960,7 @@ void ApplyParts(CVehicle* v, const VehicleState& st) {
 // right stick, so they are computed here from his stick the same way; a mirror has the mission-car status for which
 // CAutomobile::HydraulicControl takes them from CVehicle::m_aSpecialHydraulicData (4 slots for the whole game).
 void ApplyHydraulics(CVehicle* v, const VehicleState& st) {
-    if (v->VehicleSubClass() != VEHICLE_TYPE_AUTOMOBILE || !(Field<uint32_t>(v, 0x38C) & 0x20000)) return;  // bHydraulicInst
+    if (v->VehicleSubClass() != VEHICLE_TYPE_AUTOMOBILE || !(Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) & 0x20000)) return;  // bHydraulicInst
     RemotePlayer* rp = v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
     if (!rp) return;
     const PadState& pad = rp->state.pad;
@@ -1223,7 +1223,7 @@ void Vehicles::ScanTraffic() {
         // A car generator's car far from its player: the game took it away out of the camera at once and made it again,
         // 37 burglary vans in 10 minutes 144 m from the host at the driving school (03.11), and each one went out and was
         // made and deleted in the other game. A parked car goes out once it has stood 5 s (CVehicle::m_nCreationTime).
-        if (v->CreatedBy() == VEHICLE_CREATED_PARKED && !HasPlayerInside(v) && Ref<uint32_t>(0xB7CB84) - Field<uint32_t>(v, 0x430) < 5000)
+        if (v->CreatedBy() == VEHICLE_CREATED_PARKED && !HasPlayerInside(v) && Ref<uint32_t>(0xB7CB84) - Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_TimeOfCreation", 0x430)) < 5000)
             continue;
         if (v == toy || RemoteViewDistance(v->GetPosition(), TrueArea(v)) < (Aircraft(v) ? kAirIn : kTrafficIn)) EnsureNetworked(v);
     }
@@ -1300,7 +1300,7 @@ void Vehicles::HoldCarsWithoutGround() {
     for (auto& [id, nv] : m_byId) {
         CVehicle* v = nv.veh;
         if (IsMirror(nv) || !IsVehicleValid(v) || oursInside(v) || peopleInside(v) || ScriptHolds(v) || frozen(v) ||
-            v->Status() == STATUS_WRECKED || Field<CVehicle*>(v, 0x4C4) || Field<CVehicle*>(v, 0x4C8) || ground(v))  // towing, towed
+            v->Status() == STATUS_WRECKED || Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) || Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)) || ground(v))  // towing, towed
             continue;
         int h = GetVehicleRef(v);
         Cmd(0x0519).I(h).I(1).Run();  // FREEZE_CAR_POSITION
@@ -1321,7 +1321,7 @@ void Vehicles::OnPostProcess() {
     // a trailer or a car this player's vehicle tows is simulated here from now on
     if (CVehicle* mine = me->InVehicle() && me->Vehicle() && me->Vehicle()->Driver() == me ? me->Vehicle() : nullptr) {
         int n = 0;  // a baggage train: each trailer tows the next
-        for (auto* towed = Field<CVehicle*>(mine, 0x4C8); towed && n < 4; towed = Field<CVehicle*>(towed, 0x4C8), ++n)
+        for (auto* towed = Field<CVehicle*>(mine, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)); towed && n < 4; towed = Field<CVehicle*>(towed, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)), ++n)
             if (NetVehicle* tn = Find(towed); tn && IsMirror(*tn)) TakeOwnership(*tn);  // CVehicle::m_pVehicleBeingTowed
     }
     if (now - m_lastScan >= 250) {
@@ -1392,7 +1392,7 @@ void Vehicles::OnSessionEnd() {
     // the cars held still for want of ground (HoldCarsWithoutGround lets them go only in a session): one left frozen
     // stood so in the game played on alone, and would not drive
     for (int h : m_heldNoGround)
-        if (CVehicle* v = GetVehicle(h); v && (Field<uint32_t>(v, 0x40) & 0x2000)) Cmd(0x0519).I(h).I(0).Run();  // FREEZE_CAR_POSITION off
+        if (CVehicle* v = GetVehicle(h); v && (Field<uint32_t>(v, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)) & 0x2000)) Cmd(0x0519).I(h).I(0).Run();  // FREEZE_CAR_POSITION off
     m_heldNoGround.clear();
     // mirrors stay in the world as this game's cars (the other game's scripts hold nothing here any more)
     for (auto& [id, nv] : m_byId)
