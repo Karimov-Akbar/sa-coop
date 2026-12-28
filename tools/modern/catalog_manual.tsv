@@ -227,3 +227,17 @@
 0x00818062	ov_clear	# ov_clear
 0x0081806E	ov_info	# ov_info: vorbis_info {version, channels, rate}
 0x0081807A	ov_time_total	# ov_time_total
+0x00719490	?SetFontStyle@CFont@@SAXE@Z	# CFont::SetFontStyle
+0x00719380	?SetScale@CFont@@SAXMM@Z	# CFont::SetScale
+0x00719430	?SetColor@CFont@@SAXAEBVCRGBA@@@Z	# CFont::SetColor
+0x00719510	?SetDropColor@CFont@@SAXAEBVCRGBA@@@Z	# CFont::SetDropColor
+0x00719590	?SetDropShadowPosition@CFont@@SAXC@Z	# CFont::SetDropShadowPosition
+0x007195B0	?SetProportional@CFont@@SAXE@Z	# CFont::SetProportional
+0x007195C0	?SetBackground@CFont@@SAXEE@Z	# CFont::SetBackground
+0x00719610	?SetJustify@CFont@@SAXE@Z	# CFont::SetJustify
+0x007194D0	?SetWrapx@CFont@@SAXM@Z	# CFont::SetWrapx
+0x00719420	?SetSlant@CFont@@SAXM@Z	# CFont::SetSlant
+0x00719500	?SetAlphaFade@CFont@@SAXM@Z	# CFont::SetAlphaFade
+0x0071A0E0	?GetStringWidth@CFont@@SAMPEADEE@Z	# CFont::GetStringWidth
+0x0071A700	?PrintString@CFont@@SAXMMPEAD@Z	# CFont::PrintString
+0x0071A210	?RenderFontBuffer@CFont@@SAXXZ	# CFont::RenderFontBuffer

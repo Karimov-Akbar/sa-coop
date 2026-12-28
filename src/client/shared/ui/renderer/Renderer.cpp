@@ -789,23 +789,50 @@ namespace {
 // CFont keeps its settings in statics (colour, scale, alignment, wrap, style, outline, render state): they are
 // saved and restored around our text so the game's own printing is not affected.
 constexpr uintptr_t kFontStatics = 0xC71A60;
-constexpr size_t kFontStaticsSize = 0x70;
+constexpr size_t kFontStaticsSize = 0x80;
 constexpr float kCellAspect = 0.55f;  // glyph cell width : height, close to the game's menu titles
 
 uint32_t ToRgba(uint32_t argb) {  // CRGBA in memory: r, g, b, a
     return ((argb >> 16) & 0xFF) | (argb & 0xFF00) | ((argb & 0xFF) << 16) | (argb & 0xFF000000);
 }
 
+void SaveFontState(uint8_t* out) {
+#ifdef _WIN64
+    // CFont's details and render state are separate globals in sa_modern (CFontDetails 64 bytes, CFontRenderState 52).
+    if (uintptr_t d = game::binding::Symbol("?Details@CFont@@1UCFontDetails@@A")) memcpy(out, (void*)d, 64);
+    if (uintptr_t r = game::binding::Symbol("?RenderState@CFont@@2UCFontRenderState@@A")) memcpy(out + 64, (void*)r, 52);
+#else
+    memcpy(out, (void*)kFontStatics, 0x70);
+#endif
+}
+void RestoreFontState(const uint8_t* in) {
+#ifdef _WIN64
+    if (uintptr_t d = game::binding::Symbol("?Details@CFont@@1UCFontDetails@@A")) memcpy((void*)d, in, 64);
+    if (uintptr_t r = game::binding::Symbol("?RenderState@CFont@@2UCFontRenderState@@A")) memcpy((void*)r, in + 64, 52);
+#else
+    memcpy((void*)kFontStatics, in, 0x70);
+#endif
+}
+
 void SetupGameFont(GameFont font, float height, uint32_t argb) {
     float sy = height / 16.0f;  // CFont::PrintChar: cell height = 16 * scale.y
     game::Call<0x719490>((short)font);                                          // SetFontStyle
     game::Call<0x719380>(sy * kCellAspect, sy);                                  // SetScale
+#ifdef _WIN64
+    { uint32_t c = ToRgba(argb); game::Call<0x719430>((const void*)&c); }
+    { uint32_t c = ToRgba(argb & 0xFF000000); game::Call<0x719510>((const void*)&c); }
+#else
     game::Call<0x719430>(ToRgba(argb));                                         // SetColor
     game::Call<0x719510>(ToRgba(argb & 0xFF000000));                            // SetDropColor
+#endif
     game::Call<0x719590>((short)std::max(1, (int)std::lround(height / 28.0f)));  // SetOutlinePosition
     game::Call<0x7195B0>(true);                                                 // SetProp
     game::Call<0x7195C0>(false, false);                                         // SetBackground
+#ifdef _WIN64
+    game::Call<0x719610>(false);                                                // SetJustify: left aligned
+#else
     game::Call<0x719610>(1);                                                    // SetAlignment(ALIGN_LEFT)
+#endif
     game::Call<0x7194D0>(100000.0f);                                            // SetWrapx: no wrapping
     game::Call<0x719420>(0.0f);                                                 // SetSlant
     game::Call<0x719500>(255.0f);                                               // SetAlphaFade
@@ -815,10 +842,10 @@ void SetupGameFont(GameFont font, float height, uint32_t argb) {
 float Renderer::GameTextWidth(GameFont font, std::string_view ascii, float height) {
     std::string s(ascii);
     uint8_t saved[kFontStaticsSize];
-    memcpy(saved, (void*)kFontStatics, sizeof(saved));
+    SaveFontState(saved);
     SetupGameFont(font, height, 0xFFFFFFFF);
     float w = game::Call<0x71A0E0, float>(s.data(), true, false);  // CFont::GetStringWidth
-    memcpy((void*)kFontStatics, saved, sizeof(saved));
+    RestoreFontState(saved);
     return w;
 }
 
@@ -832,11 +859,11 @@ void Renderer::GameText(GameFont font, float x, float y, std::string_view ascii,
     std::string s(ascii);  // CFont wants a writable, NUL-terminated string
     End();                 // the game draws with its own device state
     uint8_t saved[kFontStaticsSize];
-    memcpy(saved, (void*)kFontStatics, sizeof(saved));
+    SaveFontState(saved);
     SetupGameFont(font, height, argb);
     game::Call<0x71A700>(x, y, (unsigned char*)s.data());  // CFont::PrintString
     game::Call<0x71A210>();                                 // CFont::DrawFonts
-    memcpy((void*)kFontStatics, saved, sizeof(saved));
+    RestoreFontState(saved);
     Begin();
 }
 
