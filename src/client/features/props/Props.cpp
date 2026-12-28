@@ -256,7 +256,7 @@ void Scan() {
     std::vector<std::pair<CObject*, Prop>> found;
     for (auto& [ped, who] : holders)
         for (void* t : HoldTasks((CPed*)ped)) {
-            auto* e = Field<CEntity*>(t, 0x08);  // m_pEntityToHold
+            auto* e = Field<CEntity*>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08));  // m_pEntityToHold
             // the host's crate in our hands: Objects carries it; the owner's cue at a pool table for two: Pool
             if (!e || !e->IsObject() || MissionObjectCopy(e) || PoolTableCopy(e)) continue;
             if (std::any_of(found.begin(), found.end(), [e](const auto& x) { return x.first == (CObject*)e; })) continue;
@@ -264,10 +264,10 @@ void Scan() {
             p.by = who.first;
             p.holder = who.second;
             p.hang = HANG_HELD;
-            p.offset = Field<CVector>(t, 0x0C);     // m_vecPosition
-            p.bone = Field<uint8_t>(t, 0x18);       // m_nBoneFrameId
-            p.boneFlags = Field<uint8_t>(t, 0x19);  // m_bBoneFlags
-            p.turn = Field<float>(t, 0x1C);         // m_fRotation
+            p.offset = Field<CVector>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_vecAttachOffset", 0x0C));     // m_vecPosition
+            p.bone = Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_nBoneId", 0x18));       // m_nBoneFrameId
+            p.boneFlags = Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_nOrientateFlags", 0x19));  // m_bBoneFlags
+            p.turn = Field<float>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_fHeadingOffset", 0x1C));         // m_fRotation
             found.push_back({(CObject*)e, p});
         }
     if (CPoolHeader* pool = ObjectPool())
@@ -315,8 +315,8 @@ void Scan() {
             p.holder = h->second.second;
             p.hang = HANG_ATTACHED;
             p.offset = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100));  // CPhysical::m_vecAttachOffset
-            p.euler = Field<CVector>(o, 0x10C);   // m_vecAttachedEntityRotation
-            p.rot = Field<Quat>(o, 0x118);        // m_qAttachedEntityRotation
+            p.euler = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C));   // m_vecAttachedEntityRotation
+            p.rot = Field<Quat>(o, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118));        // m_qAttachedEntityRotation
             found.push_back({o, p});
         }
 
@@ -506,10 +506,10 @@ void InHand(CObject* o, CPed* ped, const Prop& p) {
     auto* clump = (uint8_t*)ped->RwObject();
     CMatrix *m = o->Matrix(), *pm = ped->Matrix();
     if (!clump || clump[0] != 2 || !m || !pm || p.bone >= kPedNodes) return;
-    void* node = Field<void*>(ped, 0x488 + p.bone * 4);  // CPed::m_apBones: AnimBlendFrameData
+    void* node = Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_aPedFrames", 0x488) + p.bone * sizeof(void*));  // CPed::m_apBones: AnimBlendFrameData
     void* hier = Call<0x734A40, void*>(clump);           // GetAnimHierarchyFromSkinClump
     if (!node || !hier) return;
-    int i = Call<0x7C51A0, int>(hier, Field<int32_t>(node, 0x14));  // RpHAnimIDGetIndex(AnimBlendFrameData::BoneTag)
+    int i = Call<0x7C51A0, int>(hier, Field<int32_t>(node, GAME_FIELD_OFFSET("AnimBlendFrameData", "boneTag", 0x14)));  // RpHAnimIDGetIndex(AnimBlendFrameData::BoneTag)
     auto* bones = Call<0x7C5120, uint8_t*>(hier);                    // RpHAnimHierarchyGetMatrixArray: world matrices
     if (i < 0 || !bones) return;
     const CMatrix& b = *(const CMatrix*)(bones + (size_t)i * 0x40);
@@ -588,7 +588,7 @@ void FollowArms(Copy& c, CPed* holder) {
         if (anim::BlendDelta(a) >= 0.0f && Call<0x53CF70, uint32_t>(anim::NameKey(anim::Hierarchy(a)), "_O") == anim::NameKey(c.animApplied))
             body = a;
     if (!cue) return;
-    Field<float>(cue, 0x24) = body ? 0.0f : 1.0f;  // CAnimBlendAssociation::m_fSpeed
+    Field<float>(cue, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = body ? 0.0f : 1.0f;  // CAnimBlendAssociation::m_fSpeed
     if (body) anim::SetCurrentTime(cue, std::min(anim::CurrentTime(body), anim::TotalTime(c.animApplied)));
 }
 
@@ -609,9 +609,9 @@ void Apply(Copy& c) {
         }
         // the owner's hang as it is: PositionAttachedEntity (CWorld::ProcessAttachedEntities) takes the quaternion
         // when it has an imaginary part, the angles otherwise
-        Field<CVector>(o, 0x100) = c.p.offset;
-        Field<CVector>(o, 0x10C) = c.p.euler;
-        Field<Quat>(o, 0x118) = c.p.rot;
+        Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)) = c.p.offset;
+        Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) = c.p.euler;
+        Field<Quat>(o, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118)) = c.p.rot;
     } else {
         if (o->AttachedTo()) Detach(c);
         if (c.p.hang == HANG_HELD) {

@@ -57,7 +57,7 @@ using SayFn = int16_t(__fastcall*)(void*, void*, int, int16_t, uint32_t, float, 
 SayFn g_origSay = nullptr;
 int16_t __fastcall HookAddSayEvent(void* s, void* edx, int event, int16_t ctx, uint32_t delay, float probability,
                                    uint8_t overrideSilence, uint8_t forceAudible, uint8_t frontEnd) {
-    auto* e = Field<CEntity*>(s, 0x04);  // CAEAudioEntity::m_pEntity
+    auto* e = Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEAudioEntity", "m_pGameEntity", 0x04));  // CAEAudioEntity::m_pEntity
     if (Net().Online() && IsCopy(e)) return -1;
     // A line is started only within 40 m of this game's camera: our ped next to the other player but far from us said
     // nothing to him (no "watch it" when he bumped it, no gang taunts). It starts as if our camera were his, and
@@ -86,12 +86,12 @@ int16_t __fastcall HookAddSayEvent(void* s, void* edx, int event, int16_t ctx, u
 using PlayFn = void(__fastcall*)(void*, void*, uint32_t);
 PlayFn g_origPlay = nullptr;
 void __fastcall HookLoadAndPlaySpeech(void* s, void* edx, uint32_t delay) {
-    int16_t slot = Field<int16_t>(s, 0xA8);  // m_PedSpeechSlotID
+    int16_t slot = Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_PedSpeechSlotID", 0xA8));  // m_PedSpeechSlotID
     // it loads only into a free or reserved slot
     bool starts = slot >= 0 && slot <= kPedSlots && (SlotStatus(slot) == SLOT_FREE || SlotStatus(slot) == SLOT_RESERVED);
     g_origPlay(s, edx, delay);
     if (g_injecting || !starts || !Net().Online() || !core::IsPlayerReady()) return;
-    auto* e = Field<CEntity*>(s, 0x04);  // CAEAudioEntity::m_pEntity
+    auto* e = Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEAudioEntity", "m_pGameEntity", 0x04));  // CAEAudioEntity::m_pEntity
     auto* loud = s == (void*)kPedless ? Field<CEntity*>(s, 0x114) : nullptr;
     uint8_t by;
     uint16_t id = 0;
@@ -113,12 +113,12 @@ void __fastcall HookLoadAndPlaySpeech(void* s, void* edx, uint32_t delay) {
     Writer w(proto::G_PED_SPEECH);
     w.U8(by);
     w.U16(id);
-    w.I16(Field<int16_t>(s, 0xB0));  // m_LastGCtx
-    w.I16(Field<int16_t>(s, 0xA6));  // m_BankID
-    w.I16(Field<int16_t>(s, 0xA4));  // m_SoundID
+    w.I16(Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_LastUsedGlobalSpeechContext", 0xB0)));  // m_LastGCtx
+    w.I16(Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_BankID", 0xA6)));  // m_BankID
+    w.I16(Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_SoundID", 0xA4)));  // m_SoundID
     w.U32(delay);
-    w.F32(Field<float>(s, 0xAC));    // m_EventVolume
-    w.U8(Field<uint8_t>(s, 0x9C));   // m_IsForcedAudible
+    w.F32(Field<float>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_fEventVolume", 0xAC)));    // m_EventVolume
+    w.U8(Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_bForceAudible", 0x9C)));   // m_IsForcedAudible
     Net().Send(proto::CH_RELIABLE, w);
 }
 
@@ -138,21 +138,21 @@ int16_t FreeSlot() {
 // the end of CAEPedSpeechAudioEntity::AddSayEvent (0x4E6550) with the owner's line in place of a random one
 bool Say(CPed* ped, int16_t ctx, int16_t bank, int16_t sound, uint32_t delay, float volume, bool forced) {
     void* s = (uint8_t*)ped + kSpeechOffset;
-    if (!Field<uint8_t>(s, 0x90) || Ref<uint8_t>(0xB613E6) || cam::WideScreenOn()) return false;  // m_IsInitialized, s_bAllSpeechDisabled
+    if (!Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "b_Initialised", 0x90)) || Ref<uint8_t>(0xB613E6) || cam::WideScreenOn()) return false;  // m_IsInitialized, s_bAllSpeechDisabled
     if ((ped->GetPosition() - cam::Source()).Length() >= kHeardWithin) return false;
-    if (Field<uint8_t>(s, 0x98)) CallMethod<0x4E3FB0>(s);  // m_IsPlayingSpeech: StopCurrentSpeech, its owner's moved on
+    if (Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_bPlayingSpeech", 0x98))) CallMethod<0x4E3FB0>(s);  // m_IsPlayingSpeech: StopCurrentSpeech, its owner's moved on
     int16_t slot = FreeSlot();
     if (slot < 0) return false;
     CallMethod<0x4E4A20>(s, ctx);  // SetNextPlayTime: our peds pause after it as after a line of their own
     CVehicle* v = ped->VehicleIfIn();
-    Field<uint8_t>(s, 0x9C) = forced;                                      // m_IsForcedAudible
-    Field<uint8_t>(s, 0x9B) = v && v == FindPlayerVehicle(0);              // m_IsFrontend: in our car, as the game does
-    Field<float>(s, 0xAC) = volume;                                        // m_EventVolume
-    Field<uint8_t>(s, 0x98) = 1;                                           // m_IsPlayingSpeech
-    Field<int16_t>(s, 0xB0) = ctx;                                         // m_LastGCtx
-    Field<int16_t>(s, 0xA8) = slot;                                        // m_PedSpeechSlotID
-    Field<int16_t>(s, 0xA4) = sound;                                       // m_SoundID
-    Field<int16_t>(s, 0xA6) = bank;                                        // m_BankID
+    Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_bForceAudible", 0x9C)) = forced;                                      // m_IsForcedAudible
+    Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_bFrontEnd", 0x9B)) = v && v == FindPlayerVehicle(0);              // m_IsFrontend: in our car, as the game does
+    Field<float>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_fEventVolume", 0xAC)) = volume;                                        // m_EventVolume
+    Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_bPlayingSpeech", 0x98)) = 1;                                           // m_IsPlayingSpeech
+    Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_LastUsedGlobalSpeechContext", 0xB0)) = ctx;                                         // m_LastGCtx
+    Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_PedSpeechSlotID", 0xA8)) = slot;                                        // m_PedSpeechSlotID
+    Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_SoundID", 0xA4)) = sound;                                       // m_SoundID
+    Field<int16_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_BankID", 0xA6)) = bank;                                        // m_BankID
     g_injecting = true;
     CallMethod<0x4E4840>(s, delay);  // LoadAndPlaySpeech
     g_injecting = false;
