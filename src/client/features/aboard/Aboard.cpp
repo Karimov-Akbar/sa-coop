@@ -257,9 +257,9 @@ void Seat(CPlayerPed* me, int vehicle, bool sit) {
     g_ride.seated = sit;
     g_ride.at = sit ? g_ride.sit : g_ride.rise;
     uint8_t side = sit ? g_ride.side : 0;
-    Field<CVector>(me, 0x76C) = g_ride.at;
-    Field<uint16_t>(me, 0x778) = side;
-    Field<float>(me, 0x77C) = sit ? 0.0f : 6.2831853f;
+    Field<CVector>(me, GAME_FIELD_OFFSET("CPed", "m_vecAttachOffset", 0x76C)) = g_ride.at;
+    Field<uint16_t>(me, GAME_FIELD_OFFSET("CPed", "m_nAttachLookDirn", 0x778)) = side;
+    Field<float>(me, GAME_FIELD_OFFSET("CPed", "m_fAttachHeadingLimit", 0x77C)) = sit ? 0.0f : 6.2831853f;
     ShareAboard(true, vehicle, g_ride.at.x, g_ride.at.y, g_ride.at.z, side, sit ? 0.0f : 360.0f, g_ride.weapon, g_ride.hidden,
                 sit ? g_ride.pose : 0);
     LOGI("Aboard: %s", sit ? "seated" : "stands up by the seat");
@@ -280,7 +280,7 @@ void Unseen(CPlayerPed* me, bool unseen) {
 // counts both, so he aims and fires as before; the detach clears either (CPlayerPed::ClearWeaponTarget). His free aim
 // comes back as it was when he is off.
 void AimOverShoulder(CPlayerPed* me, bool on) {
-    uint32_t& flags = Field<uint32_t>(me->PlayerData(), 0x34);  // CPlayerPedData flags: bit 3 m_bFreeAiming
+    uint32_t& flags = Field<uint32_t>(me->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_bFreeAiming", 0x34));  // CPlayerPedData flags: bit 3 m_bFreeAiming
     if (on) {
         if (cam::WeaponMode() == kModeHeliCannon) cam::WeaponMode() = kModeAimAttached;
         if (g_ride.freeAimWas < 0) g_ride.freeAimWas = (flags >> 3) & 1;
@@ -364,7 +364,7 @@ void StandForOff(CPlayerPed* me) {
     AimOverShoulder(me, false);
     HoldSeat(me, 0);
     if (!g_ride.seated || !me->AttachedTo()) return;
-    Field<CVector>(me, 0x76C) = g_ride.rise;
+    Field<CVector>(me, GAME_FIELD_OFFSET("CPed", "m_vecAttachOffset", 0x76C)) = g_ride.rise;
     CallMethod<0x5DFDF0>(me);  // CPed::PositionAttachedPed: there now
     g_ride.seated = false;
 }

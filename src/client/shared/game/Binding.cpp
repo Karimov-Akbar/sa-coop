@@ -73,6 +73,19 @@ int FieldOffset(std::string_view cls, std::string_view member) {
     return g_modern ? g_target->layouts.Find(cls, member) : -1;
 }
 
+int SizeOf(const char* cls) {
+    return g_modern ? g_target->layouts.SizeOf(cls) : -1;
+}
+
+int RequiredSize(const char* cls) {
+    int size = SizeOf(cls);
+    if (size < 0) {
+        LOGE("layout has no size for %s: this build's layout file does not describe the class", cls);
+        TerminateProcess(GetCurrentProcess(), 3);
+    }
+    return size;
+}
+
 int RequiredFieldOffset(const char* cls, const char* member) {
     int offset = FieldOffset(cls, member);
     if (offset < 0) {

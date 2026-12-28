@@ -41,5 +41,8 @@ int FieldOffset(std::string_view cls, std::string_view member);
 // FieldOffset, but a field the layout file does not describe is fatal: the error is logged and the process ends,
 // so a missing layout entry cannot turn into a read or write at the wrong offset.
 int RequiredFieldOffset(const char* cls, const char* member);
+// Sizeof a class from the layout file; -1 when missing; the Required form is fatal like RequiredFieldOffset.
+int SizeOf(const char* cls);
+int RequiredSize(const char* cls);
 
 }  // namespace game::binding

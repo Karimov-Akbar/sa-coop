@@ -176,20 +176,20 @@ struct Quat {
 };
 
 const uint8_t* SequenceOf(void* hier, uint32_t bone) {  // CAnimBlendHierarchy's sequence of that bone (by its tag)
-    auto* seqs = hier ? Field<const uint8_t*>(hier, 0x04) : nullptr;
-    int n = hier ? Field<uint16_t>(hier, 0x08) : 0;
+    auto* seqs = hier ? Field<const uint8_t*>(hier, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)) : nullptr;
+    int n = hier ? Field<uint16_t>(hier, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_NumSequences", 0x08)) : 0;
     for (int i = 0; seqs && i < n; ++i) {
-        const uint8_t* s = seqs + i * 0x0C;
-        if ((Field<uint16_t>(s, 0x04) & 0x10) && Field<uint16_t>(s, 0x00) == bone) return s;  // m_IsUsingBoneTag, m_BoneTag
+        const uint8_t* s = seqs + i * GAME_CLASS_SIZE("CAnimBlendSequence", 0x0C);
+        if ((Field<uint16_t>(s, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 0x10) && Field<uint16_t>(s, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_boneTag", 0x00)) == bone) return s;  // m_IsUsingBoneTag, m_BoneTag
     }
     return nullptr;
 }
 
 // a sequence's rotation at t (s): its key frames hold the time from the one before (compressed: 1/4096 and 1/60 s)
 bool RotationAt(const uint8_t* seq, float t, Quat& out) {
-    uint16_t flags = seq ? Field<uint16_t>(seq, 0x04) : 0;
-    int frames = seq ? Field<uint16_t>(seq, 0x06) : 0;
-    auto* f = seq ? Field<const uint8_t*>(seq, 0x08) : nullptr;
+    uint16_t flags = seq ? Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) : 0;
+    int frames = seq ? Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06)) : 0;
+    auto* f = seq ? Field<const uint8_t*>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08)) : nullptr;
     if (!f || !frames || !(flags & 1)) return false;
     bool packed = flags & 4, moves = flags & 2;
     size_t size = packed ? (moves ? 16 : 10) : (moves ? 32 : 20);
@@ -332,7 +332,7 @@ void __fastcall HookCsPreRender(void* o, void* edx) {
     if (cj) WriteFace(o);
     g_origCsPreRender(o, edx);  // the hierarchy's matrices
     if (!cj || !g_csShoulders) return;
-    if (void* clump = Field<void*>(o, 0x18)) Call<0x5DF560>(clump);  // CPed::ShoulderBoneRotation, as CSPLAY's
+    if (void* clump = Field<void*>(o, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18))) Call<0x5DF560>(clump);  // CPed::ShoulderBoneRotation, as CSPLAY's
     Field<uint32_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x00800000;  // CEntity::m_bDontUpdateHierarchy: the turned shoulders stay this frame
 }
 

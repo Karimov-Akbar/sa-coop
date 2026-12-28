@@ -115,18 +115,18 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     // a knife's kill from behind, either side of it (KILL_KNIFE_PLAYER; KILL_KNIFE_PED_DAMAGE, _DIE): the copy did neither
     // by itself, the attacker's game decides it (Damage.cpp, #125)
     void* stealth = FindTask(ped, TASK_SIMPLE_STEALTH_KILL);
-    void* stealthAnim = stealth ? Field<void*>(stealth, 0x18) : nullptr;  // CTaskSimpleStealthKill::m_anim
+    void* stealthAnim = stealth ? Field<void*>(stealth, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_pAnim", 0x18)) : nullptr;  // CTaskSimpleStealthKill::m_anim
     // a hold task's own animation: the U window's smoke on the move and beer play with the thing in the hand (12.11),
     // GANGS is no activity block
     void* hold = FindTask(ped, TASK_SIMPLE_HOLD_ENTITY);
-    void* holdAnim = hold ? Field<void*>(hold, 0x38) : nullptr;  // CTaskSimpleHoldEntity::m_pAnimBlendAssociation
+    void* holdAnim = hold ? Field<void*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pAnim", 0x38)) : nullptr;  // CTaskSimpleHoldEntity::m_pAnimBlendAssociation
     // A blow at one lying on the ground (CTaskSimpleFight::m_pAnim 0x1C while its move 0x25 is 3: ChooseAttackPlayer
     // after FindTargetOnGround): a copy strikes by its owner's button, and where nobody lies at its own feet it stood
     // while its owner kicked a man down (29.11: a phone saw no kick of a PC's player; the phone sends its own this way).
     // The blow's own animation goes, laid over the copy without holding it.
     void* mind = ped->Intelligence();
     void* fight = mind ? CallMethod<0x600F30, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskFighting
-    void* groundBlow = fight && Field<int8_t>(fight, 0x25) == 3 ? Field<void*>(fight, 0x1C) : nullptr;
+    void* groundBlow = fight && Field<int8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) == 3 ? Field<void*>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_pAnim", 0x1C)) : nullptr;
     bool down = false;
     for (int t : kDownTasks) down = down || FindTask(ped, t);
     int walk = Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4));  // CPed::m_nAnimGroup
@@ -163,7 +163,7 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     if (!best) return false;
     out.flags = anim::Flags(best);
     out.time = anim::CurrentTime(best);
-    out.speed = Field<float>(best, 0x24);
+    out.speed = Field<float>(best, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24));
     out.held = !seated && ((ActivePrimaryTaskType(ped) != 0 && !walked) || out.roll);  // CTaskSimplePlayerOnFoot is type 0
     return true;
 }
@@ -463,7 +463,7 @@ private:
             bool first = at == 0;
             at = NowMs();
             if (first) LOGW("Remote player %d had no body animation:%s", id, DescribeAnims(ped).c_str());
-            Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, 0x4D4), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
+            Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
         }
     }
 
@@ -501,7 +501,7 @@ private:
                     if (anim::Hierarchy(a) == h && anim::BlendDelta(a) >= 0.0f) kept = a;
                 float expected = w.a.time + (float)(NowMs() - w.recvMs) / 1000.0f * w.a.speed;
                 if (kept && ((w.a.flags & anim::F_LOOPED) || std::fabs(anim::CurrentTime(kept) - expected) < 0.5f)) {
-                    Field<float>(kept, 0x24) = w.a.speed;
+                    Field<float>(kept, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = w.a.speed;
                     w.appliedSeq = w.seq;
                     continue;
                 }
@@ -512,7 +512,7 @@ private:
             if (h) {
                 void* a = anim::Blend(clump, h, w.a.flags, 4.0f);
                 if (a) {
-                    Field<float>(a, 0x24) = w.a.speed;
+                    Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = w.a.speed;
                     float t = w.a.time + (float)(NowMs() - w.recvMs) / 1000.0f * w.a.speed, total = anim::TotalTime(h);
                     anim::SetCurrentTime(a, (w.a.flags & anim::F_LOOPED) && total > 0 ? std::fmod(t, total) : std::min(t, total));
                     SwingBoothDoor(rp->ped, w.a.block, h, t);
@@ -525,7 +525,7 @@ private:
                 // it stood it up after a roll, and the crouch came back 0.4 s later (Players). Not after one laid over its
                 // walk: the idle stopped the copy walking in through a door, and it started off again (WALK_start).
                 bool crouched = rp->ped->IsDucking();
-                Call<0x4D4610, void*>(clump, crouched ? 0 : Field<int32_t>(rp->ped, 0x4D4),
+                Call<0x4D4610, void*>(clump, crouched ? 0 : Field<int32_t>(rp->ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)),
                                       crouched ? 55 /* ANIM_ID_WEAPON_CROUCH */ : 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
                 LOGI("Remote player %d activity animation ended", id);
             }

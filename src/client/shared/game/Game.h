@@ -67,6 +67,17 @@ inline R CallVirtual(C* self, Args... args) {
 #define GAME_FIELD_OFFSET(cls, member, legacyOffset) (legacyOffset)
 #endif
 
+// sizeof a game class, from the layout file on x86-64 (for arrays of structures built over game memory).
+#ifdef _WIN64
+#define GAME_CLASS_SIZE(cls, legacySize)                                                                             \
+    ([]() -> int {                                                                                                   \
+        static const int size = ::game::binding::RequiredSize(cls);                                                  \
+        return size;                                                                                                 \
+    }())
+#else
+#define GAME_CLASS_SIZE(cls, legacySize) (legacySize)
+#endif
+
 // =====================================================================================
 //  Enumerations
 // =====================================================================================
