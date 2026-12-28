@@ -26,29 +26,12 @@ bool HexValue(std::string_view s, uint64_t& out) {
     return true;
 }
 
-// Splits "name, base 0x..., relocatable, sha256 ..." at the commas, trimming each part.
-std::vector<std::string_view> Parts(std::string_view s) {
-    std::vector<std::string_view> out;
-    size_t start = 0;
-    while (true) {
-        size_t comma = s.find(',', start);
-        out.push_back(Trim(s.substr(start, comma == std::string_view::npos ? comma : comma - start)));
-        if (comma == std::string_view::npos) break;
-        start = comma + 1;
-    }
-    return out;
-}
-
 }  // namespace
 
 bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
     m_names.clear();
-    m_image.clear();
-    m_kind.clear();
-    m_sha256.clear();
+    m_header = BuildHeader{};
     m_error.clear();
-    m_base = 0;
-    m_movable = false;
 
     std::vector<uint8_t> bytes;
     if (!coop::ReadFileBytes(path, bytes) || bytes.empty()) {
@@ -73,36 +56,10 @@ bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
     };
 
     std::string_view header = nextLine();
-    if (header.size() < 2 || header[0] != '#') return fail("no header line");
-    header = Trim(header.substr(1));
-    std::vector<std::string_view> parts = Parts(header);
-    if (parts.size() != 4) return fail("malformed header");
-    {
-        std::string_view first = parts[0];
-        size_t space = first.find(' ');
-        if (space == std::string_view::npos) return fail("header has no image and kind");
-        m_image = std::string(first.substr(0, space));
-        m_kind = std::string(Trim(first.substr(space + 1)));
-    }
-    uint64_t base = 0;
-    std::string_view basePart = parts[1];
-    if (basePart.substr(0, 5) != "base ") return fail("header has no base");
-    basePart = Trim(basePart.substr(5));
-    if (basePart.substr(0, 2) == "0x" || basePart.substr(0, 2) == "0X") basePart.remove_prefix(2);
-    if (!HexValue(basePart, base) || base > UINTPTR_MAX) return fail("header base is not an address of this process");
-    m_base = (uintptr_t)base;
-    if (parts[2] == "relocatable" || parts[2] == "PIE") {
-        m_movable = true;
-    } else if (parts[2] != "fixed") {
-        return fail("header has an unknown placement, " + std::string(parts[2]));
-    }
-    std::string_view shaPart = parts[3];
-    if (shaPart.substr(0, 7) != "sha256 ") return fail("header has no sha256");
-    shaPart = Trim(shaPart.substr(7));
-    if (shaPart.size() != 64) return fail("header sha256 is not 64 hex digits");
-    for (char c : shaPart)
-        if (!std::isxdigit((unsigned char)c)) return fail("header sha256 is not hex");
-    m_sha256 = std::string(shaPart);
+    if (header.empty() || header[0] != '#') return fail("no header line");
+    std::string parseError;
+    if (!ParseBuildHeader(header, m_header, parseError)) return fail(parseError);
+    const uint64_t base = m_header.base;
 
     struct Pending {
         std::string name;

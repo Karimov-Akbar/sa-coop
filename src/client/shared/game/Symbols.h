@@ -18,6 +18,8 @@
 #include <string_view>
 #include <vector>
 
+#include "shared/game/BuildInfo.h"
+
 namespace game {
 
 class Symbols {
@@ -30,11 +32,11 @@ public:
     // decorated name or the readable demangled name where the file has one. Returns 0 when the file names neither.
     uintptr_t Find(std::string_view name) const;
 
-    const std::string& Image() const { return m_image; }      // "gta_sa.exe"
-    const std::string& Kind() const { return m_kind; }        // "i386 PE", "x86-64 PE", "i386 ELF"...
-    uintptr_t Base() const { return m_base; }                 // base the file's addresses are given at
-    bool Movable() const { return m_movable; }                // relocatable or PIE: the image may load at another base
-    const std::string& Sha256() const { return m_sha256; }    // of the executable the file describes
+    const std::string& Image() const { return m_header.image; }      // "gta_sa.exe"
+    const std::string& Kind() const { return m_header.kind; }        // "i386 PE", "x86-64 PE", "i386 ELF"...
+    uintptr_t Base() const { return m_header.base; }                 // base the file's addresses are given at
+    bool Movable() const { return m_header.movable; }                // relocatable or PIE: the image may load at another base
+    const std::string& Sha256() const { return m_header.sha256; }    // of the executable the file describes
     size_t Count() const { return m_names.size(); }           // distinct names in the file
     const std::string& Error() const { return m_error; }
 
@@ -45,9 +47,8 @@ private:
     };
 
     std::vector<Entry> m_names;  // sorted by name, one line per name and alias
-    std::string m_image, m_kind, m_sha256, m_error;
-    uintptr_t m_base = 0;
-    bool m_movable = false;
+    BuildHeader m_header;
+    std::string m_error;
 };
 
 }  // namespace game

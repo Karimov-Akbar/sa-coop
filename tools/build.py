@@ -97,7 +97,7 @@ def targets(extra=()):
         "defines": ["-DCOOP_CLIENT"], "cflags": [],
         "deps": [common, ENET, MINHOOK, ZEROTIER],
         "libs": ["-lws2_32", "-lwinmm", "-lgdi32", "-luser32", "-lkernel32", "-lole32", "-loleaut32", "-lshell32", "-luuid",
-                 "-ldbghelp", "-lwinhttp", "-liphlpapi"],
+                 "-ldbghelp", "-lwinhttp", "-liphlpapi", "-lbcrypt"],
     }
     # The 64-bit client for sa_modern's x86-64 build: the same sources, compiled as a 64-bit library. Its
     # dependencies are compiled again for x86-64 (compile_target puts each architecture's objects in its own folder).
