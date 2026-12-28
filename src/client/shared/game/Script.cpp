@@ -9,7 +9,7 @@
 namespace game::script {
 
 namespace {
-constexpr size_t kRunningScriptSize = 0xE0;
+constexpr size_t kRunningScriptSize = 0x110;  // legacy 0xE0, sa_modern x64 0x110
 constexpr uintptr_t kRunningScriptInit = 0x4648E0;        // CRunningScript::Init
 constexpr uintptr_t kProcessOneCommand = 0x469EB0;        // CRunningScript::ProcessOneCommand
 constexpr uintptr_t kScriptParams = 0xA43C78;             // ScriptParams[32]
@@ -136,8 +136,14 @@ bool Cmd::Run() {
         return false;
     }
     // padding so a buggy handler that over-reads does not run into garbage
+#ifdef _WIN64
+    // CRunningScript::Process loops until a handler returns 1; a trailing WAIT 0 ends it after our command.
+    static const uint8_t kWait0[6] = {0x01, 0x00, 0x01, 0x00, 0x00, 0x00};
+    Put(kWait0, sizeof(kWait0));
+#else
     uint8_t zero[8] = {};
     Put(zero, sizeof(zero));
+#endif
 
     // Our commands may be issued from inside hooks that run in the middle of another script
     // command (e.g. CMessages::AddMessage called by a mission). The game keeps collected
@@ -150,22 +156,24 @@ bool Cmd::Run() {
 
     memset(g_script, 0, sizeof(g_script));
     CallMethod<kRunningScriptInit>(reinterpret_cast<void*>(g_script));
-    memcpy(g_script + kOffName, "coop", 5);
-    g_script[kOffIsMission] = g_asMission ? 1 : 0;
+    memcpy(g_script + GAME_FIELD_OFFSET("CRunningScript", "ScriptName", 0x08), "coop", 5);
+    Field<uint8_t>(g_script, GAME_FIELD_OFFSET("CRunningScript", "IsThisAMissionScript", 0xDC)) = g_asMission ? 1 : 0;
+#ifndef _WIN64
     g_script[kOffUseMissionCleanup] = 0;
-    Field<uint8_t*>(g_script, kOffBaseIP) = m_code;
-    Field<uint8_t*>(g_script, kOffCurIP) = m_code;
+#endif
+    Field<uint8_t*>(g_script, GAME_FIELD_OFFSET("CRunningScript", "BaseAddressOfThisScript", 0x10)) = m_code;
+    Field<uint8_t*>(g_script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = m_code;
 
     CallMethod<kProcessOneCommand, int8_t>(reinterpret_cast<void*>(g_script));
 
     for (int i = 0; i < m_numOuts; ++i)
-        *reinterpret_cast<int32_t*>(m_outs[i].ptr) = Field<int32_t>(g_script, kOffLocals + m_outs[i].index * 4);
-    bool cond = g_script[kOffCondResult] != 0;
+        *reinterpret_cast<int32_t*>(m_outs[i].ptr) = Field<int32_t>(g_script, GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C) + m_outs[i].index * 4);
+    bool cond = Field<uint8_t>(g_script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5)) != 0;
     // an object our own command made (CREATE_OBJECT, CREATE_OBJECT_NO_OFFSET): a copy of another game's or a prop of an
     // emote, a mission's object to the game, which a save keeps (CPools::SaveObjectPool): MadeObjects for app/patches
     uint16_t op = *reinterpret_cast<uint16_t*>(m_code) & 0x7FFF;
     if ((op == 0x0107 || op == 0x029B) && m_numOuts > 0) {
-        int handle = Field<int32_t>(g_script, kOffLocals + m_outs[0].index * 4);
+        int handle = Field<int32_t>(g_script, GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C) + m_outs[0].index * 4);
         if (CObject* o = handle >= 0 ? GetObject(handle) : nullptr) g_madeObjects[handle] = Field<int16_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22));
     }
 

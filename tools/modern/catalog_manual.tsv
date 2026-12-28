@@ -122,3 +122,4 @@
 0x00A44B70	?UsedObjectArray@CTheScripts@@2PAUUsedObjects@@A	# CTheScripts::UsedObjectArray
 0x00BA3794	?TotalNumberOfNavigationZones@CTheZones@@2GA	# CTheZones::TotalNumberOfNavigationZones
 0x00BA3798	?NavigationZoneArray@CTheZones@@2PAVCZone@@A	# CTheZones::NavigationZoneArray
+0x00469EB0	?Process@CRunningScript@@QEAAEXZ	# CRunningScript::ProcessOneCommand (inlined into Process in sa_modern)

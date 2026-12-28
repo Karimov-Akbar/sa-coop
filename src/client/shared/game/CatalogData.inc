@@ -50,6 +50,7 @@
 {0x00464370u, "?StoreParameters@CRunningScript@@QEAAXF@Z"},  // auto
 {0x00464790u, "?GetPointerToScriptVariable@CRunningScript@@QEAAPEAHE@Z"},  // catalog_manual.tsv
 {0x004648E0u, "?Init@CRunningScript@@QEAAXXZ"},  // auto
+{0x00469EB0u, "?Process@CRunningScript@@QEAAEXZ"},  // catalog_manual.tsv
 {0x0046A760u, "?IsObjectGlass@CGlass@@SA_NPEAVCEntity@@@Z"},  // auto
 {0x0046B270u, "?StartNewStreamedScriptBrain@CScriptsForBrains@@QEAAXEPEAVCEntity@@E@Z"},  // catalog_manual.tsv
 {0x004859D0u, "?UpdateCompareFlag@CRunningScript@@QEAAXE@Z"},  // auto
