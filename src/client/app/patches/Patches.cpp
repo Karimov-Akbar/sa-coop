@@ -1332,7 +1332,17 @@ void Apply() {
         IsolateInstance();
     }
 
+#ifdef _WIN64
+    // CPad::UpdatePads shares its body with FixPadsAfterSave (ICF folded), so calls cannot be told apart by
+    // target; hooking the folded entry keeps the same UpdatePads prelude for every call.
+    {
+        uintptr_t updatePads = game::binding::Symbol("?UpdatePads@CPad@@SAXXZ");
+        if (updatePads) mem::Hook(updatePads, (void*)&HookUpdatePads, (void**)&g_origUpdatePads, "CPad::UpdatePads");
+        else LOGW("CPad::UpdatePads is missing from this build");
+    }
+#else
     mem::RedirectCallFn(0x53BEE6, &HookUpdatePads, &g_origUpdatePads);  // CGame::Process -> CPad::UpdatePads
+#endif
 
     // CdStreamInit opens the IMG archives past Windows' file cache (FILE_FLAG_NO_BUFFERING when the disk's sector is 2 KB
     // or less). A player's clothes are built from pieces read one by one and let go at once (CClothesBuilder: up to 10
@@ -1349,7 +1359,12 @@ void Apply() {
     }
     // Bigger pools, checked when they are made (HookPoolsInit). A hook of the call, not of the function: a limit adjuster
     // hooks CPools::Initialise itself, and the order of the two would depend on which plugin loads first.
+#ifdef _WIN64
+    mem::RedirectCallIn("?Init1@CGame@@SA_NPEBD@Z", "?Initialise@CPools@@SAXXZ", 0, &HookPoolsInit, &g_origPoolsInit,
+                        "CGame::Init1 -> CPools::Initialise");
+#else
     mem::RedirectCallFn(0x5BF85B, &HookPoolsInit, &g_origPoolsInit);  // CGame::Init1 -> CPools::Initialise
+#endif
     // HOODLUM's exe moved CdStreamSync out (0x406460: jmp 0x156CD80), the compact exe keeps it in place with the same
     // bytes; a player with the compact one hung there for good, the fix having been skipped (#177, 06.12)
     static const uint8_t kSyncMoved[] = {0xE9, 0x1B, 0x69, 0x16, 0x01};
@@ -1369,29 +1384,61 @@ void Apply() {
         LOGW("CdStreamSync wait fix skipped: unexpected bytes at 0x406460 (another exe or mod)");
     }
     if (cfg.runInBackground) {
+#ifdef _WIN64
+        mem::RedirectCallIn("WinMain", "?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", 7, &HookIdleEvent,
+                            &g_origIdleEvent, "WinMain -> RsEventHandler(rsIDLE)");
+#else
         // WinMain: "if (!ForegroundApp) { Sleep(100); continue; }" -> never sleep
         if (*(uint8_t*)0x748A8D == 0x0F && *(uint8_t*)0x748A8E == 0x84) mem::Nop(0x748A8D, 6);
         else LOGW("Background patch skipped: unexpected bytes at 0x748A8D (another mod?)");
         mem::RedirectCall(0x4D9875, (void*)&AudioIsForegroundApp, nullptr);  // CAEAudioHardware::Service
         mem::RedirectCall(0x4F15E1, (void*)&AudioIsForegroundApp, nullptr);  // CAEStreamThread::MainLoop
         mem::RedirectCallFn(0x748D9B, &HookIdleEvent, &g_origIdleEvent);    // WinMain -> RsEventHandler(rsIDLE)
+#endif
     }
     // CMenuManager::CentreMousePointer by its calls (Initialise, ProcessPCMenuOptions), and SetVideoMode below too: Fusion Fix
     // looks for both functions by their first bytes at its start and reads address 0 when they are changed (#222)
+#ifdef _WIN64
+    // CentreMousePointer's ProcessPCMenuOptions call is inlined in sa_modern; hook its entry for all callers.
+    {
+        uintptr_t centre = game::binding::Symbol("?CentreMousePointer@CMenuManager@@QEAAXXZ");
+        if (centre) mem::HookResolvedFnShift<&HookCentreMousePointer>(centre, &g_origCentreMouse, "CMenuManager::CentreMousePointer");
+        else LOGW("CMenuManager::CentreMousePointer is missing from this build");
+    }
+    mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "?RsMouseSetPos@@YAXPEAURwV2d@@@Z", 0, &HookIdleMouseSetPos,
+                        &g_origIdleMouseSetPos, "Idle -> RsMouseSetPos");
+#else
     for (uintptr_t at : {0x574519, 0x57D0A0}) mem::RedirectCallFn(at, &HookCentreMousePointer, &g_origCentreMouse);
     mem::RedirectCallFn(0x53E9F1, &HookIdleMouseSetPos, &g_origIdleMouseSetPos);  // Idle -> RsMouseSetPos
+#endif
     mem::HookFnShift<&HookUpdateMouse>(0x53F3C0, &g_origUpdateMouse, "CPad::UpdateMouse");
     mem::HookFn(0x561AF0, &HookStartUserPause, &g_origStartUserPause, "CTimer::StartUserPause");
     mem::HookFn(0x4600F0, &HookTriggerReplay, &g_origTriggerReplay, "CReplay::TriggerPlayback");
+#ifdef _WIN64
+    mem::RedirectCallInShift<&HookMenuStopRadio>("?SwitchMenuOnAndOff@CMenuManager@@QEAAXXZ",
+                                                 "?StopRadio@CAudioEngine@@QEAAXPEAUtVehicleAudioSettings@@E@Z", 0,
+                                                 &g_origMenuStopRadio, "SwitchMenuOnAndOff -> StopRadio");
+    mem::RedirectCallInShift<&HookMenuStopRadio>("?SwitchToNewScreen@CMenuManager@@QEAAXC@Z",
+                                                 "?StopRadio@CAudioEngine@@QEAAXPEAUtVehicleAudioSettings@@E@Z", 0,
+                                                 &g_origMenuStopRadio, "SwitchToNewScreen -> StopRadio");
+    mem::RedirectCallInShift<&HookCheckForStationRetune>("?Service@CAERadioTrackManager@@QEAAXH@Z",
+                                                          "?CheckForStationRetune@CAERadioTrackManager@@AEAAXXZ", 0,
+                                                          &g_origRetune, "RadioTrackManager::Service -> CheckForStationRetune");
+    mem::HookFn(0x746190, &HookSelectDevice, &g_origSelectDevice, "psSelectDevice");
+    mem::RedirectCallIn("?RsRwInitialize@@YAHPEAX@Z", "RwEngineStart", 0, &HookEngineStart, &g_origEngineStart,
+                        "RsRwInitialize -> RwEngineStart");
+#else
     mem::RedirectCallFn(0x576C55, &HookMenuStopRadio, &g_origMenuStopRadio);  // CMenuManager::CheckForMenuClosing
     mem::RedirectCallFn(0x5737A5, &HookMenuStopRadio, &g_origMenuStopRadio);  // CMenuManager::SwitchToNewScreen
     mem::RedirectCallFn(0x4EB9F4, &HookCheckForStationRetune, &g_origRetune);   // CAERadioTrackManager::Service
     mem::HookFn(0x746190, &HookSelectDevice, &g_origSelectDevice, "psSelectDevice");
     mem::RedirectCallFn(0x619D2E, &HookEngineStart, &g_origEngineStart);  // RsRwInitialize -> RwEngineStart
+#endif
     mem::HookFn(0x710310, &HookStencilForObject, &g_origStencilForObject, "CStencilShadows::RenderForObject");
     mem::HookFn(0x431F80, &HookCreateCarForScript, &g_origCreateCarForScript, "CCarCtrl::CreateCarForScript");
     mem::HookFn(0x486B00, &HookClearSpace, &g_origClearSpace, "CTheScripts::ClearSpaceForMissionEntity");
     InstallMusicBuffer();
+#ifndef _WIN64
     if (!memcmp((void*)0x4F145C, "\x8B\xC8\x8B\x44\x24\x1C\x33\xD2\xF7\xF1", 10)) {  // CAEStreamThread::Service
         mem::Jump(0x4F145C, (void*)&StreamCursorStub);
         mem::Nop(0x4F1461, 5);
@@ -1402,6 +1449,7 @@ void Apply() {
     // game that saved it, which REMOVE_PICKUP on that place would delete. The unused ones' are dropped too (#218, 19.12)
     if (!memcmp((void*)0x5D35B8, "\x84\xC0\x74\x13\x83\x3E\x00", 7)) mem::Nop(0x5D35BA, 2);
     else LOGW("Unused pickups keep their objects after a load: unexpected bytes at 0x5D35B8 (another mod?)");
+#endif
     InstallGrabScreenFix();
     mem::RedirectCallFn(0x5A8235, &HookRequestMotionGroupAnims, &g_origMotionAnims);  // CClothes::ConstructPedModel
     mem::HookFn(0x5A81E0, &HookConstructPedModel, &g_origConstructPedModel, "CClothes::ConstructPedModel");

@@ -88,6 +88,15 @@ inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
     return true;
 }
 template <auto Detour, typename F>
+inline bool HookResolvedFnShift(uintptr_t resolved, F* original, const char* name) {
+    using S = detail::ShiftHook<Detour, F>;
+    void* tramp = nullptr;
+    if (!Hook(resolved, reinterpret_cast<void*>(&S::Entry), &tramp, name)) return false;
+    S::trampoline = reinterpret_cast<typename S::Orig>(tramp);
+    *original = reinterpret_cast<F>(&S::OrigThunk);
+    return true;
+}
+template <auto Detour, typename F>
 inline bool RedirectCallInShift(const char* callerName, const char* calleeName, int occurrence, F* previous,
                                 const char* name = nullptr) {
     using S = detail::ShiftHook<Detour, F>;
@@ -99,6 +108,10 @@ inline bool RedirectCallInShift(const char* callerName, const char* calleeName, 
     return true;
 }
 #else
+template <auto Detour, typename F>
+inline bool HookResolvedFnShift(uintptr_t resolved, F* original, const char* name) {
+    return Hook(resolved, reinterpret_cast<void*>(Detour), reinterpret_cast<void**>(original), name);
+}
 template <auto Detour, typename F>
 inline bool HookFnShift(uintptr_t addr, F* original, const char* name) {
     return HookFn(addr, Detour, original, name);
