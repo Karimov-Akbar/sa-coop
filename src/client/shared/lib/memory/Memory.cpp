@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include "common/lib/log/Log.h"
+#include "shared/game/Binding.h"
 
 namespace coop::mem {
 
@@ -72,6 +73,18 @@ bool RedirectCall(uintptr_t addr, const void* newTarget, void** previous) {
 }
 
 bool Hook(uintptr_t addr, void* detour, void** original, const char* name) {
+    // On a modern target the numbers written in the source are the original 1.0 US address keys, which the
+    // catalog bound to this build's symbols (Binding.h). An address already past 32 bits is a real target address
+    // (code written against names) and is used as it is. A key the catalog does not bind fails here, logged,
+    // instead of installing a hook at an address of the old game.
+    if (game::binding::Modern() && addr <= 0xFFFFFFFFu) {
+        uintptr_t resolved = game::binding::Resolve(addr);
+        if (!resolved) {
+            LOGE("Hook %s @%08X: no symbol bound to this address in this build", name, (unsigned)addr);
+            return false;
+        }
+        addr = resolved;
+    }
     MH_STATUS s = MH_CreateHook((void*)addr, detour, original);
     if (s != MH_OK) {
         LOGE("Hook %s @%08X: create failed: %s", name, (unsigned)addr, MH_StatusToString(s));
