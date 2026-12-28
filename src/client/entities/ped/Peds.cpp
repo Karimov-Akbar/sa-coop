@@ -169,7 +169,7 @@ void* FindTask(CPed* ped, int type) {
 // a player getting in at the wheel of this vehicle here, ours or the other one's copy (its enter task's car at +0x0C):
 // the vehicle's own count (CVehicle::m_nNumGettingIn) starts only at the door
 bool PlayerGettingIn(CVehicle* v) {
-    if (Field<uint8_t>(v, 0x485)) return true;
+    if (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nNumGettingIn", 0x485))) return true;
     auto entering = [v](CPed* p) {
         for (int t : {TASK_ENTER_CAR_AS_DRIVER, 713 /* TASK_ENTER_CAR_AS_DRIVER_TIMED */})
             if (void* task = p ? FindTask(p, t) : nullptr; task && Field<CVehicle*>(task, 0x0C) == v) return true;
@@ -202,7 +202,7 @@ void CaptureAnim(CPed* ped, PedSyncState& s) {
         s.animFlags = anim::F_PARTIAL | anim::F_AUTO_REMOVE;
         return;
     }
-    int motion = Field<int32_t>(ped, 0x4D4);
+    int motion = Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4));
     bool still = ped->MoveState() <= PEDMOVE_STILL;
     void* best = nullptr;
     bool bestPartial = false;
@@ -1498,8 +1498,8 @@ void Peds::ApplyMirror(NetPed& np) {
     }
 
     // the walk its owner's script gave it (SET_ANIM_GROUP_FOR_CHAR: a drunk, an old man): the copy walked as its model
-    if (st.walkGroup != 0xFF && Field<int32_t>(ped, 0x4D4) != st.walkGroup && WalkGroupReady(st.walkGroup)) {
-        Field<int32_t>(ped, 0x4D4) = st.walkGroup;
+    if (st.walkGroup != 0xFF && Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)) != st.walkGroup && WalkGroupReady(st.walkGroup)) {
+        Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)) = st.walkGroup;
         CallMethod<0x5E4A00>(ped);  // CPed::SetMoveAnim (through its hook: a held action keeps its pose)
         LOGD("Mirror %04X walks with set %d", np.netId, st.walkGroup);
     }
@@ -1606,7 +1606,7 @@ void Peds::OnPreProcess() {
         CPed* ped = np.ped;
         if (!IsAlive(np) || !ped->RwObject() || ped->InVehicle() || IsPedDead(ped) || HasLastingBodyAnim(ped)) continue;
         // its stance comes back, as the game would give it (see HasLastingBodyAnim)
-        Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, 0x4D4), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
+        Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
         np.baseBlock = kNoAnim;
         np.animFull = false;
         LOGD("Mirror %04X had no lasting animation: its stance is back", np.netId);

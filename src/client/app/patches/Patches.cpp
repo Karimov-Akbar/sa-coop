@@ -861,7 +861,7 @@ void ForgetProcObject(void* object, void* by) {
             if (uint8_t& matrix = game::Field<uint8_t>(item, 0x10); matrix) --game::Ref<int32_t>(kProcObjMan), matrix = 0;
             static int told = 0;
             if (told++ < 5)
-                LOGW("A procedural object (model %d) deleted by %s, not by its manager: off its list", game::Field<int16_t>(object, 0x22),
+                LOGW("A procedural object (model %d) deleted by %s, not by its manager: off its list", game::Field<int16_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)),
                      CodeAt(by).c_str());
             return;
         }
@@ -873,7 +873,7 @@ void* __fastcall HookObjectDelete(void* object, void* edx, int flags) {  // CObj
     if (game::Field<uint32_t>(object, 0x1C) & 0x04000000) ForgetProcObject(object, __builtin_return_address(0));  // m_bIsProcObject
     static int told = 0;
     if (!(flags & 1) && told++ < 5)  // destroyed and kept: the dead objects below
-        LOGW("An object (model %d) destroyed without its slot given back, by %s", game::Field<int16_t>(object, 0x22),
+        LOGW("An object (model %d) destroyed without its slot given back, by %s", game::Field<int16_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)),
              CodeAt(__builtin_return_address(0)).c_str());
     return g_origObjectDelete(object, edx, flags);
 }
@@ -922,7 +922,7 @@ bool FreeIfDead(void* o) {
     if (told++ < 5) {
         const auto& at = game::Field<game::CVector>(o, GAME_FIELD_OFFSET("CPlaceable", "m_transform", 0x04));  // CPlaceable::m_placement: where it was made, at least
         LOGW("A destroyed object (model %d, type %d, handle %d, near %.0f %.0f %.0f) was left in the object pool: its slot "
-             "given back", game::Field<int16_t>(o, 0x22), game::Field<uint8_t>(o, 0x13C), (i << 8) | (pool->byteMap[i] & 0x7F),
+             "given back", game::Field<int16_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)), game::Field<uint8_t>(o, 0x13C), (i << 8) | (pool->byteMap[i] & 0x7F),
              at.x, at.y, at.z);
     }
     pool->byteMap[i] = (int8_t)(pool->byteMap[i] | 0x80);
@@ -1034,7 +1034,7 @@ void __fastcall HookBrainStart(void* brains, void* edx, uint8_t index, void* ent
 using AddUpgradeFn = void(__fastcall*)(game::CVehicle*, void*, int, int);
 AddUpgradeFn g_origAddUpgrade = nullptr;
 void __fastcall HookAddUpgrade(game::CVehicle* v, void* edx, int model, int kind) {
-    int16_t carModel = game::Field<int16_t>(v, 0x22);
+    int16_t carModel = game::Field<int16_t>(v, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22));
     void* mi = carModel >= 0 && carModel < game::ModelCount() ? ((void**)game::ModelInfoTable())[carModel] : nullptr;
     auto* structure = mi ? game::Field<uint8_t*>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
     void* clump = game::Field<void*>(v, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18));                         // CEntity::m_pRwClump

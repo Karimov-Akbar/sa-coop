@@ -2111,7 +2111,7 @@ void Players::ApplyState(RemotePlayer& rp) {
         Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_pLastEntryExit", 0x78C)) = door;  // CPed::m_pEnex
         LOGD("Remote player %d is in area %d: its door %.8s", rp.id, st.area, door ? (const char*)door : "-");
     }
-    if (st.area == 0 && rp.doorArea != 0) rp.doorArea = 0, Field<void*>(ped, 0x78C) = nullptr;
+    if (st.area == 0 && rp.doorArea != 0) rp.doorArea = 0, Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_pLastEntryExit", 0x78C)) = nullptr;
     // Through a shop's door the game's walk-in (CTaskComplexGotoDoorAndOpen) turns its player round after the push on the
     // door and walks it back to the street spot while its screen is dark: the other player saw it come back out. The copy
     // goes out of sight once it turns from the door, until its owner is inside (KeepApart hides it).
@@ -2143,7 +2143,7 @@ void Players::ApplyState(RemotePlayer& rp) {
     // a phone call (CTaskComplexUseMobilePhone): the phone is put in the hand as a weapon's model, and the weapon's
     // comes back after it (CPed__removeCellphone); the animations go with Anims
     bool phone = (st.flags & OnFootState::F_PHONE) != 0;
-    if (phone != (Field<int32_t>(ped, 0x740) == kCellphone) && ModelReady(kCellphone)) {
+    if (phone != (Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "WeaponModelInHand", 0x740)) == kCellphone) && ModelReady(kCellphone)) {
         if (phone) {
             CallMethod<0x5E5ED0>(ped, kCellphone);  // CPed::AddWeaponModel
         } else {
@@ -2580,7 +2580,7 @@ void Players::DetectCarTasks() {
             m_enterReported = target;
             // what decides the SMG in hand once in (CPed::RemoveWeaponWhenEnteringVehicle, 0x5E6370): the saved weapon
             // empty (55), drive-bys allowed, rounds in the SMG slot (#42: sometimes it is not given)
-            LOGD("Entering a car: saved weapon %d, drive-by %d, SMG slot %d with %d, in hand %d", Field<int32_t>(me, 0x70C),
+            LOGD("Entering a car: saved weapon %d, drive-by %d, SMG slot %d with %d, in hand %d", Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)),
                  Field<uint8_t>(PlayerInfo(0), 0x153), me->Weapons()[4].type, me->Weapons()[4].ammoTotal, me->ActiveWeapon().type);
             if (NetVehicle* nv = Vehicles::Instance().EnsureNetworked(target)) {
                 int seat = -1;
@@ -2737,7 +2737,7 @@ void Players::KeepApart(RemotePlayer& rp) {
 // fight, a button), the phone stayed in the hand with no call, the gun not given back, in this game and on the copy
 // (28.10). Put away as the task does; only that task puts model 330 in a hand.
 void Players::PutAwayStuckPhone(CPlayerPed* me) {
-    if (Field<int32_t>(me, 0x740) != kCellphone || Field<int32_t>(me, 0x70C) == 55 || !me->Intelligence() ||  // m_nSavedWeapon
+    if (Field<int32_t>(me, 0x740) != kCellphone || Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)) == 55 || !me->Intelligence() ||  // m_nSavedWeapon
         CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, 1600))  // FindActiveTaskByType: the phone task
         return;
     CallStd<0x6348F0>((CPed*)me);  // CPed__removeCellphone: the model off, the saved gun back
