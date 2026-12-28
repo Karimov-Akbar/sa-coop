@@ -30,6 +30,7 @@
 #include "shared/api/net-session/Session.h"
 #include "shared/config/Config.h"
 #include "shared/game/Game.h"
+#include "shared/game/GameTarget.h"
 #include "shared/lib/memory/Memory.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/input/Input.h"
@@ -868,6 +869,30 @@ void Init(void* hModule) {
     }
     InstallCrashHandler(coopDir);
 
+#ifdef _WIN64
+    // sa_modern target: the running executable is recognized by its build files (the symbols file next to it and
+    // the layout file shipped under coop\layouts\<sha256>.txt). Until the x86-64 conversion of the client's hooks
+    // and field accesses is complete, a recognized build is only recorded and the mod stays off, leaving the game
+    // untouched; an unknown executable is refused with a message.
+    game::GameTarget target;
+    if (!game::DetectTarget(target, coopDir + L"layouts")) {
+        LOGE("Unsupported game: %s", target.error.c_str());
+        // English only for now: the x86-64 target is still a scaffold, and the translated message waits for it.
+        MessageBoxW(nullptr,
+                    L"SA:COOP does not support this game build yet.\n\nIt supports GTA San Andreas 1.0 US and "
+                    L"sa_modern builds for which the mod has the build's symbols and layout files.\n\nThe mod is off "
+                    L"for now.",
+                    L"SA:COOP", MB_ICONWARNING);
+        return;
+    }
+    game::binding::Stats stats = game::binding::Install(target);
+    game::BindLegacyGlobals();
+    LOGI("sa_modern build %s %s, base %016llX, sha256 %s", target.header.image.c_str(), target.header.kind.c_str(),
+         (unsigned long long)target.moduleBase, target.header.sha256.c_str());
+    LOGI("address catalog: %zu entries, %zu resolved, %zu missing", stats.entries, stats.resolved, stats.missing);
+    LOGI("The x86-64 client does not hook into the game yet: SA:COOP stays off.");
+    return;
+#else
     // only gta_sa.exe 1.0 US is supported: every address in this mod is version specific
     wchar_t exePath[MAX_PATH];
     GetModuleFileNameW(nullptr, exePath, MAX_PATH);
@@ -886,6 +911,7 @@ void Init(void* hModule) {
                     L"SA:COOP", MB_ICONWARNING);
         return;
     }
+#endif
 
     if (!mem::Init()) return;
 
