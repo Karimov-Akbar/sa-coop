@@ -166,7 +166,7 @@ bool Cmd::Run() {
     uint16_t op = *reinterpret_cast<uint16_t*>(m_code) & 0x7FFF;
     if ((op == 0x0107 || op == 0x029B) && m_numOuts > 0) {
         int handle = Field<int32_t>(g_script, kOffLocals + m_outs[0].index * 4);
-        if (CObject* o = handle >= 0 ? GetObject(handle) : nullptr) g_madeObjects[handle] = Field<int16_t>(o, 0x22);
+        if (CObject* o = handle >= 0 ? GetObject(handle) : nullptr) g_madeObjects[handle] = Field<int16_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22));
     }
 
     if (nested) memcpy(g_script, savedScript, sizeof(g_script));
@@ -179,7 +179,7 @@ std::vector<void*> MadeObjects() {
     std::vector<void*> out;
     for (auto it = g_madeObjects.begin(); it != g_madeObjects.end();) {
         CObject* o = GetObject(it->first);  // gone, or its slot taken by another (the handle's byte tells)
-        if (!o || Field<int16_t>(o, 0x22) != it->second) {
+        if (!o || Field<int16_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)) != it->second) {
             it = g_madeObjects.erase(it);
             continue;
         }

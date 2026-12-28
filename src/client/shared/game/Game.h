@@ -442,6 +442,9 @@ inline const char* ScriptLabel(const void* script) {
 inline uint8_t ScriptMissionFlag(const void* script) {
     return Field<const uint8_t>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "ThisMustBeTheOnlyMissionRunning", 0xDC));
 }
+inline int32_t* ScriptLocals(const void* script) {
+    return &Field<int32_t>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C));
+}
 
 // =====================================================================================
 //  Globals

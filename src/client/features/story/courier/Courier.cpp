@@ -44,7 +44,7 @@ void* Thread(const char* name) {
         if (Named(s, name)) return s;
     return nullptr;
 }
-int32_t Local(void* s, int n) { return Field<int32_t>(s, 0x3C + n * 4); }  // CRunningScript::m_aLocalVars
+int32_t Local(void* s, int n) { return ScriptLocals(s)[n]; }  // CRunningScript::m_aLocalVars
 int32_t Int(int i) { return ((const int32_t*)kScriptParams)[i]; }
 float Float(int i) { return ((const float*)kScriptParams)[i]; }
 bool Within(const CVector& a, const CVector& b, float x, float y, float z) {

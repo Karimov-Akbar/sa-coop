@@ -637,7 +637,7 @@ void AfterCommand(void* script, uint16_t op, const uint8_t* ip, bool story) {
         // (waiting for "dance" here, the partner never danced)
         void* dance = Ref<void*>(0xA8B42C);
         if (!dance || (ScriptName(dance) != "noname" && ScriptName(dance) != "dance")) return;
-        const auto* loc = (const int32_t*)((uint8_t*)dance + 0x3C);  // its locals 0@..5@
+        const int32_t* loc = ScriptLocals(dance);  // its locals 0@..5@
         float x, y, z, heading;
         memcpy(&x, &loc[0], 4), memcpy(&y, &loc[1], 4), memcpy(&z, &loc[2], 4), memcpy(&heading, &loc[3], 4);
         if (loc[5] != -1) return;  // a dance against a club's dancer: the host's own

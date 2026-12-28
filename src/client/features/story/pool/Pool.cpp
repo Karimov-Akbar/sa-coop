@@ -793,7 +793,7 @@ void HideOwnOpponent() {
     // in the opponent's place, idle (28.10, the second player's pictures: BMYPOL2 in a green jacket)
     for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
         if (!_strnicmp(ScriptLabel(s), "pool", 8))
-            if (CPed* own = GetPed(Field<int32_t>(s, 0x3C + 1 * 4)); own && !own->IsPlayer() && own->IsVisible())  // m_aLocalVars[1]
+            if (CPed* own = GetPed(ScriptLocals(s)[1]); own && !own->IsPlayer() && own->IsVisible())  // m_aLocalVars[1]
                 hide(own);
 }
 

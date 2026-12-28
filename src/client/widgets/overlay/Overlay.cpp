@@ -132,13 +132,13 @@ void RenderOverlay() {
                    Format("my car: model %d status %d engine %d driver %s gas %.2f speed %.1f cross %d getIn %d/%02X getOut %02X pass %d",
                           v->ModelIndex(), v->Status(), v->EngineOn(), v->Driver() == me ? "me" : "other", v->GasPedal(),
                           v->MoveSpeed().Length() * 50.0f, pad->NewState.ButtonCross,
-                          game::Field<uint8_t>(v, 0x485), game::Field<uint8_t>(v, 0x486), game::Field<uint8_t>(v, 0x487),
+                          game::Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nNumGettingIn", 0x485)), game::Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nGettingInFlags", 0x486)), game::Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nGettingOutFlags", 0x487)),
                           v->NumPassengers()),
                    0xFF80FFFF, TEXT_OUTLINE);
             y += g.LineHeight(FONT_SMALL);
             g.Text(FONT_SMALL, 16 * s, y,
                    Format("   flags %08X %08X wheelsOnGround %d pos %.1f %.1f %.1f pad LX %d LY %d RS1 %d Sq %d", v->VehicleFlagsLo(),
-                          v->VehicleFlagsHi(), game::Field<uint8_t>(v, 0x961), v->GetPosition().x, v->GetPosition().y,
+                          v->VehicleFlagsHi(), game::Field<uint8_t>(v, GAME_FIELD_OFFSET("CAutomobile", "m_nDriveWheelsOnGround", 0x961)), v->GetPosition().x, v->GetPosition().y,
                           v->GetPosition().z, pad->NewState.LeftStickX, pad->NewState.LeftStickY, pad->NewState.RightShoulder1,
                           pad->NewState.ButtonSquare),
                    0xFF80FFFF, TEXT_OUTLINE);
