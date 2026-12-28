@@ -128,3 +128,10 @@
 0x0086EE04	??_7CTaskSimpleCarSetPedInAsPassenger@@6B@	# CTaskSimpleCarSetPedInAsPassenger vtable
 0x0086EEB8	??_7CTaskSimpleCarSetPedOut@@6B@	# CTaskSimpleCarSetPedOut vtable
 0x00868A60	??_7CCutsceneObject@@6B@	# CCutsceneObject vtable
+0x00B6F028	?TheCamera@@3VCCamera@@A	# TheCamera
+0x00BA6748	?FrontEndMenuManager@@3VCMenuManager@@A	# FrontEndMenuManager
+0x00C17040	?RsGlobal@@3URsGlobalType@@A	# RsGlobal
+0x00C97C28	RwD3DDevice	# RwD3DDevice
+0x00B73458	?Pads@@3PAVCPad@@A	# CPad::Pads
+0x00B72F20	?OldKeyState@CPad@@2VCKeyboardState@@A	# CPad::OldKeyState
+0x00C8D4C0	?gGameState@@3IA	# gGameState

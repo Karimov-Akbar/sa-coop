@@ -9,6 +9,13 @@
 
 namespace coop::mem {
 
+// On the x86-64 target every original 1.0 US instruction/data address is <= 32 bits; a raw legacy patch or
+// redirect still written against such an address must not touch unrelated low memory. Converted x64 callers use
+// resolved addresses (> 4 GB) or named RedirectCallIn/Hook, so isolating low addresses keeps the modern target safe.
+static bool LegacyAddressOnModern(uintptr_t addr) {
+    return game::binding::Modern() && addr <= 0xFFFFFFFFu;
+}
+
 bool Init() {
     MH_STATUS s = MH_Initialize();
     if (s != MH_OK && s != MH_ERROR_ALREADY_INITIALIZED) {
@@ -24,6 +31,10 @@ void Shutdown() {
 }
 
 void Write(uintptr_t addr, const void* data, size_t size) {
+    if (LegacyAddressOnModern(addr)) {
+        LOGW("x64: legacy byte write at %08X skipped (not converted yet)", (unsigned)addr);
+        return;
+    }
     DWORD old;
     VirtualProtect((void*)addr, size, PAGE_EXECUTE_READWRITE, &old);
     memcpy((void*)addr, data, size);
@@ -32,6 +43,10 @@ void Write(uintptr_t addr, const void* data, size_t size) {
 }
 
 void Nop(uintptr_t addr, size_t size) {
+    if (LegacyAddressOnModern(addr)) {
+        LOGW("x64: legacy Nop at %08X skipped (not converted yet)", (unsigned)addr);
+        return;
+    }
     DWORD old;
     VirtualProtect((void*)addr, size, PAGE_EXECUTE_READWRITE, &old);
     memset((void*)addr, 0x90, size);
@@ -63,6 +78,10 @@ uintptr_t CallTarget(uintptr_t addr) {
 }
 
 bool RedirectCall(uintptr_t addr, const void* newTarget, void** previous) {
+    if (LegacyAddressOnModern(addr)) {
+        LOGW("x64: legacy call redirect at %08X skipped (not converted yet)", (unsigned)addr);
+        return false;
+    }
     if (*(uint8_t*)addr != 0xE8) {
         LOGE("RedirectCall: no call instruction at %08X (byte %02X)", (unsigned)addr, *(uint8_t*)addr);
         return false;
@@ -227,7 +246,10 @@ void* SwapVTableKey(uintptr_t addr, int index, void* fn, const char* name) {
     return SwapVTable(vtable, index, fn);
 }
 
-bool Check(uintptr_t addr, const void* expected, size_t size) { return memcmp((void*)addr, expected, size) == 0; }
+bool Check(uintptr_t addr, const void* expected, size_t size) {
+    if (LegacyAddressOnModern(addr)) return false;
+    return memcmp((void*)addr, expected, size) == 0;
+}
 
 bool IsCode(const void* addr) {
     MEMORY_BASIC_INFORMATION mbi{};
