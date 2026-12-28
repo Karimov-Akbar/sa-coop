@@ -65,6 +65,7 @@ bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
     struct Pending {
         std::string name;
         uint64_t atBase;
+        bool readableAlias = false;
     };
     std::vector<Pending> pending;
     pending.reserve(1 << 15);
@@ -84,7 +85,7 @@ bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
         pending.push_back({std::string(name), at});
         if (tab != std::string_view::npos) {
             std::string_view readable = Trim(rest.substr(tab + 1));
-            if (!readable.empty() && readable != name) pending.push_back({std::string(readable), at});
+            if (!readable.empty() && readable != name) pending.push_back({std::string(readable), at, true});
         }
     }
     m_names.reserve(pending.size());
@@ -93,7 +94,7 @@ bool Symbols::Load(const std::wstring& path, uintptr_t moduleBase) {
         uint64_t delta = p.atBase - base;
         if (delta > (uint64_t)UINTPTR_MAX - moduleBase) return fail("address does not fit this process: " + p.name);
         uintptr_t address = (uintptr_t)(moduleBase + (uintptr_t)delta);
-        m_names.push_back({std::move(p.name), address});
+        m_names.push_back({std::move(p.name), address, p.readableAlias});
         m_addresses.push_back(address);
     }
     std::sort(m_addresses.begin(), m_addresses.end());
@@ -118,6 +119,13 @@ bool Symbols::Extent(std::string_view name, uintptr_t& begin, uintptr_t& end) co
     if (it == m_addresses.end()) return false;
     end = *it;
     return true;
+}
+
+size_t Symbols::NamesAt(uintptr_t address) const {
+    size_t count = 0;
+    for (const Entry& e : m_names)
+        if (e.address == address && !e.readableAlias) ++count;
+    return count;
 }
 
 }  // namespace game

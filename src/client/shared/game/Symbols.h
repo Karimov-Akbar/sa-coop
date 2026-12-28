@@ -34,6 +34,9 @@ public:
     // The half-open range [begin, end) a named symbol's bytes occupy: begin is Find(name) and end is the next
     // distinct symbol address in the file. False when the name is missing or nothing follows it.
     bool Extent(std::string_view name, uintptr_t& begin, uintptr_t& end) const;
+    // How many of the file's linker symbols sit at address: more than one means the linker folded several
+    // functions into one body (ICF), so bytes alone cannot tell which of them a call leads to.
+    size_t NamesAt(uintptr_t address) const;
 
     const BuildHeader& Header() const { return m_header; }
     const std::string& Image() const { return m_header.image; }      // "gta_sa.exe"
@@ -48,6 +51,7 @@ private:
     struct Entry {
         std::string name;
         uintptr_t address;
+        bool readableAlias = false;  // the tab-separated readable name, not a linker symbol of its own
     };
 
     std::vector<Entry> m_names;         // sorted by name, one line per name and alias

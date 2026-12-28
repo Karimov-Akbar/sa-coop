@@ -89,6 +89,14 @@ uintptr_t FindCallSite(const char* callerName, const char* calleeName, int occur
         LOGE("FindCallSite %s: callee %s is not in this build's symbols", name ? name : callerName, calleeName);
         return 0;
     }
+    // Identical Code Folding lets several functions with the same body share one address; a call to that address
+    // does not say which of them it meant, so refusing is the only honest answer.
+    size_t folded = target->symbols.NamesAt(callee);
+    if (folded > 1) {
+        LOGE("FindCallSite %s: callee %s shares its address with %zu other symbol(s) (folded code); calls cannot be told apart",
+             name ? name : callerName, calleeName, folded - 1);
+        return 0;
+    }
     const uint8_t* code = (const uint8_t*)begin;
     size_t size = end > begin ? (size_t)(end - begin) : 0;
     if (size < 5) return 0;
