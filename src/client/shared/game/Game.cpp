@@ -227,9 +227,10 @@ coop::save::Room SaveRoom() {
 
 std::vector<std::string> GarageNames() {
     std::vector<std::string> names;
-    int32_t n = std::min(Ref<int32_t>(0x96C024), 50);
+    int32_t n = std::min<int32_t>((int32_t)Ref<int32_t>(game::ResolveKey(0x96C024)), 50);
     for (int32_t i = 0; i < n; ++i) {
-        const char* name = (const char*)(0x96C048 + (uintptr_t)i * 0xD8 + 0x44);  // CGarage::m_anName
+        const char* name = (const char*)(game::ResolveKey(0x96C048) + (uintptr_t)i * GAME_CLASS_SIZE("CGarage", 0xD8) +
+                                         GAME_FIELD_OFFSET("CGarage", "Name", 0x44));  // CGarage::m_anName
         names.emplace_back(name, strnlen(name, 8));
     }
     return names;
@@ -314,17 +315,19 @@ bool ShoulderHelpers(void* clump) {
 // CAnimManager::ms_aAnimAssocGroups (0x14 bytes each: the block, its associations) by the number of animgrp.dat's sets;
 // block 0 is ped.ifp, read first (CAnimManager::LoadAnimFiles)
 bool PedWalkGroup(int group) {
-    if (group < 0 || group >= (int)Ref<uint32_t>(0xB4EA28)) return false;  // ms_numAnimAssocDefinitions
-    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;
+    if (group < 0 || group >= (int)Ref<uint32_t>(game::ResolveKey(0xB4EA28))) return false;  // ms_numAnimAssocDefinitions
+    uintptr_t g = Ref<uintptr_t>(game::ResolveKey(0xB4EA34)) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);
     uintptr_t ped = AnimBlocksTable();
-    return Ref<uintptr_t>(g) == ped && Ref<void*>(g + 0x04) && Ref<uint8_t>(ped + 0x10);  // CAnimBlock::bLoaded
+    return Ref<uintptr_t>(g) == ped &&
+           Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) &&
+           Ref<uint8_t>(ped + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10));  // CAnimBlock::bLoaded
 }
 // ms_aAnimAssocDefinitions (0x30 bytes each, the name first): the game's 118 and animgrp.dat's after them (man is 118,
 // woman 129, skate 138), as many as ms_numAnimAssocDefinitions says
 int WalkGroupByName(const char* name) {
-    int n = std::min<int>((int)Ref<uint32_t>(0xB4EA28), 200);
+    int n = std::min<int>((int)Ref<uint32_t>(game::ResolveKey(0xB4EA28)), 200);
     for (int i = 0; name && *name && i < n; ++i)
-        if (!_strnicmp((const char*)(0x8AA5A8 + (uintptr_t)i * 0x30), name, 16)) return i;
+        if (!_strnicmp((const char*)(game::ResolveKey(0x8AA5A8) + (uintptr_t)i * 0x30), name, 16)) return i;
     return -1;
 }
 
@@ -351,8 +354,8 @@ bool WorldToScreen(const CVector& world, float& sx, float& sy, float& depth) {
 void WorldRemove(CEntity* e) { Call<0x563280>(e); }
 
 CVector DoorSpot(void* enex) {
-    const float* r = &Ref<float>((uintptr_t)enex + 0x08);  // CEntryExit::m_recEntrance
-    return CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)enex + 0x18)};  // m_fEntranceZ
+    const float* r = &Ref<float>((uintptr_t)enex + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // CEntryExit::m_recEntrance
+    return CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)enex + GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18))};  // m_fEntranceZ
 }
 
 void* StreetDoorOf(int area, const CVector& inside, const CVector& hint) {
@@ -361,9 +364,9 @@ void* StreetDoorOf(int area, const CVector& inside, const CVector& hint) {
     float bestD = 1e30f;
     for (int i = 0; area != 0 && pool && i < pool->size; ++i) {
         if (pool->byteMap[i] < 0) continue;
-        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * 0x3C;
-        uintptr_t link = Ref<uintptr_t>(e + 0x38);  // m_pLink: the door on the other side
-        if (Ref<int8_t>(e + 0x32) != 0 || !link || Ref<int8_t>(link + 0x32) != area) continue;  // m_nArea: on the street
+        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C);
+        uintptr_t link = Ref<uintptr_t>(e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38));  // m_pLink: the door on the other side
+        if (Ref<int8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != 0 || !link || Ref<int8_t>(link + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != area) continue;  // m_nArea: on the street
         CVector in = DoorSpot((void*)link);
         if ((in - inside).Length2D() > 150.0f) continue;  // another building of that area
         float d = (DoorSpot((void*)e) - hint).Length2D();
@@ -377,11 +380,11 @@ void LightArea(int area, const CVector& pos) {
     float best = 150.0f * 150.0f;
     auto* pool = Ref<CPoolHeader*>(0x96A7D8);  // CEntryExitManager::mp_poolEntryExits, CEntryExit 0x3C bytes
     for (int i = 0; area != 0 && pool && i < pool->size; ++i) {
-        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * 0x3C;
-        if (pool->byteMap[i] < 0 || Ref<int8_t>(e + 0x32) != area) continue;  // m_nArea: the door is in this interior
-        const float* r = &Ref<float>(e + 0x08);                                 // m_recEntrance
+        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C);
+        if (pool->byteMap[i] < 0 || Ref<int8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != area) continue;  // m_nArea: the door is in this interior
+        const float* r = &Ref<float>(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance
         float dx = (r[0] + r[2]) * 0.5f - pos.x, dy = (r[1] + r[3]) * 0.5f - pos.y;
-        if (dx * dx + dy * dy < best) best = dx * dx + dy * dy, sky = Ref<uint8_t>(e + 0x33);  // m_nSkyColor
+        if (dx * dx + dy * dy < best) best = dx * dx + dy * dy, sky = Ref<uint8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "extracol", 0x33));  // m_nSkyColor
     }
     if (sky) Call<0x55FEC0>(sky - 1, false);  // CTimeCycle::StartExtraColour
     else Call<0x55FF20>(false);              // CTimeCycle::StopExtraColour

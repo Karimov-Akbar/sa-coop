@@ -114,3 +114,7 @@
 0x00746190	?psSelectDevice@@YAHXZ	# psSelectDevice
 
 0x00BA6744	?MousePointerStateHelper@@3VCMousePointerStateHelper@@A	# MousePointerStateHelper (CMousePointerStateHelper fields at base+0/+1)
+0x00B4EA28	?ms_numAnimAssocDefinitions@CAnimManager@@1HA	# CAnimManager::ms_numAnimAssocDefinitions
+0x00B4EA34	?ms_aAnimAssocGroups@CAnimManager@@1PEAVCAnimBlendAssocGroup@@EA	# CAnimManager::ms_aAnimAssocGroups
+0x008AA5A8	?ms_aAnimAssocDefinitions@CAnimManager@@1PAUAnimAssocDefinition@1@A	# CAnimManager::ms_aAnimAssocDefinitions
+0x0096C024	?NumGarages@CGarages@@2IA	# CGarages::NumGarages

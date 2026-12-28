@@ -317,9 +317,9 @@ int AssetPickups() {
         if (!Global(a.done)) continue;
         bool there = false;
         for (int i = 0; i < 620 && !there; ++i) {
-            uintptr_t pu = 0x9788C0 + (uintptr_t)i * 0x20;  // CPickups::aPickUps: +0x10 x/y/z in eighths, +0x1C type
-            CVector at{Ref<int16_t>(pu + 0x10) / 8.0f, Ref<int16_t>(pu + 0x12) / 8.0f, Ref<int16_t>(pu + 0x14) / 8.0f};
-            there = Ref<uint8_t>(pu + 0x1C) == 16 && (at - CVector{a.x, a.y, a.z}).Length() < 3.0f;  // PICKUP_ASSET_REVENUE
+            uintptr_t pu = game::ResolveKey(0x9788C0) + (uintptr_t)i * GAME_CLASS_SIZE("CPickup", 0x20);  // CPickups::aPickUps
+            CVector at{Ref<int16_t>(pu + GAME_FIELD_OFFSET("CPickup", "CoorsX", 0x10)) / 8.0f, Ref<int16_t>(pu + GAME_FIELD_OFFSET("CPickup", "CoorsY", 0x12)) / 8.0f, Ref<int16_t>(pu + GAME_FIELD_OFFSET("CPickup", "CoorsZ", 0x14)) / 8.0f};
+            there = Ref<uint8_t>(pu + GAME_FIELD_OFFSET("CPickup", "Type", 0x1C)) == 16 && (at - CVector{a.x, a.y, a.z}).Length() < 3.0f;  // PICKUP_ASSET_REVENUE
         }
         if (there) continue;
         int h = -1;
@@ -614,7 +614,7 @@ void WriteSideProgress(Writer& w) {
     for (uint16_t g : gens) {
         uint8_t* gen = Generator(g);
         w.U16(g);
-        w.U16(gen ? *(uint16_t*)(gen + 0x1A) : 0);  // CCarGenerator::m_nGenerateCount: 0 off
+        w.U16(gen ? Field<uint16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "GenerateCount", 0x1A)) : 0);  // CCarGenerator::m_nGenerateCount: 0 off
         w.U8(gen ? gen[0x0D] & 0x08 : 0);           // bPlayerHasAlreadyOwnedCar
     }
     std::vector<std::pair<uint32_t, uint8_t>> jumps;
@@ -661,7 +661,7 @@ void ApplySideProgress(const SideProgress& p) {
     }
     for (auto [g, count, owned] : p.generators) {
         uint8_t* gen = Listed(kRewardGenerators, g) || (flight && Listed(kFlightGenerators, g)) ? Generator(g) : nullptr;
-        if (!gen || !count || *(uint16_t*)(gen + 0x1A)) continue;  // only one the partner earned and the world has off
+        if (!gen || !count || Field<uint16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "GenerateCount", 0x1A))) continue;  // only one the partner earned and the world has off
         Cmd(0x014C).I(Global(g)).I(count > 100 ? 101 : count).Run();  // SWITCH_CAR_GENERATOR (101: for good)
         gen[0x0D] |= owned & 0x08;
         ++generators;
@@ -724,7 +724,7 @@ std::vector<uint8_t> CaptureProfile() {
     w.U8(me->FightingStyle());
     w.U8(info.maxHealth);
     w.U8(info.maxArmour);
-    const uint8_t* perks = (const uint8_t*)&info + 0x14C;  // m_bDoesNotGetTired, m_bFastReload, m_bFireProof
+    const uint8_t* perks = (const uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);  // m_bDoesNotGetTired, m_bFastReload, m_bFireProof
     w.U8(perks[0]);
     w.U8(perks[1]);
     w.U8(perks[2]);
@@ -836,7 +836,7 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     info.maxHealth = maxHealth;
     info.maxArmour = maxArmour;
     if (version >= 2) {  // the host's rewards came with its world: the partner has its own
-        uint8_t* own = (uint8_t*)&info + 0x14C;
+        uint8_t* own = (uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);
         own[0] = perks[0], own[1] = perks[1], own[2] = perks[2], own[5] = perks[3], own[6] = perks[4];
     }
     if (version >= 5) ApplySideProgress(side);
