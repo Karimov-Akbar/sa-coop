@@ -479,12 +479,12 @@ void __fastcall HookCamControl(void* camera, void* edx) {
     static CVehicle* rode = nullptr;
     static CVector was;
     g_origCamControl(camera, edx);
-    if (uint32_t t = Field<uint32_t>(camera, 0x78); t != started) started = t, ours = mode == kLeaningOut || cam::Mode() == kLeaningOut;
+    if (uint32_t t = Field<uint32_t>(camera, GAME_FIELD_OFFSET("CCamera", "m_uiTimeTransitionStart", 0x78)); t != started) started = t, ours = mode == kLeaningOut || cam::Mode() == kLeaningOut;
     mode = cam::Mode();
     CPlayerPed* me = FindPlayerPed(-1);
     CVehicle* v = Net().Online() && me && me->InVehicle() ? me->Vehicle() : nullptr;
     CVector now = v ? v->GetPosition() : CVector{}, step = now - was;
-    if (v && v == rode && ours && Field<uint8_t>(camera, 0x58) && step.Length() < 5.0f)  // m_bTransitionState; no teleport
+    if (v && v == rode && ours && Field<uint8_t>(camera, GAME_FIELD_OFFSET("CCamera", "m_uiTransitionState", 0x58)) && step.Length() < 5.0f)  // m_bTransitionState; no teleport
         for (int at : {0x890, 0x89C, 0x8D8, 0x8E4})  // m_vecStartingSource and TargetForInterPol, m_vecSource and TargetWhenInterPol
             Field<CVector>(camera, at) = Field<CVector>(camera, at) + step;
     rode = v, was = now;
@@ -1466,7 +1466,7 @@ void Players::HandleKnockOff(uint8_t from, Reader& r) {
     // CEventKnockOffBike(vehicle, move speed, impact velocity, intensity, force, type, side, time, by, driver, forced)
     CallMethod<0x4AFCF0>(ev, v, &m, &i, intensity, force, type, side, 0, (CPed*)nullptr, false, true);
     CallMethod<0x4AB420>((uint8_t*)me->Intelligence() + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
-    if (CEntity* held = Field<CEntity*>(ev, 0x38)) CallMethod<0x571A00>(held, &Field<CEntity*>(ev, 0x38));  // its reference: CleanUpOldReference
+    if (CEntity* held = Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38))) CallMethod<0x571A00>(held, &Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38)));  // its reference: CleanUpOldReference
     if (RemotePlayer* rp = Get(from)) rp->exitTaskMs = NowMs();  // no step-off on top of it (ApplyState)
     LOGI("Player %d's game threw our copy off its vehicle %04X (type %d, side %d): our player comes off the same way", from, netId, type, side);
 }
@@ -1840,7 +1840,7 @@ void Players::HandleExitCar(uint8_t from, Reader& r) {
 static bool ComeOverInVehicle(CVehicle* v, const CVector& at, float heading) {
     void* col = v->IsTrain() ? nullptr : CallMethod<0x535300, void*>(v);  // CEntity::GetColModel; a train keeps to its rails
     if (!col) return false;
-    CVector lo = Field<CVector>(col, 0x00), hi = Field<CVector>(col, 0x0C);  // its bounding box
+    CVector lo = Field<CVector>(col, GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00)), hi = Field<CVector>(col, GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C));  // its bounding box
     float hw = std::max(-lo.x, hi.x), hl = std::max(-lo.y, hi.y);
     Cmd(0x03CB).F(at.x).F(at.y).F(at.z).Run();  // LOAD_SCENE
     bool found = false;
@@ -1932,7 +1932,7 @@ bool FollowAvatar(RemotePlayer& rp) {
         if (anim::Hierarchy(a) == h && anim::BlendDelta(a) >= 0.0f) mine = a;
     if (!mine) mine = anim::Blend(clump, h, anim::Flags(best), 8.0f);
     if (mine) {
-        float speed = Field<float>(best, 0x24), off = std::fabs(anim::CurrentTime(mine) - anim::CurrentTime(best));
+        float speed = Field<float>(best, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)), off = std::fabs(anim::CurrentTime(mine) - anim::CurrentTime(best));
         Field<float>(mine, 0x24) = speed;  // CAnimBlendAssociation::m_fSpeed
         // held by its script, which sets its time itself (the backswing at the pool table, 0.42 s in all): exactly there
         if (off > (speed < 0.01f ? 0.001f : 0.1f)) anim::SetCurrentTime(mine, anim::CurrentTime(best));

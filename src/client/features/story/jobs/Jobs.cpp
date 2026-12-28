@@ -323,7 +323,7 @@ CVehicle* VanNear(const CVector& at) {
 // who joined: a thing in hand put down at the van's back, as BURGJB takes it of its player. True: into the van now.
 bool StashAtVan(CPlayerPed* me) {
     CEntity* held = HeldBy(me);
-    if (me->InVehicle() || !held || !held->IsObject() || !(Field<uint32_t>(held, 0x140) & 0x2000)) return false;  // bIsLiftable
+    if (me->InVehicle() || !held || !held->IsObject() || !(Field<uint32_t>(held, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x2000)) return false;  // bIsLiftable
     CVehicle* van = VanNear(me->GetPosition());
     CMatrix* m = van ? van->Matrix() : nullptr;
     if (!m || !Within(me->GetPosition(), van->GetPosition() - m->forward * 6.0f, 3.5f, 3.5f, 2.0f)) return false;
@@ -365,9 +365,9 @@ void HideGone(CPlayerPed* me) {
             if (ThingModel(i) != g.model || (ThingPlace(i) - g.at).Length() > 0.05f) continue;
             Thing(i)[0x18] = 1;  // stolen: a house furnished again leaves it out
             CObject* o = ThingObject(i);
-            if (!o || (CEntity*)o == mine || !(Field<uint32_t>(o, 0x140) & 0x2000)) continue;
+            if (!o || (CEntity*)o == mine || !(Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x2000)) continue;
             o->Flags() &= ~(0x80u | 1u);            // CEntity: m_bIsVisible, m_bUsesCollision
-            Field<uint32_t>(o, 0x140) &= ~0x2000u;  // CObject: bIsLiftable
+            Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) &= ~0x2000u;  // CObject: bIsLiftable
             LOGI("Joint burglary: a thing (model %d) the other player lifted is gone here too", g.model);
         }
 }

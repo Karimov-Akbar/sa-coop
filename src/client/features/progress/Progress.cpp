@@ -832,7 +832,7 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     RebuildPlayer(me, false);  // body from the profile's fat/muscle stats
     GiveWeapons(h, slots);
     me->FightingStyle() = GameFightStyle(fight);
-    if (version >= 4) Field<uint8_t>(me, 0x72E) = moves;
+    if (version >= 4) Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) = moves;
     info.maxHealth = maxHealth;
     info.maxArmour = maxArmour;
     if (version >= 2) {  // the host's rewards came with its world: the partner has its own
@@ -1112,7 +1112,7 @@ public:
         {
             std::vector<uint8_t> desc((uint8_t*)me->ClothesDesc(), (uint8_t*)me->ClothesDesc() + kClothesSize);
             uint16_t model = me->ModelIndex();
-            uint16_t fight = me->FightingStyle() | Field<uint8_t>(me, 0x72E) << 8;
+            uint16_t fight = me->FightingStyle() | Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) << 8;
             bool changed = desc != m_sentLook || model != m_sentModel || fight != m_sentFight;
             if (changed && !m_sentLook.empty()) m_lookChangedMs = now;
             if ((changed && now - m_lookSentMs >= 200) || now - m_lookSentMs > 10000) {
@@ -1146,7 +1146,7 @@ public:
         // remote looks: rebuild the remote ped once per new description (on foot: the rebuild swaps its clump)
         for (auto& [id, l] : g_looks) {
             RemotePlayer* rp = Players::Instance().Get(id);
-            if (rp && rp->ped && l.style) rp->ped->FightingStyle() = l.style, Field<uint8_t>(rp->ped, 0x72E) = l.moves;
+            if (rp && rp->ped && l.style) rp->ped->FightingStyle() = l.style, Field<uint8_t>(rp->ped, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) = l.moves;
             if (!rp || !rp->ped || (rp->pedHandle == l.appliedTo && !rp->lookStale) || rp->ped->InVehicle()) continue;
             int model = l.model;
             if (model >= 290 && model <= 299) {  // here it is in whichever slot holds that name
