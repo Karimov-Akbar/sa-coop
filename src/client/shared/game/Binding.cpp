@@ -1,0 +1,74 @@
+#include "shared/game/Binding.h"
+
+#include <unordered_map>
+
+#include "common/lib/log/Log.h"
+#include "shared/game/GameTarget.h"
+
+namespace game::binding {
+
+namespace {
+
+struct Entry {
+    uint32_t legacy;
+    const char* symbol;
+};
+
+const Entry kCatalog[] = {
+#include "shared/game/CatalogData.inc"
+};
+
+const GameTarget* g_target = nullptr;
+bool g_modern = false;
+std::unordered_map<uint32_t, uintptr_t> g_byKey;
+
+}  // namespace
+
+Stats Install(const GameTarget& target) {
+    Clear();
+    g_target = &target;
+    g_modern = target.Modern();
+    Stats stats;
+    stats.entries = sizeof(kCatalog) / sizeof(kCatalog[0]);
+    if (!g_modern) return stats;
+    g_byKey.reserve(stats.entries * 2 + 16);
+    for (const Entry& e : kCatalog) {
+        uintptr_t address = target.Sym(e.symbol);
+        if (address) {
+            g_byKey.emplace(e.legacy, address);
+            ++stats.resolved;
+        } else {
+            ++stats.missing;
+            LOGW("catalog: %08X %s is not in this build's symbols", (unsigned)e.legacy, e.symbol);
+        }
+    }
+    LOGI("catalog: %zu entries, %zu resolved, %zu missing in this build", stats.entries, stats.resolved, stats.missing);
+    return stats;
+}
+
+void Clear() {
+    g_target = nullptr;
+    g_modern = false;
+    g_byKey.clear();
+}
+
+bool Modern() { return g_modern; }
+
+const GameTarget* Target() { return g_target; }
+
+uintptr_t Resolve(uintptr_t legacyAddress) {
+    if (!g_modern) return legacyAddress;
+    if (legacyAddress > 0xFFFFFFFFu) return 0;
+    auto it = g_byKey.find((uint32_t)legacyAddress);
+    return it == g_byKey.end() ? 0 : it->second;
+}
+
+uintptr_t Symbol(std::string_view symbolName) {
+    return g_modern ? g_target->symbols.Find(symbolName) : 0;
+}
+
+int FieldOffset(std::string_view cls, std::string_view member) {
+    return g_modern ? g_target->layouts.Find(cls, member) : -1;
+}
+
+}  // namespace game::binding

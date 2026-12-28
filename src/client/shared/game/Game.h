@@ -10,13 +10,25 @@
 #include <cstdint>
 
 #include "common/lib/save/SaveCheck.h"
+#include "shared/game/Binding.h"
 #include "shared/game/Types.h"
 
 namespace game {
 
+// Translates an original 1.0 US address key to the running game's address. The 32-bit build runs the original
+// game, where the key is the address; the x86-64 build runs sa_modern, where game::binding::Resolve looks the key
+// up in the catalog (see Binding.h).
+inline uintptr_t ResolveKey(uintptr_t legacyKey) {
+#ifdef _WIN64
+    return binding::Resolve(legacyKey);
+#else
+    return legacyKey;
+#endif
+}
+
 template <typename T>
 inline T& Ref(uintptr_t addr) {
-    return *reinterpret_cast<T*>(addr);
+    return *reinterpret_cast<T*>(ResolveKey(addr));
 }
 template <typename T>
 inline T& Field(const void* base, int off) {
@@ -26,15 +38,15 @@ inline T& Field(const void* base, int off) {
 // ---- calling helpers ----
 template <uintptr_t A, typename R = void, typename... Args>
 inline R Call(Args... args) {
-    return reinterpret_cast<R(__cdecl*)(Args...)>(A)(args...);
+    return reinterpret_cast<R(__cdecl*)(Args...)>(ResolveKey(A))(args...);
 }
 template <uintptr_t A, typename R = void, typename C, typename... Args>
 inline R CallMethod(C* self, Args... args) {
-    return reinterpret_cast<R(__thiscall*)(C*, Args...)>(A)(self, args...);
+    return reinterpret_cast<R(__thiscall*)(C*, Args...)>(ResolveKey(A))(self, args...);
 }
 template <uintptr_t A, typename R = void, typename... Args>
 inline R CallStd(Args... args) {
-    return reinterpret_cast<R(__stdcall*)(Args...)>(A)(args...);
+    return reinterpret_cast<R(__stdcall*)(Args...)>(ResolveKey(A))(args...);
 }
 template <int Index, typename R = void, typename C, typename... Args>
 inline R CallVirtual(C* self, Args... args) {
@@ -406,6 +418,32 @@ struct CPoolHeader {
 //  Globals
 // =====================================================================================
 namespace addr {
+#ifdef _WIN64
+// Filled once by BindLegacyGlobals() below after game::binding::Install has resolved the symbols; the keys are the
+// original 1.0 US addresses the source was written against. Zero until then.
+inline uintptr_t Players = 0;
+inline uintptr_t PlayerInFocus = 0;
+inline uintptr_t TimeInMs = 0;
+inline uintptr_t TimeStep = 0;
+inline uintptr_t FrameCounter = 0;
+inline uintptr_t UserPause = 0;
+inline uintptr_t CodePause = 0;
+inline uintptr_t TheCamera = 0;
+inline uintptr_t GameState = 0;
+inline uintptr_t MenuManager = 0;
+inline uintptr_t RsGlobal = 0;
+inline uintptr_t D3DDevice = 0;
+inline uintptr_t Pads = 0;
+inline uintptr_t NewKeyState = 0;
+inline uintptr_t OldKeyState = 0;
+inline uintptr_t PedPool = 0;
+inline uintptr_t VehiclePool = 0;
+inline uintptr_t ObjectPool = 0;
+inline uintptr_t ModelInfoPtrs = 0;
+inline uintptr_t StreamingInfo = 0;
+inline uintptr_t ForegroundApp = 0;
+inline uintptr_t ScriptSpace = 0;
+#else
 constexpr uintptr_t Players = 0xB7CD98;          // CWorld::Players[2]
 constexpr uintptr_t PlayerInFocus = 0xB7CD74;    // CWorld::PlayerInFocus (int8)
 constexpr uintptr_t TimeInMs = 0xB7CB84;         // CTimer::m_snTimeInMilliseconds
@@ -428,7 +466,37 @@ constexpr uintptr_t ModelInfoPtrs = 0xA9B0C8;    // CModelInfo::ms_modelInfoPtrs
 constexpr uintptr_t StreamingInfo = 0x8E4CC0;    // CStreaming::ms_aInfoForModel (0x14 bytes each)
 constexpr uintptr_t ForegroundApp = 0x8D621C;
 constexpr uintptr_t ScriptSpace = 0xA49960;      // CTheScripts::ScriptSpace
+#endif
 }  // namespace addr
+
+#ifdef _WIN64
+// Maps the original 1.0 US globals named in namespace addr to the modern build's addresses. Call after
+// game::binding::Install().
+inline void BindLegacyGlobals() {
+    addr::Players = binding::Resolve(0xB7CD98);
+    addr::PlayerInFocus = binding::Resolve(0xB7CD74);
+    addr::TimeInMs = binding::Resolve(0xB7CB84);
+    addr::TimeStep = binding::Resolve(0xB7CB5C);
+    addr::FrameCounter = binding::Resolve(0xB7CB4C);
+    addr::UserPause = binding::Resolve(0xB7CB49);
+    addr::CodePause = binding::Resolve(0xB7CB48);
+    addr::TheCamera = binding::Resolve(0xB6F028);
+    addr::GameState = binding::Resolve(0xC8D4C0);
+    addr::MenuManager = binding::Resolve(0xBA6748);
+    addr::RsGlobal = binding::Resolve(0xC17040);
+    addr::D3DDevice = binding::Resolve(0xC97C28);
+    addr::Pads = binding::Resolve(0xB73458);
+    addr::NewKeyState = binding::Resolve(0xB73190);
+    addr::OldKeyState = binding::Resolve(0xB72F20);
+    addr::PedPool = binding::Resolve(0xB74490);
+    addr::VehiclePool = binding::Resolve(0xB74494);
+    addr::ObjectPool = binding::Resolve(0xB7449C);
+    addr::ModelInfoPtrs = binding::Resolve(0xA9B0C8);
+    addr::StreamingInfo = binding::Resolve(0x8E4CC0);
+    addr::ForegroundApp = binding::Resolve(0x8D621C);
+    addr::ScriptSpace = binding::Resolve(0xA49960);
+}
+#endif
 
 inline CPlayerInfo* PlayerInfos() { return reinterpret_cast<CPlayerInfo*>(addr::Players); }
 inline int8_t& PlayerInFocus() { return Ref<int8_t>(addr::PlayerInFocus); }

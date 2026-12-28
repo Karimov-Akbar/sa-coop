@@ -29,7 +29,7 @@ using game::script::Cmd;
 
 constexpr uintptr_t kCutsceneObjects = 0xBC3F18, kNumCutsceneObjects = 0xBC3FE4;  // CCutsceneMgr::ms_pCutsceneObjects
 constexpr uintptr_t kCutsceneName = 0xBC3F0C;                                         // CCutsceneMgr::ms_cutsceneName
-constexpr uintptr_t kCameraMatrix = addr::TheCamera + 0x14;                         // CPlaceable::m_matrix
+inline uintptr_t kCameraMatrix() { return addr::TheCamera + 0x14; }                         // CPlaceable::m_matrix
 constexpr uintptr_t kCurrArea = 0xB72914;                                             // CGame::currArea
 constexpr int kCigarette = 1485;                                                      // CJ_CIGGY
 constexpr int8_t kAttractorSeat = 1, kAttractorStep = 9;                              // C2dEffectPedAttractor types
@@ -2261,7 +2261,7 @@ Spot Choose(const Scene& sc) {
 
 bool BuildScene(Scene& sc) {
     CEntity* cj = CutsceneCj();
-    CMatrix* cam = Ref<CMatrix*>(kCameraMatrix);
+    CMatrix* cam = Ref<CMatrix*>(kCameraMatrix());
     if (!cj || !cj->Matrix() || !cam) return false;
     sc.cj = cj->GetPosition();
     sc.who = cj;

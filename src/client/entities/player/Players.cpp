@@ -76,13 +76,15 @@ constexpr uintptr_t kShowUpdateStats = 0x8CDE56;
 // The remote player is a PLAYER1 ped as well, and what its processing does to the player's aim stays its own:
 // CCamera::m_PlayerWeaponMode (cleared when it does not aim), m_vecAimingTargetCoors, and the lock-on crosshair
 // CWeaponEffects gCrossHair[0] (the engine picks it by the ped type)
-constexpr uintptr_t kCamWeaponMode = addr::TheCamera + 0x830, kCamAimingCoors = addr::TheCamera + 0x854;
+inline uintptr_t kCamWeaponMode() { return addr::TheCamera + 0x830; }
+inline uintptr_t kCamAimingCoors() { return addr::TheCamera + 0x854; }
 constexpr uintptr_t kCrossHair = 0xC8A838;
 // Goggles it puts on switch the screen's night or thermal vision (CPed::AddGogglesModel points the ped's
 // m_pGogglesState, +0x500, at CPostEffects::m_bNightVision / m_bInfraredVision): the screen is this game's player's
 constexpr uintptr_t kVision = 0xC402B8;
 // its sniper shots shake the camera (CamShakeNoPos: TheCamera +0x12C force, +0x5C start) and every gun the pads
-constexpr uintptr_t kCamShake = addr::TheCamera + 0x12C, kCamShakeStart = addr::TheCamera + 0x5C;
+inline uintptr_t kCamShake() { return addr::TheCamera + 0x12C; }
+inline uintptr_t kCamShakeStart() { return addr::TheCamera + 0x5C; }
 
 // CPad::Mode, the control set. The game's is 0; GInput puts its second one here (ControlsSet=2, GTA IV's: a gun fires with
 // R2 and aims with L2, R2 and L2 drive) and reads the buttons by it in the CPad functions it replaces.
@@ -112,12 +114,12 @@ void SaveLocal(LocalContext& c) {
     c.focus = PlayerInFocus();
     c.slotPed = PlayerInfo(kRemoteSlot)->ped;
     c.camMode = cam::Mode();
-    memcpy(c.weaponMode, (void*)kCamWeaponMode, sizeof c.weaponMode);
-    memcpy(c.aimingCoors, (void*)kCamAimingCoors, sizeof c.aimingCoors);
+    memcpy(c.weaponMode, (void*)kCamWeaponMode(), sizeof c.weaponMode);
+    memcpy(c.aimingCoors, (void*)kCamAimingCoors(), sizeof c.aimingCoors);
     memcpy(c.crossHair, (void*)kCrossHair, sizeof c.crossHair);
     memcpy(c.vision, (void*)kVision, sizeof c.vision);
-    c.shake = Ref<float>(kCamShake);
-    c.shakeStart = Ref<uint32_t>(kCamShakeStart);
+    c.shake = Ref<float>(kCamShake());
+    c.shakeStart = Ref<uint32_t>(kCamShakeStart());
     c.myHealth = PlayerInfo(0)->ped ? PlayerInfo(0)->ped->Health() : 0.0f;
     c.fov = cam::Fov();
     c.orientation = cam::Orientation();
@@ -138,12 +140,12 @@ void RestoreLocal(const LocalContext& c) {
     PlayerInFocus() = c.focus;
     PlayerInfo(kRemoteSlot)->ped = c.slotPed;
     cam::Mode() = c.camMode;
-    memcpy((void*)kCamWeaponMode, c.weaponMode, sizeof c.weaponMode);
-    memcpy((void*)kCamAimingCoors, c.aimingCoors, sizeof c.aimingCoors);
+    memcpy((void*)kCamWeaponMode(), c.weaponMode, sizeof c.weaponMode);
+    memcpy((void*)kCamAimingCoors(), c.aimingCoors, sizeof c.aimingCoors);
     memcpy((void*)kCrossHair, c.crossHair, sizeof c.crossHair);
     memcpy((void*)kVision, c.vision, sizeof c.vision);
-    Ref<float>(kCamShake) = c.shake;
-    Ref<uint32_t>(kCamShakeStart) = c.shakeStart;
+    Ref<float>(kCamShake()) = c.shake;
+    Ref<uint32_t>(kCamShakeStart()) = c.shakeStart;
     if (PlayerInfo(0)->ped) PlayerInfo(0)->ped->Health() = c.myHealth;
     cam::Fov() = c.fov;
     cam::Orientation() = c.orientation;

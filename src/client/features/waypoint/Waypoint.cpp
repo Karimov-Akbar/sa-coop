@@ -27,7 +27,7 @@ namespace coop {
 namespace {
 using namespace game;
 
-constexpr uintptr_t kTargetBlip = addr::MenuManager + 0x2C;  // FrontEndMenuManager.m_nTargetBlipIndex
+inline uintptr_t kTargetBlip() { return addr::MenuManager + 0x2C; }  // FrontEndMenuManager.m_nTargetBlipIndex
 
 struct Remote {
     CVector2D pos;
@@ -40,7 +40,7 @@ uint64_t g_pollMs = 0;
 
 // the blip the map menu placed, while it is still in use
 bool LocalWaypoint(CVector2D& out) {
-    int h = Ref<int32_t>(kTargetBlip);
+    int h = Ref<int32_t>(kTargetBlip());
     if (!h || (h & 0xFFFF) >= 175) return false;  // the radar has 175 traces (as Gps.cpp)
     uintptr_t t = 0xBA86F0 + (h & 0xFFFF) * 0x28;  // CRadar::ms_RadarTrace
     if (!(Ref<uint8_t>(t + 0x25) & 2) || Ref<uint16_t>(t + 0x14) != (uint16_t)(h >> 16)) return false;  // in use, counter
@@ -190,7 +190,7 @@ public:
 
     // a save keeps its waypoint, so the host's world gave the partner the host's waypoint as his own
     void OnGameStarted() override {
-        int& h = Ref<int32_t>(kTargetBlip);
+        int& h = Ref<int32_t>(kTargetBlip());
         if (!Net().Online() || Net().IsHost() || !h) return;
         Call<0x587CE0>(h);  // CRadar::ClearBlip
         h = 0;

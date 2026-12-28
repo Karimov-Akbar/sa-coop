@@ -78,7 +78,7 @@ void CabinOn(int vehicle, const CVector& seat) {
 // from the lap wherever he faced; in an aircraft always (no gun there). What it was before comes back (a script may hold
 // it too).
 constexpr uint16_t kModeCamOnAString = 18, kModeHeliCannon = 45, kModeAimAttached = 65;
-constexpr uintptr_t kCamTarget = addr::TheCamera + 0x958;  // CCamera::m_pTargetEntity (CCamera::TakeControl, 0x50C85F)
+inline uintptr_t kCamTarget() { return addr::TheCamera + 0x958; }  // CCamera::m_pTargetEntity (CCamera::TakeControl, 0x50C85F)
 enum class View : uint8_t { Behind, Own };
 View g_view = View::Behind;  // the player's choice, kept from ride to ride
 bool g_behind = false;       // our follow camera on the vehicle is asked for
@@ -94,7 +94,7 @@ void HoldFire(bool hold) {
 void ViewOff(CVehicle* v) {
     bool cabin = std::exchange(g_cabin.on, false), behind = std::exchange(g_behind, false);
     uint16_t mode = cam::Mode();
-    CEntity* target = Ref<CEntity*>(kCamTarget);  // a reference: null once the vehicle is gone
+    CEntity* target = Ref<CEntity*>(kCamTarget());  // a reference: null once the vehicle is gone
     // RESTORE_CAMERA_JUMPCUT, ours only: a cutscene holds the camera and gives it back itself, and a camera another took
     // since (a scene's on another car) is that one's. No vehicle: the session's end, its copy about to go
     if (!CutsceneOn() && ((cabin && mode == kModeAttachCam) ||
@@ -305,7 +305,7 @@ void FaceSeat(CPlayerPed* me, CVehicle* v) {
 void ApplyView(CPlayerPed* me, CVehicle* v, int vehicle) {
     if (!g_ride.air) AimOverShoulder(me, true);
     uint16_t mode = cam::Mode();
-    bool behind = mode == kModeCamOnAString && Ref<CEntity*>(kCamTarget) == (CEntity*)v;
+    bool behind = mode == kModeCamOnAString && Ref<CEntity*>(kCamTarget()) == (CEntity*)v;
     bool cabin = mode == kModeAttachCam && Ref<CVehicle*>(kCamAttached) == v;
     bool own = mode == kModeHeliCannon || mode == kModeAimAttached;  // the game's camera of one tied on: nobody else's over it now
     if (g_view == View::Behind) {
