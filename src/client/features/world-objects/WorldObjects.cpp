@@ -81,14 +81,14 @@ void FindGates() {
     g_gateSteps.clear();
     for (void* script = Ref<void*>(0xA8B42C); script; script = ScriptNext(script)) {  // CTheScripts::pActiveScripts
         if (_strnicmp(ScriptLabel(script), "gateos", 8)) continue;
-        auto* locals = &Field<int32_t>(script, 0x3C);
+        auto* locals = ScriptLocals(script);
         if (CObject* o = GetObject(locals[0])) g_gateSteps[locals[0]] = &locals[1], g_gateModels.insert(o->ModelIndex());
     }
 }
 
 uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)); }  // CObject::m_nObjectType: 1 the map's
 CEntity* Dummy(CObject* o) {                                           // CObject::m_pDummyObject: its map entry
-    auto* d = Field<CEntity*>(o, 0x170);
+    auto* d = Field<CEntity*>(o, GAME_FIELD_OFFSET("CObject", "m_pRelatedDummy", 0x170));
     auto* pool = Ref<CPoolHeader*>(0xB744A0);  // CPools::ms_pDummyPool, 0x38 bytes each
     uintptr_t off = (uintptr_t)d - (pool ? (uintptr_t)pool->objects : 0);
     if (!d || !pool || (uintptr_t)d < (uintptr_t)pool->objects || off % 0x38 || off / 0x38 >= (uintptr_t)pool->size ||
@@ -100,8 +100,8 @@ CEntity* Dummy(CObject* o) {                                           // CObjec
 // what is the players' to break and move: not what the game moves itself or what explodes in the breaker's name
 bool Shared(CObject* o) {
     if (ObjectType(o) != 1 || !o->Matrix() || !Dummy(o)) return false;
-    if (Field<void*>(o, 0x138)) return false;  // m_pControlCodeList: garage doors, crossings, cranes, sam sites...
-    uint8_t special = Field<uint8_t>(o, 0x145);  // m_nSpecialColResponseCase
+    if (Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pControlListNode", 0x138))) return false;  // m_pControlCodeList: garage doors, crossings, cranes, sam sites...
+    uint8_t special = Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "m_nStoredCollisionDamageEffect", 0x145));  // m_nSpecialColResponseCase
     if (special >= 6 && special <= 9) return false;  // swinging and locked doors, hanging things, pool balls
     // pool tables (k_pooltablesm, k_pooltableb): POOL2 lowers its own by 10 cm for a game and raises it after, which no
     // record here follows (back where the map has it is no change): Pool.cpp moves the other game's
@@ -113,13 +113,13 @@ bool Shared(CObject* o) {
 uint8_t StageOf(CObject* o) {
     uint32_t f = o->Flags();
     if (!(f & 1) && !(f & 0x80)) return 2;  // no collision and not drawn: smashed, in pieces, shattered
-    if ((f & 0x200) || (Field<uint32_t>(o, 0x140) & 0x10)) return 1;  // m_bRenderDamaged, bHasBrokenGlass
+    if ((f & 0x200) || (Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x10)) return 1;  // m_bRenderDamaged, bHasBrokenGlass
     return 0;
 }
 bool Moving(CObject* o) { return !(o->Flags() & 4); }  // CEntity::m_bIsStatic off: knocked loose
 
 bool Turned(CObject* o, CEntity* d) {
-    if (Field<uint32_t>(o, 0x140) & 0x100) return false;  // bIsLampPost: poles and trees sway in the wind (their matrix)
+    if (Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x100) return false;  // bIsLampPost: poles and trees sway in the wind (their matrix)
     const CMatrix* m = o->Matrix();
     if (const CMatrix* dm = d->Matrix()) return m->up.Dot(dm->up) < 0.999f || m->forward.Dot(dm->forward) < 0.999f;
     float a = std::remainder(o->GetHeading() - d->GetHeading(), 6.2831853f);
@@ -167,7 +167,7 @@ void Break(CObject* o, uint8_t stage, uint8_t weapon) {
     CVector p = o->GetPosition();
     if (Call<0x46A760, bool>(o)) {  // CGlass::IsObjectGlass: windows break in CGlass, not in ObjectDamage
         if (stage >= 2) Call<0x71BC40>((CEntity*)o, 1000.0f, 0.0f, 0.0f, 0.0f, p.x, p.y, p.z, false);  // WindowRespondsToCollision
-        else Field<uint32_t>(o, 0x140) |= 0x10;  // bHasBrokenGlass: cracked
+        else Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) |= 0x10;  // bHasBrokenGlass: cracked
         return;
     }
     CVector up{0, 0, 1};
@@ -329,7 +329,7 @@ void Scan() {
         t->rot = rot;
         t->speed = ((CPhysical*)o)->MoveSpeed();
         t->turn = ((CPhysical*)o)->TurnSpeed();
-        t->weapon = Field<uint8_t>(o, 0x148);  // m_nLastWeaponDamage
+        t->weapon = Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "LastDamagedWeaponType", 0x148));  // m_nLastWeaponDamage
         t->ref = ref;
         t->updatedMs = t->sentMs = now;
         Send(*t, changed);

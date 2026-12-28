@@ -166,7 +166,7 @@ void SendDamage(uint8_t kind, uint8_t owner, uint16_t netId, int weapon, float d
     if (weapon <= WEAPON_LAST_MELEE) {  // the blow's move here (FightAs there): two bytes an older build leaves unread
         void* intel = hitter && hitter->IsPed() ? ((CPed*)hitter)->Intelligence() : nullptr;
         void* fight = intel ? CallMethod<0x600F30, void*>(intel) : nullptr;  // CPedIntelligence::GetTaskFighting
-        w.U8(fight ? Field<uint8_t>(fight, 0x24) : 0xFF);  // CTaskSimpleFight::m_nComboSet
+        w.U8(fight ? Field<uint8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nComboSet", 0x24)) : 0xFF);  // CTaskSimpleFight::m_nComboSet
         w.U8(fight ? Field<uint8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) : 0xFF);  // m_nCurrentMove
     }
     Net().Send(proto::CH_RELIABLE, w);
@@ -450,18 +450,18 @@ void SendStealth() {
     CPlayerPed* me = FindPlayerPed(0);
     const RemotePlayer* rp = g_stealthVictim != 0xFF ? Players::Instance().Get(g_stealthVictim) : nullptr;
     void* task = StealthTask(me);
-    CPed* target = task ? Field<CPed*>(task, 0x0C) : nullptr;  // m_target: the kill of that copy began
+    CPed* target = task ? Field<CPed*>(task, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_pOtherPed", 0x0C)) : nullptr;  // m_target: the kill of that copy began
     NetPed* np = g_stealthOwner != 0xFF && target ? Peds::Instance().Find(target) : nullptr;
     if (target && rp && rp->ped == target) {
         Writer w(proto::G_STEALTH);
         w.U8(g_stealthVictim);
-        w.U8((uint8_t)Field<int32_t>(task, 0x10));  // m_animGrpId: the knife's
+        w.U8((uint8_t)Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_nAnimGroup", 0x10)));  // m_animGrpId: the knife's
         Net().Send(proto::CH_RELIABLE, w);
         LOGI("Our player knifed player %d from behind: its game plays its part", g_stealthVictim);
     } else if (np && np->owner == g_stealthOwner && np->netId == g_stealthPed) {
         Writer w(proto::G_STEALTH);
         w.U8(kStealthPed);
-        w.U8((uint8_t)Field<int32_t>(task, 0x10));
+        w.U8((uint8_t)Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_nAnimGroup", 0x10)));
         w.U8(np->owner);
         w.U16(np->netId);
         Net().Send(proto::CH_RELIABLE, w);
@@ -768,7 +768,7 @@ void __cdecl HookReportCrime(int type, CEntity* victim, CPed* by) {  // CCrime::
 // for collision proof: the other game's police are copies here, they have it, and the biker our car knocked off cost nothing
 // (found 04.11). The same test, for a copy with its police driver. A mission that gives no stars gives none here.
 void RammedPoliceCopy(CVehicle* v) {
-    if (Field<float>(v, 0xD8) <= 25.0f) return;  // m_fDamageIntensity
+    if (Field<float>(v, GAME_FIELD_OFFSET("CPhysical", "m_fDamageImpulseMagnitude", 0xD8)) <= 25.0f) return;  // m_fDamageIntensity
     NetVehicle* nv = Vehicles::Instance().Find(v);
     CPlayerPed* me = FindPlayerPed(0);
     if (!nv || !Vehicles::Instance().IsMirror(*nv) || !me || !me->InVehicle() || v->Status() == 5 /* STATUS_WRECKED */) return;

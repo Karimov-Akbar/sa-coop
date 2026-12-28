@@ -46,14 +46,14 @@ enum : uint8_t { GARAGE_STORE = 1, GARAGE_KEPT = 2, GARAGE_BRING_OUT = 3, GARAGE
 constexpr size_t kStoredCarSize = 0x40;
 constexpr int kHouses = 20;  // CGarages::aCarsInSafeHouse
 
-uint8_t TypeOf(void* g) { return Field<uint8_t>(g, 0x4C); }  // CGarage::m_nType
+uint8_t TypeOf(void* g) { return Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C)); }  // CGarage::m_nType
 bool IsHideout(uint8_t t) { return (t >= 16 && t <= 18) || (t >= 24 && t <= 32) || (t >= 39 && t <= 42) || t == 45; }
 void* GarageAt(int i) {
     return i >= 0 && i < 50 && i < Ref<int32_t>(kNumGarages) ? (void*)(kGarages + (uintptr_t)i * kGarageSize) : nullptr;
 }
 // for the network: the host's number of it (flow::HostGarage)
 uint8_t IndexOf(void* g) { return (uint8_t)flow::HostGarage((int)(((uintptr_t)g - kGarages) / kGarageSize)); }
-std::string NameOf(void* g) { return std::string(Field<char[8]>(g, 0x44), strnlen(Field<char[8]>(g, 0x44), 8)); }
+std::string NameOf(void* g) { return std::string(Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44)), strnlen(Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44)), 8)); }
 uint8_t* StoreOf(void* g) {  // CGarages::FindSafeHouseIndexForGarageType
     return (uint8_t*)(kStoredCars + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
 }
@@ -147,7 +147,7 @@ std::vector<std::pair<CVehicle*, uint8_t>> PassCopiesAsMission(void* garage) {
 }
 void Unmark(const std::vector<std::pair<CVehicle*, uint8_t>>& marked) {
     for (auto& [v, by] : marked)
-        if (IsVehicleValid(v)) Field<uint8_t>(v, 0x4A4) = by;
+        if (IsVehicleValid(v)) Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "VehicleCreatedBy", 0x4A4)) = by;
 }
 
 // What CGarage::StoreAndRemoveCarsForThisHideOut would put away of ours goes to the host's store as the store's own
@@ -511,8 +511,8 @@ bool Theirs(void* g, uint8_t from) {
     // Pay 'n' Spray resprayed the copy and took the passenger's $100 too, its bomb shop armed it for $500
     if (car && Inside(g, car->GetPosition())) return car->Driver() != FindPlayerPed(0);
     if (theyRide && !theyOut && Inside(g, rp->state.pos)) return true;
-    CVector c{(Field<float>(g, 0x28) + Field<float>(g, 0x2C)) / 2, (Field<float>(g, 0x30) + Field<float>(g, 0x34)) / 2,
-              Field<float>(g, 0x08)};  // the middle of its box (m_fLeftCoord..m_fBackCoord), on the floor
+    CVector c{(Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MinX", 0x28)) + Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MaxX", 0x2C))) / 2, (Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MinY", 0x30)) + Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MaxY", 0x34))) / 2,
+              Field<float>(g, GAME_FIELD_OFFSET("CGarage", "BaseZ", 0x08))};  // the middle of its box (m_fLeftCoord..m_fBackCoord), on the floor
     float mine = me->AreaCode() ? 1e9f : (me->GetPosition() - c).Length();
     float theirs = theyOut ? 1e9f : (rp->state.pos - c).Length();
     if (mine > 30.0f || theirs > 30.0f) return theirs <= 30.0f;
@@ -542,8 +542,8 @@ bool OtherPlayerAt(void* g) {
 }
 void HideoutUpdate(void* g, void* edx, int id) {
     if (Net().Online() && Net().IsHost()) SendCount(g);
-    uint8_t& state = Field<uint8_t>(g, 0x4D);  // CGarage::m_nDoorState
-    uint8_t& flags = Field<uint8_t>(g, 0x4E);
+    uint8_t& state = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "State", 0x4D));  // CGarage::m_nDoorState
+    uint8_t& flags = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Flags", 0x4E));
     bool theirs = Net().Online() && core::IsPlayerReady() && !(flags & kGarageInactive) && OtherPlayerAt(g);
     Door& d = g_doors[id];
     if (theirs != d.forOther) LOGI("Garage %s: %s", NameOf(g).c_str(), theirs ? "open for the other player too" : "ours alone again");
@@ -552,7 +552,7 @@ void HideoutUpdate(void* g, void* edx, int id) {
     uint8_t was = state;
     g_origGarageUpdate(g, edx, id);
     if (!theirs) {  // lifted for the other player while shut: down again (shut, the game leaves the door where it is)
-        if (d.lifted && state == STATE_CLOSED && Field<float>(g, 0x38) > 0.0f) CallMethod<0x44A750, bool>(g);  // CGarage::SlideDoorClosed
+        if (d.lifted && state == STATE_CLOSED && Field<float>(g, GAME_FIELD_OFFSET("CGarage", "Openness", 0x38)) > 0.0f) CallMethod<0x44A750, bool>(g);  // CGarage::SlideDoorClosed
         else d.lifted = false;
         return;
     }
@@ -565,7 +565,7 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
     if (id >= 0 && id < kMaxGarages && IsHideout(TypeOf(g))) return HideoutUpdate(g, edx, id);
     if (id < 0 || id >= kMaxGarages || !DoorShared(TypeOf(g))) return g_origGarageUpdate(g, edx, id);
     Door& d = g_doors[id];
-    uint8_t& state = Field<uint8_t>(g, 0x4D);  // CGarage::m_nDoorState
+    uint8_t& state = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "State", 0x4D));  // CGarage::m_nDoorState
     bool on = Net().Online() && core::IsPlayerReady();
     // the player whose game moves its own door (not following) and whose garage it is now
     uint8_t remote = DOOR_NONE;
@@ -587,7 +587,7 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
         }
         if (remote == DOOR_OPEN ? state != STATE_OPEN : state != STATE_CLOSED)
             state = remote == DOOR_OPEN ? STATE_OPENING : STATE_CLOSING;
-        uint8_t& type = Field<uint8_t>(g, 0x4C);
+        uint8_t& type = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C));
         uint8_t own = type;
         type = 19;  // GARAGE_SCRIPT_CONTROLLED: its Update only slides the door
         g_origGarageUpdate(g, edx, id);

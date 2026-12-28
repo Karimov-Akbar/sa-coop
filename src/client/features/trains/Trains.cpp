@@ -41,7 +41,7 @@ constexpr float kSendWithin = 300.0f;  // a train is sent this near another play
 
 float& Speed(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "LinearSpeed", 0x5A4)); }         // CTrain::m_fTrainSpeed
 float& RailDistance(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "PositionOnTrack", 0x5A8)); }  // CTrain::m_fCurrentRailDistance
-uint16_t Flags(CVehicle* t) { return Field<uint16_t>(t, 0x5B8); }
+uint16_t Flags(CVehicle* t) { return Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)); }
 int8_t Track(CVehicle* t) { return Field<int8_t>(t, 0x5C0); }
 CVehicle* NextCarriage(CVehicle* t) { return Field<CVehicle*>(t, 0x5D4); }
 
@@ -229,7 +229,7 @@ void SendDriven() {
 
 void ForgetDriven() {  // our trains are their own again
     for (auto& [t, d] : g_driven)
-        if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, 0x5B8) &= ~kMissionTrain;
+        if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)) &= ~kMissionTrain;
     g_driven.clear();
     g_entering = nullptr;
 }
@@ -403,11 +403,11 @@ public:
             CVehicle* t = it->first;
             Driven& d = it->second;
             if (!IsEngine(t) || NowMs() - d.ms > 1000) {
-                if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, 0x5B8) &= ~kMissionTrain;
+                if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)) &= ~kMissionTrain;
                 it = g_driven.erase(it);
                 continue;
             }
-            Field<uint16_t>(t, 0x5B8) |= kMissionTrain;
+            Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)) |= kMissionTrain;
             Speed(t) = d.speed;
             RailDistance(t) = d.rail + d.speed * (float)(NowMs() - d.ms) / 20.0f;
             ++it;
