@@ -58,10 +58,12 @@ bool Modern() { return g_modern; }
 
 const GameTarget* Target() { return g_target; }
 
-uintptr_t Resolve(uintptr_t legacyAddress) {
-    if (!g_modern) return legacyAddress;
-    if (legacyAddress > 0xFFFFFFFFu) return 0;
-    auto it = g_byKey.find((uint32_t)legacyAddress);
+uintptr_t Resolve(uintptr_t address) {
+    if (!g_modern) return address;
+    // A value above 32 bits is already a pointer in the modern process (e.g. an addr:: global resolved once and
+    // used with Ref/Field), not a legacy address key.
+    if (address > 0xFFFFFFFFu) return address;
+    auto it = g_byKey.find((uint32_t)address);
     return it == g_byKey.end() ? 0 : it->second;
 }
 
