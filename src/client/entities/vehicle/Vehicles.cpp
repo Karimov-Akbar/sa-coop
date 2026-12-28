@@ -935,24 +935,24 @@ void ApplyParts(CVehicle* v, const VehicleState& st) {
     // a plane's gear (CPlane::SetGearUp) or a tank's turret into a bike or a boat
     int type = v->VehicleSubClass(), model = v->ModelIndex();
     if ((st.extras & VehicleState::X_BIKE) && (type == VEHICLE_TYPE_BIKE || type == VEHICLE_TYPE_BMX)) {
-        Field<float>(v, 0x648) = Field<float>(v, 0x64C) = st.lean;  // LeanAngle, DesiredLeanAngle: as its owner shows it
-        Field<float>(v, 0x650) = st.leanFwd;                          // LeanFwd
+        Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fLeanAngle", 0x08)) = Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fDesiredLeanAngle", 0x0C)) = st.lean;  // LeanAngle, DesiredLeanAngle: as its owner shows it
+        Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fLeanFwd", 0x10)) = st.leanFwd;                          // LeanFwd
         // its rider stands up on the pedals as the owner's does: the copy's status counts no taps, it only sat (#9).
         // A motorbike (CBike) has no such field: the object ends before it
-        if (type == VEHICLE_TYPE_BMX) Field<float>(v, 0x818) = (st.flags & VehicleState::F_SPRINT) ? 10.0f : 0.0f;
+        if (type == VEHICLE_TYPE_BMX) Field<float>(v, GAME_FIELD_OFFSET("CBmx", "m_fControlPedaling", 0x818)) = (st.flags & VehicleState::F_SPRINT) ? 10.0f : 0.0f;
     }
     if ((st.extras & VehicleState::X_MISC) && (type <= VEHICLE_TYPE_PLANE || type == VEHICLE_TYPE_TRAILER))
-        Field<uint16_t>(v, 0x86C) = st.misc;
+        Field<uint16_t>(v, GAME_FIELD_OFFSET("CAutomobile", "m_nSuspensionHydraulics", 0x86C)) = st.misc;
     if ((st.extras & VehicleState::X_GEAR) && type == VEHICLE_TYPE_PLANE) {
-        float& gear = Field<float>(v, 0x9CC);
+        float& gear = Field<float>(v, GAME_FIELD_OFFSET("CPlane", "m_fLGearAngle", 0x9CC));
         if (st.gear >= 1.0f && gear < 1.0f) CallMethod<0x6CAC20>(v);         // CPlane::SetGearUp: no wheels
         else if (st.gear == 0.0f && gear != 0.0f) CallMethod<0x6CAC70>(v);  // CPlane::SetGearDown
         gear = st.gear;
-        Field<float>(v, 0x994) = std::clamp(st.gas - st.brake, -1.0f, 1.0f);  // m_fAccelerationBreakStatus: jet flames
+        Field<float>(v, GAME_FIELD_OFFSET("CPlane", "m_fThrottleControl", 0x994)) = std::clamp(st.gas - st.brake, -1.0f, 1.0f);  // m_fAccelerationBreakStatus: jet flames
     }
     if ((st.extras & VehicleState::X_TURRET) && (model == 432 || model == 601 || model == 407)) {
-        Field<float>(v, 0x94C) = st.turretYaw;
-        Field<float>(v, 0x950) = st.turretPitch;
+        Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunOrientation", 0x94C)) = st.turretYaw;
+        Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunElevation", 0x950)) = st.turretPitch;
     }
 }
 
@@ -976,7 +976,7 @@ void ApplyHydraulics(CVehicle* v, const VehicleState& st) {
     }
     bool active = st.misc != 0 || wheel[0] + wheel[1] + wheel[2] + wheel[3] > 0.0f;
     int8_t slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // CVehicle::m_vehicleSpecialColIndex
-    if (active && slot < 0 && CallMethod<0x6DF3D0, bool>(v)) slot = Field<int8_t>(v, 0x48B);  // GetSpecialColModel
+    if (active && slot < 0 && CallMethod<0x6DF3D0, bool>(v)) slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // GetSpecialColModel
     if (slot >= 0 && slot < 4) memcpy((void*)(0xC1CB60 + (uintptr_t)slot * 0x28 + 0x18), wheel, sizeof(wheel));
 }
 
@@ -1121,7 +1121,7 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     v->SetEngineOn((st.flags & VehicleState::F_ENGINE) != 0);
     v->SetSiren((st.flags & VehicleState::F_SIREN) != 0);
     int16_t alarm = Field<int16_t>(v, GAME_FIELD_OFFSET("CVehicle", "CarAlarmState", 0x45C));  // CVehicle::m_nAlarmState: a car alarm keeps its time in the horn counter
-    if (alarm == 0 || alarm == -1) Field<uint32_t>(v, 0x514) = (st.flags & VehicleState::F_HORN) ? 1 : 0;  // the siren's yelp asks it
+    if (alarm == 0 || alarm == -1) Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_cHorn", 0x514)) = (st.flags & VehicleState::F_HORN) ? 1 : 0;  // the siren's yelp asks it
     ApplyParts(v, st);
     ApplyHydraulics(v, st);
 }

@@ -400,7 +400,7 @@ void ApplyRopes() {
         }
         bool gone = NowMs() - want.ms > 6000;
         if (holder && (key & kRopeVehicle)) {
-            uint8_t& winch = Field<uint8_t>(holder, 0x4A8);  // CVehicle::m_ropeType, bits 5-6
+            uint8_t& winch = Field<uint8_t>(holder, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8));  // CVehicle::m_ropeType, bits 5-6
             if (!gone && !((winch >> 5) & 3)) {
                 CallMethod<0x6D3B60>(holder, type);  // CVehicle::InitWinch, as ATTACH_WINCH_TO_HELI does
                 want.winchGiven = true;
@@ -424,8 +424,8 @@ void ApplyRopes() {
             if (want.hold != kNothing && !want.hung) {
                 // as CRope::Update picks a car up: one a mission marked so (WINCH_CAN_PICK_VEHICLE_UP), not burnt out
                 // (bRenderScorched), with no winch of its own
-                bool may = ours && (Field<uint8_t>(ours, 0x42D) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
-                           !(Field<uint8_t>(ours, 0x4A8) & 0x60);
+                bool may = ours && (Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x5) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
+                           !(Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60);
                 if (may) {
                     CallMethod<0x5569C0>((void*)rope, (CEntity*)ours);  // CRope::PickUpObject
                     ours->PhysicalFlags() |= CPhysical::PF_CARRIED_BY_ROPE;  // as CRope::Update's own pick up marks it
@@ -497,7 +497,7 @@ void WinchHint() {
     static CVehicle* told = nullptr;
     CPlayerPed* me = FindPlayerPed(0);
     CVehicle* v = me && me->InVehicle() ? me->Vehicle() : nullptr;
-    if (!v || v->Driver() != me || v == told || !(Field<uint8_t>(v, 0x4A8) & 0x60) || !HostMissionRecent(0)) return;
+    if (!v || v->Driver() != me || v == told || !(Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60) || !HostMissionRecent(0)) return;
     told = v;
     const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, "WINCH_V");  // CText::Get
     if (text && *text) Cmd(0x03E5).S8("WINCH_V").Run();  // PRINT_HELP
