@@ -20,6 +20,7 @@ const Entry kCatalog[] = {
 #include "shared/game/CatalogData.inc"
 };
 
+GameTarget g_targetStorage;  // Install() copies the target here: callers often pass a stack local
 const GameTarget* g_target = nullptr;
 bool g_modern = false;
 std::unordered_map<uint32_t, uintptr_t> g_byKey;
@@ -28,14 +29,15 @@ std::unordered_map<uint32_t, uintptr_t> g_byKey;
 
 Stats Install(const GameTarget& target) {
     Clear();
-    g_target = &target;
-    g_modern = target.Modern();
+    g_targetStorage = target;
+    g_target = &g_targetStorage;
+    g_modern = g_target->Modern();
     Stats stats;
     stats.entries = sizeof(kCatalog) / sizeof(kCatalog[0]);
     if (!g_modern) return stats;
     g_byKey.reserve(stats.entries * 2 + 16);
     for (const Entry& e : kCatalog) {
-        uintptr_t address = target.Sym(e.symbol);
+        uintptr_t address = g_target->Sym(e.symbol);
         if (address) {
             g_byKey.emplace(e.legacy, address);
             ++stats.resolved;
@@ -50,6 +52,7 @@ Stats Install(const GameTarget& target) {
 
 void Clear() {
     g_target = nullptr;
+    g_targetStorage = GameTarget{};
     g_modern = false;
     g_byKey.clear();
 }
