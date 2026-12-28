@@ -152,7 +152,7 @@ bool Quitting() {
 #ifdef _WIN64
     return false;  // TODO(x64): read the game's quit flag once addresses come from the build's symbols
 #else
-    return *(volatile uint8_t*)0xC17050 != 0;
+    return game::RsGlobalQuit() != 0;
 #endif
 }
 
@@ -324,7 +324,7 @@ DWORD WINAPI HangThread(void*) {
         if (++still >= g_hangSeconds && !reported) {
             reported = true;
             // a minimized game waits in WinMain's loop and draws no frames: no hang, though it looked like one (#97)
-            uintptr_t ps = *(const uintptr_t*)0xC17054;  // RsGlobal.ps, its window first
+            uintptr_t ps = (uintptr_t)game::RsGlobalPs();  // RsGlobal.ps, its window first
             HWND window = ps ? *(const HWND*)ps : nullptr;
             bool minimized = window && IsIconic(window);
             DumpThread(g_mainThreadId, minimized ? "not responding (its window minimized)" : "not responding", !minimized);

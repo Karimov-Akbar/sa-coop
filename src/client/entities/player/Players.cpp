@@ -897,7 +897,7 @@ void DrawArrows() {
     CPlayerPed* me = FindPlayerPed(0);
     if (!Arrows() || !Net().Online() || !me) return;
     // SCREEN_STRETCH_X(5), RsGlobal.maximumWidth: smaller than CJ's own arrow (8), which it looked bigger than (27.10)
-    uint32_t size = (uint32_t)(Ref<int32_t>(0xC17044) / 640.0f * 5.0f);
+    uint32_t size = (uint32_t)(game::ScreenWidth() / 640.0f * 5.0f);
     bool topDown = Ref<uint16_t>(0xB6F1A8 + Ref<uint8_t>(0xB6F081) * 0x238u) == 1;  // TheCamera's active cam: MODE_TOPDOWN
     for (auto& [id, rp] : Players::Instance().All()) {
         if (!rp.blip || !rp.ped || !IsPedValid(rp.ped) || rp.ped->AreaCode() != PlayerArea(me)) continue;

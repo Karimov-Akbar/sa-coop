@@ -246,9 +246,9 @@ int __cdecl HookSelectDevice() {
             // with the requested window size
             int w = vm0.width, h = vm0.height;
             if (game::Call<0x7F2D50, int>(0)) {  // RwEngineSetVideoMode(0)
-                game::Ref<int32_t>(0xC17044) = w;  // RsGlobal.maximumWidth
-                game::Ref<int32_t>(0xC17048) = h;  // RsGlobal.maximumHeight
-                void* ps = game::Ref<void*>(0xC17054);
+                game::ScreenWidthRef() = w;  // RsGlobal.maximumWidth
+                game::ScreenHeightRef() = h;  // RsGlobal.maximumHeight
+                void* ps = game::RsGlobalPs();
                 if (ps) game::Field<int32_t>(ps, 8) = 0;  // psGlobal.fullScreen = FALSE
                 if (HWND hwnd = (HWND)game::GameWindow()) AdjustWindow(hwnd, w, h);
                 LOGI("Windowed mode %dx%d", w, h);
@@ -1269,7 +1269,7 @@ void ApplyWindowPlacement() {
             GetWindowRect(hwnd, &wr);
             LOGD("window: rect %ld,%ld %ldx%ld client %ldx%ld style %08lX RsGlobal %dx%d fullScreen %d",
                  wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top, rc.right, rc.bottom, style,
-                 game::ScreenWidth(), game::ScreenHeight(), game::Field<int32_t>(game::Ref<void*>(0xC17054), 8));
+                 game::ScreenWidth(), game::ScreenHeight(), game::Field<int32_t>(game::RsGlobalPs(), GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)));
         }
     }
     if (Cfg().windowedStrict) {

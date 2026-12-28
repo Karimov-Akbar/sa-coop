@@ -559,12 +559,16 @@ inline bool IsForeground() { return Ref<uint8_t>(addr::ForegroundApp) != 0; }
 
 // RsGlobal.ps->window (HWND). RsGlobal: appName(0) maximumWidth(4) maximumHeight(8) frameLimit(C)
 // quit(10) ps(14). PsGlobalType: window(0).
+inline void*& RsGlobalPs() { return Ref<void*>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "ps", 0x14)); }
+inline int32_t& ScreenWidthRef() { return Ref<int32_t>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "screenWidth", 0x04)); }
+inline int32_t& ScreenHeightRef() { return Ref<int32_t>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "screenHeight", 0x08)); }
+inline uint8_t& RsGlobalQuit() { return Ref<uint8_t>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "quit", 0x10)); }
 inline void* GameWindow() {
-    void* ps = Ref<void*>(addr::RsGlobal + 0x14);
+    void* ps = RsGlobalPs();
     return ps ? Ref<void*>((uintptr_t)ps) : nullptr;
 }
-inline int ScreenWidth() { return Ref<int32_t>(0xC17044); }   // RsGlobal.maximumWidth
-inline int ScreenHeight() { return Ref<int32_t>(0xC17048); }  // RsGlobal.maximumHeight
+inline int ScreenWidth() { return ScreenWidthRef(); }   // RsGlobal.maximumWidth
+inline int ScreenHeight() { return ScreenHeightRef(); }  // RsGlobal.maximumHeight
 
 // TheCamera (CCamera @0xB6F028) and its active CCam (0x238 bytes each, array at +0x174)
 namespace cam {

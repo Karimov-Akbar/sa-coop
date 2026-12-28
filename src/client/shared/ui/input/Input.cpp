@@ -75,7 +75,7 @@ void Input::SetKeyboardCapture(bool on) {
 // Ours then moves by the game's own reading of the mouse. Taking the game's device into the shared mode while ours was out
 // and back left it unacquired: the camera stood still after the window closed, and after joining, till an alt-tab.
 static bool GameMouseExclusive() {
-    auto* ps = game::Ref<uint8_t*>(0xC17054);  // RsGlobal.ps
+    auto* ps = game::RsGlobalPs();  // RsGlobal.ps
     return ps && game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)) && !game::Ref<uint8_t>(0xBA67A4);  // fullScreen, no menu of the game's
 }
 

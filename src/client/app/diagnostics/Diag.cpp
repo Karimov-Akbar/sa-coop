@@ -33,7 +33,7 @@ int __cdecl HookRsEventHandler(int ev, void* param) {
     // rsIDLE (26) and rsFRONTENDIDLE (27) fire every frame; log only the rare events
     if (g_eventLogBudget > 0 && ev != 26 && ev != 27) {
         --g_eventLogBudget;
-        LOGD("RsEventHandler(%d) -> %d (quit=%d)", ev, r, game::Ref<uint8_t>(0xC17050));
+        LOGD("RsEventHandler(%d) -> %d (quit=%d)", ev, r, game::RsGlobalQuit());
     }
     return r;
 }
@@ -168,7 +168,7 @@ struct Reg {
 }  // namespace
 
 void LogShutdownState() {
-    LOGI("Process detach: gGameState=%d RsGlobal.quit=%d", game::GameState(), game::Ref<uint8_t>(0xC17050));
+    LOGI("Process detach: gGameState=%d RsGlobal.quit=%d", game::GameState(), game::RsGlobalQuit());
 }
 
 }  // namespace coop
