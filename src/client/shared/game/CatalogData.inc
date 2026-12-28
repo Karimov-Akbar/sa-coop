@@ -386,6 +386,7 @@
 {0x00BB4A70u, "?nNoTempObjects@CObject@@2GA"},  // auto
 {0x00C098E0u, "?ms_activeGroups@CPedGroups@@2PA_NA"},  // auto
 {0x00C09920u, "?ms_groups@CPedGroups@@2PAVCPedGroup@@A"},  // auto
+{0x00C0B1E8u, "?ms_scriptedTasks@CPedScriptedTaskRecord@@2PAVCPedScriptedTaskRecordData@@A"},  // catalog_manual.tsv
 {0x00C0EC23u, "?m_CountDownToPedsAtStart@CPopulation@@2EA"},  // auto
 {0x00C1B340u, "?Get@CText@@QEAAPEADPEBD@Z"},  // auto
 {0x00C1C990u, "?HeliSearchLights@CHeli@@2PAUHeliSearchLight@@A"},  // auto

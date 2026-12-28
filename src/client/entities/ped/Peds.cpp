@@ -122,9 +122,9 @@ void ReadState(Reader& r, PedSyncState& s) {
 bool WalkGroupReady(int group) {
     if (group < 0 || group >= (int)Ref<uint32_t>(0xB4EA28)) return false;  // CAnimManager::ms_numAnimAssocDefinitions
     uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;    // ms_aAnimAssocGroups
-    uintptr_t block = Ref<uintptr_t>(g + 0x00);                           // CAnimBlendAssocGroup::m_pAnimBlock
-    if (!block || !Ref<void*>(g + 0x04)) return false;                    // its associations not made yet
-    if (Ref<uint8_t>(block + 0x10)) return true;                          // CAnimBlock::bLoaded
+    uintptr_t block = Ref<uintptr_t>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_pAnimBlock", 0x00));                           // CAnimBlendAssocGroup::m_pAnimBlock
+    if (!block || !Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04))) return false;                    // its associations not made yet
+    if (Ref<uint8_t>(block + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10))) return true;                          // CAnimBlock::bLoaded
     RequestModel(IfpBase() + (int)((block - AnimBlocksTable()) / 0x20), 2);
     return false;
 }
@@ -251,7 +251,7 @@ void* FindPlaying(CPed* ped, int block, uint32_t key) {
 // done with it. With all of them taken the game writes the new one in front of the array and crashes later. When
 // that happens, finished records are let go first; failing that, one record goes (a script may then see that ped's
 // task as over) and the log tells which commands hold them.
-constexpr uintptr_t kTaskRecords = 0xC0B1E8;  // 20 bytes each: opcode, event, task, ped, status
+uintptr_t TaskRecords() { return (uintptr_t)game::ResolveKey(0xC0B1E8); }  // ms_scriptedTasks
 using VacantSlotFn = int(__cdecl*)();
 VacantSlotFn g_origVacantSlot = nullptr;
 int __cdecl HookGetVacantSlot() {
@@ -265,15 +265,15 @@ int __cdecl HookGetVacantSlot() {
         std::map<int, int> byOpcode;
         int mirrors = 0;
         for (int k = 0; k < 128; ++k) {
-            uintptr_t r = kTaskRecords + (uintptr_t)k * 20;
+            uintptr_t r = TaskRecords() + (uintptr_t)k * GAME_CLASS_SIZE("CPedScriptedTaskRecordData", 20);
             ++byOpcode[Ref<int32_t>(r)];
-            if (CPed* p = Ref<CPed*>(r + 0x0C); p && Peds::Instance().Find(p) && Peds::Instance().Find(p)->owner != Net().MyId()) ++mirrors;
+            if (CPed* p = Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)); p && Peds::Instance().Find(p) && Peds::Instance().Find(p)->owner != Net().MyId()) ++mirrors;
         }
         std::string s;
         for (auto& [op, n] : byOpcode) s += Format(" %04X:%d", op & 0xFFFF, n);
         LOGW("All 128 scripted task records are taken (%d by mirrored peds), by opcode:%s", mirrors, s.c_str());
     }
-    CallMethod<0x608350>((void*)kTaskRecords);  // CPedScriptedTaskRecordData::Flush
+    CallMethod<0x608350>((void*)TaskRecords());  // CPedScriptedTaskRecordData::Flush
     return 0;
 }
 
@@ -281,8 +281,8 @@ int __cdecl HookGetVacantSlot() {
 // out where its collision is not loaded). Another one would only take another record.
 bool TaskPending(CPed* ped) {
     for (int k = 0; k < 128; ++k) {
-        uintptr_t r = kTaskRecords + (uintptr_t)k * 20;
-        if (Ref<CPed*>(r + 0x0C) == ped && Ref<void*>(r + 0x04)) return true;  // m_ped, m_event
+        uintptr_t r = TaskRecords() + (uintptr_t)k * GAME_CLASS_SIZE("CPedScriptedTaskRecordData", 20);
+        if (Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)) == ped && Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pEvent", 0x04))) return true;  // m_ped, m_event
     }
     return false;
 }

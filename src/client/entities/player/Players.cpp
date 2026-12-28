@@ -1121,7 +1121,7 @@ void FillCommon(OnFootState& st, CPlayerPed* me) {
     c.beta = cam::Beta();
     c.lookPitch = me->PlayerData() ? me->LookPitch() : 0.0f;
     c.useMouse3rd = cam::UseMouse3rdPerson() != 0;
-    const auto* look = (const uint8_t*)(cam::Active() + 0x08);  // CCam::m_bLookingLeft, m_bLookingRight
+    const auto* look = (const uint8_t*)(cam::Active() + GAME_FIELD_OFFSET("CCam", "LookingLeft", 0x08));  // CCam::m_bLookingLeft, m_bLookingRight
     c.lookLeft = look[0] != 0, c.lookRight = look[1] != 0;
     c.driveByOff = !Field<uint8_t>(PlayerInfo(0), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153));  // CPlayerInfo::m_bCanDoDriveBy
     c.chairX = cam::CrosshairMultX();
@@ -2819,7 +2819,7 @@ void Players::TakeWheelForScript(CPlayerPed* me) {
     for (const auto& [id, rp] : m_remote)
         if (rp.hasState && NowMs() - rp.stateRecvMs < 1500 && rp.mode == RemotePlayer::Mode::Driver && rp.vehNetId == nv->netId)
             return;
-    Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x2) |= 2;  // CVehicle::bHasBeenOwnedByPlayer: else the seat reports a car theft on us (0x64BBBA)
+    Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) |= 2;  // CVehicle::bHasBeenOwnedByPlayer: else the seat reports a car theft on us (0x64BBBA)
     CallMethod<0x6D1610>(v, (CPed*)me);  // CVehicle::RemovePassenger
     alignas(4) uint8_t set[0x1C];
     CallMethod<0x6470E0>((void*)set, v, (void*)nullptr);  // CTaskSimpleCarSetPedInAsDriver
@@ -2893,7 +2893,7 @@ void Players::SendLocalState() {
     c.beta = cam::Beta();
     c.lookPitch = me->PlayerData() ? me->LookPitch() : 0.0f;
     c.useMouse3rd = cam::UseMouse3rdPerson() != 0;
-    const auto* look = (const uint8_t*)(cam::Active() + 0x08);  // CCam::m_bLookingLeft, m_bLookingRight
+    const auto* look = (const uint8_t*)(cam::Active() + GAME_FIELD_OFFSET("CCam", "LookingLeft", 0x08));  // CCam::m_bLookingLeft, m_bLookingRight
     c.lookLeft = look[0] != 0, c.lookRight = look[1] != 0;
     c.driveByOff = !Field<uint8_t>(PlayerInfo(0), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153));  // CPlayerInfo::m_bCanDoDriveBy
     c.chairX = cam::CrosshairMultX();

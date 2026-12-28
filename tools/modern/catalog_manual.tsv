@@ -118,3 +118,4 @@
 0x00B4EA34	?ms_aAnimAssocGroups@CAnimManager@@1PEAVCAnimBlendAssocGroup@@EA	# CAnimManager::ms_aAnimAssocGroups
 0x008AA5A8	?ms_aAnimAssocDefinitions@CAnimManager@@1PAUAnimAssocDefinition@1@A	# CAnimManager::ms_aAnimAssocDefinitions
 0x0096C024	?NumGarages@CGarages@@2IA	# CGarages::NumGarages
+0x00C0B1E8	?ms_scriptedTasks@CPedScriptedTaskRecord@@2PAVCPedScriptedTaskRecordData@@A	# CPedScriptedTaskRecord::ms_scriptedTasks
