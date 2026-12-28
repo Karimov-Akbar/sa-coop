@@ -34,7 +34,7 @@ enum : uint8_t { ON_SPOT = 0, ON_VEHICLE = 1, ON_PED = 2, ON_PLAYER = 3 };
 
 uintptr_t Fire(int i) { return kFireManager + (uintptr_t)i * 0x28; }
 bool Active(uintptr_t f) { return Ref<uint8_t>(f) & 1; }
-CEntity* Target(uintptr_t f) { return Ref<CEntity*>(f + 0x10); }
+CEntity* Target(uintptr_t f) { return Ref<CEntity*>(f + GAME_FIELD_OFFSET("CFire", "m_pEntityOnFire", 0x10)); }
 
 struct Sent {
     uint16_t id;
@@ -74,7 +74,7 @@ uint64_t g_scanMs = 0;
 // and a fire of this game taken for the copy was never sent, and the owner's FIRE_STOP put it out.
 bool Burns(const Copy& c) {
     if (!Active(c.fire) || Target(c.fire) != c.target) return false;
-    return c.target || (Ref<CVector>(c.fire + 0x04) - c.at).Length() < 0.5f;
+    return c.target || (Ref<CVector>(c.fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04)) - c.at).Length() < 0.5f;
 }
 
 bool IsCopy(uintptr_t f) {
@@ -153,14 +153,14 @@ void Scan() {
         // the owner in its top bits, as a vehicle's: the copies of two players' fires are kept by the id alone
         uint16_t id = sent != g_sent.end() ? sent->second.id : (uint16_t)(((Net().MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
         g_sent[f] = {id, target};
-        CVector pos = Ref<CVector>(f + 0x04);
+        CVector pos = Ref<CVector>(f + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04));
         Writer w(proto::G_FIRE);
         w.U8(FIRE_START);
         w.U16(id);
         w.U8(kind);
         w.U16(entityId);
         w.Vec({pos.x, pos.y, pos.z});
-        w.F32(Ref<float>(f + 0x1C));  // m_fStrength
+        w.F32(Ref<float>(f + GAME_FIELD_OFFSET("CFire", "m_Strength", 0x1C)));  // m_fStrength
         w.U8(script && kind == ON_VEHICLE ? 1 : 0);  // START_CAR_FIRE (the fire job's burning car)
         Net().Send(proto::CH_RELIABLE, w);
         LOGD("Fire %04X sent (on %d %04X)", id, kind, entityId);
@@ -174,8 +174,8 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
         fire = CallMethod<0x539F00, uintptr_t>((void*)kFireManager, pos.x, pos.y, pos.z, strength, (uint8_t)1,
                                                 (CEntity*)nullptr, (uint32_t)600000, (int8_t)0, (uint8_t)1);
         if (fire && strength > 1.0f) {  // it lights every fire at strength 1 (CFire::Start): a mission's big fire too
-            Ref<float>(fire + 0x1C) = strength;
-            CVector at = Ref<CVector>(fire + 0x04);
+            Ref<float>(fire + GAME_FIELD_OFFSET("CFire", "m_Strength", 0x1C)) = strength;
+            CVector at = Ref<CVector>(fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04));
             CallMethod<0x539360>((void*)fire, &at, (void*)nullptr);  // CFire::CreateFxSysForStrength
         }
     } else {
@@ -204,7 +204,7 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
     if (!fire) return;
     bool scripts = script && kind == ON_VEHICLE;
     int relit = g_copies.count(id) ? g_copies[id].relit : 0;
-    g_copies[id] = {fire, from, Target(fire), Ref<CVector>(fire + 0x04), scripts, entityId, relit, NowMs()};
+    g_copies[id] = {fire, from, Target(fire), Ref<CVector>(fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04)), scripts, entityId, relit, NowMs()};
     LOGD("Fire %04X lit (on %d %04X%s)", id, kind, entityId, scripts ? ", a script's" : "");
 }
 
@@ -353,7 +353,7 @@ void DropCharges(CEntity* creator, const CVector& at, float within) {
     for (int i = 0; i < 32; ++i) {
         uintptr_t info = kProjectileInfos + (uintptr_t)i * 0x24;
         auto* obj = Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4);
-        if (obj && Ref<int32_t>(info) == WEAPON_SATCHEL && Ref<uint8_t>(info + 0x10) && Ref<CEntity*>(info + 4) == creator &&
+        if (obj && Ref<int32_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_eProjectileType", 0x00)) == WEAPON_SATCHEL && Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) && Ref<CEntity*>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_pEntProjectileOwner", 0x04)) == creator &&
             (obj->GetPosition() - at).Length() <= within)
             Call<0x739A40, bool>(obj);  // CProjectileInfo::RemoveIfThisIsAProjectile
     }
@@ -368,20 +368,20 @@ void __cdecl HookUseDetonator(CEntity* user) {
     uint32_t others = 0;
     for (int i = 0; i < 32; ++i) {
         uintptr_t info = kProjectileInfos + (uintptr_t)i * 0x24;
-        if (Ref<int32_t>(info) == WEAPON_SATCHEL && Ref<uint8_t>(info + 0x10) && Ref<CEntity*>(info + 4) != user) {
+        if (Ref<int32_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_eProjectileType", 0x00)) == WEAPON_SATCHEL && Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) && Ref<CEntity*>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_pEntProjectileOwner", 0x04)) != user) {
             others |= 1u << i;
-            Ref<uint8_t>(info + 0x10) = 0;  // m_bActive: passed over this once
+            Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 0;  // m_bActive: passed over this once
         }
     }
     g_origUseDetonator(user);
     for (int i = 0; i < 32; ++i)
-        if (others & (1u << i)) Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * 0x24 + 0x10) = 1;
+        if (others & (1u << i)) Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 1;
 }
 
 uint32_t ActiveProjectiles() {
     uint32_t mask = 0;
     for (int i = 0; i < 32; ++i)
-        if (Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * 0x24 + 0x10)) mask |= 1u << i;
+        if (Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10))) mask |= 1u << i;
     return mask;
 }
 CPhysical* NewProjectile(uint32_t before) {
@@ -478,7 +478,7 @@ void HandleProjectile(uint8_t from, Reader& r) {
     // 0x738F3D), and the copy of the thrower can be deleted before the charge: a copy never looks
     if (weapon == WEAPON_SATCHEL)
         for (int i = 0; i < 32; ++i)
-            if (Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4) == obj) Ref<uint32_t>(kProjectileInfos + (uintptr_t)i * 0x24 + 0x0C) = 0;
+            if (Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4) == obj) Ref<uint32_t>(kProjectileInfos + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_fTimeExpires", 0x0C)) = 0;
     LOGD("Projectile of player %d thrown (weapon %d, by %d %04X)", from, weapon, kind, id);
 }
 

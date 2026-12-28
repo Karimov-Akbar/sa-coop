@@ -46,11 +46,11 @@ bool PathsInPlace() {
     return ok;
 }
 
-uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(kPaths + 0x804 + area * 4); }  // CPathFind::m_pPathNodes
+uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(kPaths + GAME_FIELD_OFFSET("CPathFind", "pNodes", 0x804) + area * sizeof(void*)); }  // CPathFind::m_pPathNodes
 // a node of a loaded area (CPathNode, 0x1C bytes), or null
 const uint8_t* Node(uint32_t a) {
     uint32_t area = a & 0xFFFF, id = a >> 16;
-    if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(kPaths + 0xFA4 + area * 4)) return nullptr;  // m_anNumNodes
+    if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "NumNodes", 0xFA4) + area * 4)) return nullptr;  // m_anNumNodes
     return AreaNodes(area) + id * 0x1C;
 }
 CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, 0x08) / 8.0f, Field<int16_t>(n, 0x0A) / 8.0f}; }
@@ -63,7 +63,7 @@ uint32_t Nearest(CVector2D p, uint8_t fill) {
     float bestD = 1e30f;
     for (uint32_t area = 0; area < 64; ++area) {
         const uint8_t* nodes = AreaNodes(area);
-        uint32_t n = nodes ? Ref<uint32_t>(kPaths + 0x10C4 + area * 4) : 0;  // m_anNumVehicleNodes: they come first
+        uint32_t n = nodes ? Ref<uint32_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "NumNodesCarNodes", 0x10C4) + area * 4) : 0;  // m_anNumVehicleNodes: they come first
         for (uint32_t i = 0; i < n; ++i) {
             const uint8_t* node = nodes + i * 0x1C;
             if (node[0x17] != fill || (node[0x18] & 0x80)) continue;  // m_nFloodFill, m_bWaterNode
@@ -116,10 +116,10 @@ void Search(const CVector& from, CVector2D to) {
 // them loaded: the game keeps only those within 350 m of the player. Scripts use the same single request, and a script's
 // is never overwritten: it lasts until its RELEASE_PATH_NODES or the mission's cleanup.
 bool OurRequest() {  // m_loadAreaRequestPending and its rectangle
-    return g_requested && Ref<uint8_t>(kPaths + 0x3C6C) && !memcmp(&Ref<float>(kPaths + 0x3C70), g_rect, sizeof g_rect);
+    return g_requested && Ref<uint8_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !memcmp(&Ref<float>(kPaths + GAME_FIELD_OFFSET("CPathFind", "RequestMinX", 0x3C70)), g_rect, sizeof g_rect);
 }
 void Request(const CVector& from, CVector2D to) {
-    if (Ref<uint8_t>(kPaths + 0x3C6C) && !OurRequest()) {
+    if (Ref<uint8_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !OurRequest()) {
         g_requested = false;
         return;
     }
@@ -171,8 +171,8 @@ bool Target(CVector2D& out, CVector2D from) {
     int h = Ref<int32_t>(addr::MenuManager + 0x2C);  // FrontEndMenuManager.m_nTargetBlipIndex
     uint32_t i = h & 0xFFFF;
     uintptr_t t = 0xBA86F0 + i * 0x28;  // CRadar::ms_RadarTrace[175]
-    if (h && i < 175 && (Ref<uint8_t>(t + 0x25) & 2) && Ref<uint16_t>(t + 0x14) == (uint16_t)(h >> 16)) {  // in use, counter
-        out = {Ref<float>(t + 0x08), Ref<float>(t + 0x0C)};
+    if (h && i < 175 && (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(h >> 16)) {  // in use, counter
+        out = {Ref<float>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08)), Ref<float>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08) + 4)};
         g_targetColour = MarkColourChosen(Cfg().markColour) ? MarkRgba(Cfg().markColour) : kRed;
         return true;
     }
@@ -186,11 +186,11 @@ bool Target(CVector2D& out, CVector2D from) {
     float best = 1e30f;
     for (int k = 0; k < 175; ++k) {
         uintptr_t b = 0xBA86F0 + (uintptr_t)k * 0x28;
-        uint8_t bits = Ref<uint8_t>(b + 0x26);
+        uint8_t bits = Ref<uint8_t>(b + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26));
         // tracked (in use) and not short-range, a coordinate blip (m_nBlipType 4) shown on the radar (m_nBlipDisplayFlag 2
         // or 3), no sprite (a contact point, a shop or the waypoint have one)
-        if ((Ref<uint8_t>(b + 0x25) & 6) != 2 || ((bits >> 2) & 0xF) != 4 || !(bits & 2) || Ref<uint8_t>(b + 0x24)) continue;
-        CVector2D p{Ref<float>(b + 0x08), Ref<float>(b + 0x0C)};
+        if ((Ref<uint8_t>(b + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 6) != 2 || ((bits >> 2) & 0xF) != 4 || !(bits & 2) || Ref<uint8_t>(b + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24))) continue;
+        CVector2D p{Ref<float>(b + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08)), Ref<float>(b + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08) + 4)};
         if (float d = Dist(p, from); d < best) best = d, out = p, found = true;
     }
     return found;
@@ -283,7 +283,7 @@ void gps::DrawRoute(const game::CVector2D* remote, const game::CRGBA* remoteColo
     g_partnerColour = remoteColour ? *remoteColour : kRed;
     // where CRadar::DrawMap draws the radar's map: not the menu's (m_bDrawingMap), not the radar of blips only
     // (m_nRadarMode 1), not inside (CGame::currArea)
-    if (Ref<uint8_t>(addr::MenuManager + 0x59) || Ref<int32_t>(addr::MenuManager + 0x24) == 1 || Ref<int32_t>(0xB72914))
+    if (Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_WantsToRestartGame", 0x59)) || Ref<int32_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsRadarMode", 0x24)) == 1 || Ref<int32_t>(0xB72914))
         return;
     g_radarMs = NowMs();
     if (g_route.size() < 2) return;

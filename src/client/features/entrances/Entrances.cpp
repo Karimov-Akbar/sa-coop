@@ -31,10 +31,10 @@ constexpr uintptr_t kEnexPool = 0x96A7D8;  // CEntryExitManager::mp_poolEntryExi
 constexpr uint16_t kOwnBits = 0x8000 | 0x2000 | 0x10;
 
 CPoolHeader* Pool() { return Ref<CPoolHeader*>(kEnexPool); }
-uintptr_t Entry(CPoolHeader* pool, int i) { return (uintptr_t)pool->objects + (uintptr_t)i * 0x3C; }  // +0 m_szName[8]
-uint16_t* Flags(CPoolHeader* pool, int i) { return &Ref<uint16_t>(Entry(pool, i) + 0x30); }
+uintptr_t Entry(CPoolHeader* pool, int i) { return (uintptr_t)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C); }  // +0 m_szName[8]
+uint16_t* Flags(CPoolHeader* pool, int i) { return &Ref<uint16_t>(Entry(pool, i) + GAME_FIELD_OFFSET("CEntryExit", "flags", 0x30)); }
 void Center(uintptr_t e, float& x, float& y) {  // of CEntryExit::m_recEntrance
-    const float* r = &Ref<float>(e + 0x08);
+    const float* r = &Ref<float>(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));
     x = (r[0] + r[2]) * 0.5f;
     y = (r[1] + r[3]) * 0.5f;
 }
@@ -51,7 +51,7 @@ void KeepWayOut(CPoolHeader* pool) {
     int8_t area = FindPlayerPed(0)->AreaCode();
     if (area == 0) return;
     for (int i = 0; i < pool->size; ++i) {
-        if (pool->byteMap[i] < 0 || Ref<int8_t>(Entry(pool, i) + 0x32) != area || (*Flags(pool, i) & 0x4000)) continue;  // m_nArea
+        if (pool->byteMap[i] < 0 || Ref<int8_t>(Entry(pool, i) + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != area || (*Flags(pool, i) & 0x4000)) continue;  // m_nArea
         if (overlay::Active()) overlay::Keep(Flags(pool, i), 2);
         *Flags(pool, i) |= 0x4000;  // ENABLE_ACCESS
     }
@@ -76,10 +76,10 @@ void OpenLockedHouse(CPoolHeader* pool) {
     if (NowMs() - since < 3000) return;
     since = NowMs();
     CVector p = me->GetPosition();
-    auto link = [&](int i) -> uintptr_t& { return Ref<uintptr_t>(Entry(pool, i) + 0x38); };  // m_pLink
+    auto link = [&](int i) -> uintptr_t& { return Ref<uintptr_t>(Entry(pool, i) + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38)); };  // m_pLink
     std::vector<int> closed;
     for (int i = 0; i < pool->size; ++i) {
-        if (pool->byteMap[i] < 0 || Ref<int8_t>(Entry(pool, i) + 0x32) != area) continue;  // m_nArea
+        if (pool->byteMap[i] < 0 || Ref<int8_t>(Entry(pool, i) + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != area) continue;  // m_nArea
         float x, y;
         Center(Entry(pool, i), x, y);
         if (std::fabs(x - p.x) > 60.0f || std::fabs(y - p.y) > 60.0f) continue;  // another house of this interior's number
@@ -89,7 +89,7 @@ void OpenLockedHouse(CPoolHeader* pool) {
     for (int i : closed) {
         int door = -1, doors = 0;
         for (int k = 0; k < pool->size; ++k)
-            if (pool->byteMap[k] >= 0 && k != i && Ref<int8_t>(Entry(pool, k) + 0x32) == 0 &&
+            if (pool->byteMap[k] >= 0 && k != i && Ref<int8_t>(Entry(pool, k) + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) == 0 &&
                 !_strnicmp((const char*)Entry(pool, i), (const char*)Entry(pool, k), 8))
                 door = k, ++doors;
         bool relink = !link(i) && doors == 1 && *(const char*)Entry(pool, i);
@@ -119,10 +119,10 @@ void LogDoorsInside(CPoolHeader* pool) {
         Center(e, x, y);
         if (std::fabs(x - p.x) > 30.0f || std::fabs(y - p.y) > 30.0f) continue;
         ++n;
-        uintptr_t link = Ref<uintptr_t>(e + 0x38);  // m_pLink
+        uintptr_t link = Ref<uintptr_t>(e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38));  // m_pLink
         LOGI("In interior %d, entrance %d (%.8s) at %.1f,%.1f,%.1f: flags %04X, area %d, hours %d-%d, link %d", area, i,
-             (const char*)e, x, y, Ref<float>(e + 0x18) - 1.0f, *Flags(pool, i), Ref<int8_t>(e + 0x32), Ref<uint8_t>(e + 0x34),
-             Ref<uint8_t>(e + 0x35), link ? (int)((link - (uintptr_t)pool->objects) / 0x3C) : -1);
+             (const char*)e, x, y, Ref<float>(e + GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18)) - 1.0f, *Flags(pool, i), Ref<int8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)), Ref<uint8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "openTime", 0x34)),
+             Ref<uint8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "shutTime", 0x35)), link ? (int)((link - (uintptr_t)pool->objects) / GAME_CLASS_SIZE("CEntryExit", 0x3C)) : -1);
     }
     LOGI("In interior %d at %.1f,%.1f,%.1f: all entrances off %d, controls off %04X, drawn area %d", area, p.x, p.y, p.z,
          Ref<int8_t>(0x96A7C8), GetPad(0)->DisablePlayerControls, Ref<int32_t>(0xB72914));  // ms_bDisabled, CGame::currArea

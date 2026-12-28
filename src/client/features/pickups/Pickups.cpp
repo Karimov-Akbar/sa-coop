@@ -44,9 +44,9 @@ enum : uint8_t { EV_TAKEN = 1, EV_TAKINGS = 2, EV_PHOTOGRAPHED = 3, EV_TAG = 4, 
 constexpr int kModelInfo = 1239, kModelSave = 1277;  // info icon, save disk
 
 uintptr_t Pickup(int i) { return kPickups + (uintptr_t)i * 0x20; }
-uint8_t& Type(uintptr_t p) { return Ref<uint8_t>(p + 0x1C); }
-int16_t Model(uintptr_t p) { return Ref<int16_t>(p + 0x18); }
-int16_t* Pos(uintptr_t p) { return &Ref<int16_t>(p + 0x10); }
+uint8_t& Type(uintptr_t p) { return Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "Type", 0x1C)); }
+int16_t Model(uintptr_t p) { return Ref<int16_t>(p + GAME_FIELD_OFFSET("CPickup", "MI", 0x18)); }
+int16_t* Pos(uintptr_t p) { return &Ref<int16_t>(p + GAME_FIELD_OFFSET("CPickup", "CoorsX", 0x10)); }
 int16_t ModelIndexVar(uintptr_t a) { return Ref<int16_t>(a); }  // CModelInfo MI_* variables
 
 bool g_applying = false;               // this module creates or takes a pickup itself
@@ -110,7 +110,7 @@ void __cdecl HookPictureTaken() {
     std::vector<std::pair<int, std::vector<uint8_t>>> snapshots;
     for (int i = 0; i < kNumPickups; ++i)
         if (Type(Pickup(i)) == PU_SNAPSHOT)
-            snapshots.emplace_back(i, std::vector<uint8_t>((uint8_t*)Pickup(i), (uint8_t*)Pickup(i) + 0x20));
+            snapshots.emplace_back(i, std::vector<uint8_t>((uint8_t*)Pickup(i), (uint8_t*)Pickup(i) + GAME_CLASS_SIZE("CPickup", 0x20)));
     g_origPictureTaken();
     if (!flow::InSharedWorld()) return;
     for (auto& [i, bytes] : snapshots)
@@ -185,9 +185,9 @@ void SendCreate(uintptr_t p) {
     w.U16((uint16_t)Model(p));
     for (int k = 0; k < 3; ++k) w.I16(Pos(p)[k]);
     w.U8(Type(p));
-    w.U32(Ref<uint32_t>(p + 0x08));  // ammo, money
-    w.U16(Ref<uint16_t>(p + 0x16));  // money per day
-    w.U8(Ref<uint8_t>(p + 0x1D) & 2);  // empty
+    w.U32(Ref<uint32_t>(p + GAME_FIELD_OFFSET("CPickup", "MonetaryValue", 0x08)));  // ammo, money
+    w.U16(Ref<uint16_t>(p + GAME_FIELD_OFFSET("CPickup", "MoneyPerDay", 0x16)));  // money per day
+    w.U8(Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "State", 0x1D)) & 2);  // empty
     Net().Send(proto::CH_RELIABLE, w);
 }
 int __cdecl HookGenerateNewOne(float x, float y, float z, uint32_t model, int type, uint32_t ammo, uint32_t moneyPerDay,
@@ -228,11 +228,11 @@ void Take(int i, uint8_t type) {
     uintptr_t p = Pickup(i);
     if (type == PU_ON_STREET || type == PU_ON_STREET_SLOW) {
         // as if taken here: back after the same time (CPickup::Update)
-        if (Ref<uint8_t>(p + 0x1D) & 1) return;
+        if (Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "State", 0x1D)) & 1) return;
         uint32_t wait = type == PU_ON_STREET ? 30000 : Model(p) == ModelIndexVar(0x8CD5D0) ? 300000 : 360000;  // bribe
-        Ref<uint32_t>(p + 0x0C) = TimeMs() + wait;
+        Ref<uint32_t>(p + GAME_FIELD_OFFSET("CPickup", "RegenerationTime", 0x0C)) = TimeMs() + wait;
         CallMethod<0x454CF0>((void*)p);  // CPickup::GetRidOfObjects
-        Ref<uint8_t>(p + 0x1D) |= 1;
+        Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "State", 0x1D)) |= 1;
         return;
     }
     // The other player's find counts here too, as CPickups::PickedUpHorseShoe / PickedUpOyster count it (its luck share
@@ -407,7 +407,7 @@ void HandleEvent(uint8_t from, Reader& r) {
     } else {
         uint8_t kind = Type(p);
         int ammo = Ref<int32_t>(p + 8);
-        bool bribe = Model(p) == ModelIndexVar(0x8CD5D0) && !(Ref<uint8_t>(p + 0x1D) & 1);  // MI_PICKUP_BRIBE, still here
+        bool bribe = Model(p) == ModelIndexVar(0x8CD5D0) && !(Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "State", 0x1D)) & 1);  // MI_PICKUP_BRIBE, still here
         Take(i, kind);
         // A police bribe the other player drove over in the vehicle we ride in lowers our stars too (#149). Its copy of the
         // vehicle reaches the pickup a moment after that game took it, which removed ours first: only the driver's game
@@ -481,7 +481,7 @@ public:
         std::vector<int> alive;
         for (int h : g_announced) {
             int i = h & 0xFFFF;
-            if (i >= kNumPickups || Ref<uint16_t>(Pickup(i) + 0x1A) != (uint16_t)(h >> 16) || !Type(Pickup(i))) continue;
+            if (i >= kNumPickups || Ref<uint16_t>(Pickup(i) + GAME_FIELD_OFFSET("CPickup", "ReferenceIndex", 0x1A)) != (uint16_t)(h >> 16) || !Type(Pickup(i))) continue;
             SendCreate(Pickup(i));
             alive.push_back(h);
         }
