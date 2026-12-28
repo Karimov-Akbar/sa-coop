@@ -1369,24 +1369,71 @@ void Players::OnInstallHooks() {
         LOGW("A skin's walk: unexpected bytes at 0x609A1F (another mod?), CJ's walk in any skin");
     }
     mem::HookFnShift<&HookGangDriveByProcess>(0x62D3B0, &g_origGangDriveBy, "CTaskSimpleGangDriveBy::ProcessPed");
+#ifdef _WIN64
+    if (!mem::RedirectCallInShift<&HookMouseCam>("?Process@CCam@@QEAAXXZ", "?Using3rdPersonMouseCam@CCam@@QEAA_NXZ", 0,
+                                                 &g_origMouseCam, "CCam::Process -> Using3rdPersonMouseCam") ||
+        !mem::RedirectCallInShift<&HookCamControl>("?Process@CCamera@@QEAAXXZ", "?CamControl@CCamera@@QEAAXXZ", 0,
+                                                   &g_origCamControl, "CCamera::Process -> CamControl"))
+        LOGW("The aim camera in a car smooths as the game's: no call in CCam/CCamera");
+#else
     if (!mem::RedirectCallFn(0x527404, &HookMouseCam, &g_origMouseCam) ||      // CCam::Process -> Using3rdPersonMouseCam
         !mem::RedirectCallFn(0x52B840, &HookCamControl, &g_origCamControl))  // CCamera::Process -> CamControl
         LOGW("The aim camera in a car smooths as the game's: no call at 0x527404 or 0x52B840 (another mod?)");
+#endif
     mem::HookFn(0x6528F0, &HookNearestCarDoor, &g_origNearestDoor, "CCarEnterExit::GetNearestCarDoor");
     mem::HookFnShift<&HookEnterCarSubTask>(0x63E040, &g_origEnterCarSubTask, "CTaskComplexEnterCar::CreateSubTask");
     mem::HookFnShift<&HookRemoveWeaponEnter>(0x5E6370, &g_origRemoveWeaponEnter, "CPed::RemoveWeaponWhenEnteringVehicle");
+#ifdef _WIN64
+    if (!mem::RedirectCallInShift<&HookNextStation>("?CheckForStationRetune@CAERadioTrackManager@@AEAAXXZ",
+                                                    "?NextStationJustUp@CPad@@QEAA_NXZ", 0, &g_origNextStation,
+                                                    "CheckForStationRetune -> NextStationJustUp") ||
+        !mem::RedirectCallInShift<&HookLastStation>("?CheckForStationRetune@CAERadioTrackManager@@AEAAXXZ",
+                                                    "?LastStationJustUp@CPad@@QEAA_NXZ", 0, &g_origLastStation,
+                                                    "CheckForStationRetune -> LastStationJustUp"))
+        LOGW("The radio keeps the wheel for a passenger leaning out: no call in CheckForStationRetune");
+#else
     if (!mem::RedirectCallFn(0x4EB72A, &HookNextStation, &g_origNextStation) ||  // CAERadioTrackManager -> CPad::NextStationJustUp
         !mem::RedirectCallFn(0x4EB753, &HookLastStation, &g_origLastStation))    // -> CPad::LastStationJustUp
         LOGW("The radio keeps the wheel for a passenger leaning out: no call at 0x4EB72A or 0x4EB753 (another mod?)");
+#endif
     mem::HookFn(0x442060, &HookRestorePlayer, &g_origRestore, "CGameLogic::RestorePlayerStuffDuringResurrection");
     mem::HookFnShift<&HookDieCtor>(0x630040, &g_origDieCtor, "CTaskComplexDie::CTaskComplexDie");
     mem::HookFnShift<&HookKnockForces>(0x4B0020, &g_origKnockForces, "CEventKnockOffBike::CalcForcesAndAnims");
+#ifdef _WIN64
+    mem::RedirectCallIn("?ProcessCommands100To199@CRunningScript@@QEAACH@Z", "?RemoveThisPed@CTheScripts@@SAXPEAVCPed@@@Z",
+                        0, &HookDeleteChar, &g_origRemoveThisPed, "DELETE_CHAR -> CTheScripts::RemoveThisPed");
+#else
     mem::RedirectCallFn(0x4677A5, &HookDeleteChar, &g_origRemoveThisPed);  // DELETE_CHAR -> CTheScripts::RemoveThisPed
+#endif
     mem::HookFnShift<&HookGetPlayerInfoForThisPlayerPed>(0x609FF0, &g_origGetPlayerInfo,
                 "CPlayerPed::GetPlayerInfoForThisPlayerPed");
     mem::HookFnShift<&HookGetRealTimeShadow>(0x706970, &g_origGetShadow, "CRealTimeShadowManager::GetRealTimeShadow");
     mem::HookFnShift<&HookVehicleAudioService>(0x502280, &g_origVehicleAudio, "CAEVehicleAudioEntity::Service");
     mem::HookFn(0x58FAE0, &HookHudDraw, &g_origHudDraw, "CHud::Draw");
+#ifdef _WIN64
+    mem::RedirectCallInShift<&HookGroupBehaviour>("?ProcessControl@CPlayerPed@@UEAAXXZ",
+                                                  "?ProcessGroupBehaviour@CPlayerPed@@QEAAXPEAVCPad@@@Z", 0,
+                                                  &g_origGroupBehaviour, "CPlayerPed::ProcessControl -> ProcessGroupBehaviour");
+    mem::RedirectCallInShift<&HookTakePhotograph>("?Fire@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@1011@Z",
+                                                  "?TakePhotograph@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@@Z", 0,
+                                                  &g_origTakePhoto, "CWeapon::Fire -> TakePhotograph");
+    mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?SavePedPool@CPools@@SA_NXZ", 0,
+                        &HookSavePedPool, &g_origSavePedPool, "GenericSave -> SavePedPool");
+    mem::RedirectCallIn("?GenericLoad@CGenericGameStorage@@SA_NAEA_N@Z", "?LoadPedPool@CPools@@SA_NXZ", 0,
+                        &HookLoadPedPool, &g_origLoadPedPool, "GenericLoad -> LoadPedPool");
+    mem::RedirectCallInShift<&HookPedExtract>("?Load@CPed@@UEAA_NXZ", "?Extract@CPedSaveStructure@@QEAAXPEAVCPed@@@Z", 0,
+                                              &g_origPedExtract, "CPed::Load -> CPedSaveStructure::Extract");
+    mem::RedirectCallInShift<&HookJoinGroup>("?ProcessGroupBehaviour@CPlayerPed@@QEAAXPEAVCPad@@@Z",
+                                             "?MakeThisPedJoinOurGroup@CPlayerPed@@QEAAXPEAVCPed@@@Z", 0,
+                                             &g_origJoinGroup, "ProcessGroupBehaviour -> MakeThisPedJoinOurGroup (0)");
+    mem::RedirectCallInShift<&HookJoinGroup2>("?ProcessGroupBehaviour@CPlayerPed@@QEAAXPEAVCPad@@@Z",
+                                              "?MakeThisPedJoinOurGroup@CPlayerPed@@QEAAXPEAVCPed@@@Z", 1,
+                                              &g_origJoinGroup2, "ProcessGroupBehaviour -> MakeThisPedJoinOurGroup (1)");
+    mem::RedirectCallIn("?LoadPedPool@CPools@@SA_NXZ", "?LoadDataFromWorkBuffer@CGenericGameStorage@@SA_NPEAXH@Z", 0,
+                        &HookLoadPedCount, &g_origLoadPedCount, "LoadPedPool -> LoadDataFromWorkBuffer (count)");
+    mem::RedirectCallInShift<&HookLoadedPlayerCtor>("?LoadPedPool@CPools@@SA_NXZ", "??0CPlayerPed@@QEAA@H_N@Z", 0,
+                                                    &g_origLoadedPlayerCtor, "LoadPedPool -> CPlayerPed ctor");
+#else
     mem::RedirectCallFn(0x60F595, &HookGroupBehaviour, &g_origGroupBehaviour);  // CPlayerPed::ProcessControl
     mem::RedirectCallFn(0x74278B, &HookTakePhotograph, &g_origTakePhoto);      // CWeapon::Fire, the camera
     mem::RedirectCallFn(0x5D0880, &HookSavePedPool, &g_origSavePedPool);  // CPools::Save
@@ -1396,6 +1443,7 @@ void Players::OnInstallHooks() {
     mem::RedirectCallFn(0x60D4D5, &HookJoinGroup2, &g_origJoinGroup2);
     mem::RedirectCallFn(0x5D2D95, &HookLoadPedCount, &g_origLoadPedCount);  // in CPools::LoadPedPool
     mem::RedirectCallFn(0x5D2E07, &HookLoadedPlayerCtor, &g_origLoadedPlayerCtor);
+#endif
     Net().SetHandler(proto::G_PLAYER_ONFOOT, [](uint8_t from, Reader& r) { Instance().HandleOnFoot(from, r); });
     Net().SetHandler(proto::G_TELEPORT, [](uint8_t from, Reader& r) { Instance().HandleTeleport(from, r); });
     Net().nameColour = &NameColour;
