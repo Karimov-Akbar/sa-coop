@@ -228,8 +228,8 @@ int __cdecl HookSelectDevice() {
             RwVideoMode vm{};
             game::Call<0x7F2CF0, void*>(&vm, i);  // RwEngineGetVideoModeInfo
             if (vm.width == cfg.width && vm.height == cfg.height && vm.depth == 32) {
-                game::Ref<int32_t>(game::addr::MenuManager + 0xD8) = i;  // m_nDisplayVideoMode
-                game::Ref<int32_t>(game::addr::MenuManager + 0xD4) = i;  // m_nPrefsVideoMode
+                game::Ref<int32_t>(game::addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsResolutionDisp", 0xD8)) = i;  // m_nDisplayVideoMode
+                game::Ref<int32_t>(game::addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsResolution", 0xD4)) = i;  // m_nPrefsVideoMode
                 LOGI("Video mode forced to #%d (%dx%d)", i, cfg.width, cfg.height);
                 break;
             }

@@ -752,7 +752,7 @@ struct PartnerEdit {
 std::vector<PartnerEdit> g_partnerEdits;
 
 int32_t ResolvedModel(int32_t m) {  // a script's object model below 0 is an index into CTheScripts::UsedObjectArray
-    return m < 0 && m > -395 ? Ref<int32_t>(0xA44B70 + (uintptr_t)(-m) * 0x1C + 0x18) : m;
+    return m < 0 && m > -395 ? Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)(-m) * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18)) : m;
 }
 
 void SendMapEdit(const MapEdit& e) {
@@ -2541,7 +2541,7 @@ void RunPartnerEdit(const MapEdit& e) {
 
 uint8_t* IplDefAt(int slot) {
     uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);  // CIplStore::ms_pPool
-    if (!pool || slot <= 0 || slot >= Ref<int32_t>(pool + 0x08) || Ref<int8_t*>(pool + 0x04)[slot] < 0) return nullptr;
+    if (!pool || slot <= 0 || slot >= Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08)) || Ref<int8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04))[slot] < 0) return nullptr;
     return Ref<uint8_t*>(pool) + (size_t)slot * 0x34;
 }
 
@@ -2681,9 +2681,9 @@ template <class F>
 void ForEachIpl(F f) {  // CIplStore::ms_pPool: slot, name, IplDef (0x34 bytes: name +0x10, loaded +0x2D, kept +0x2F)
     uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);
     if (!pool) return;
-    auto* defs = Ref<uint8_t*>(pool + 0x00);
-    auto* used = Ref<int8_t*>(pool + 0x04);  // the pool's byte map: free when negative
-    int size = Ref<int32_t>(pool + 0x08);
+    auto* defs = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aStorage", 0x00));
+    auto* used = Ref<int8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04));  // the pool's byte map: free when negative
+    int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08));
     for (int i = 1; defs && used && i < size && i < 4096; ++i) {  // the first is "generic", left out of a save as well
         if (used[i] < 0) continue;
         uint8_t* def = defs + (size_t)i * 0x34;
@@ -3576,7 +3576,7 @@ struct GxtKeys {
     uint32_t size;
 };
 
-std::string MissionTable() { return std::string((const char*)kTheText + 0x24, strnlen((const char*)kTheText + 0x24, 8)); }
+std::string MissionTable() { return std::string((const char*)game::ResolveKey(kTheText) + GAME_FIELD_OFFSET("CText", "LoadedMissionTextName", 0x24), strnlen((const char*)game::ResolveKey(kTheText) + GAME_FIELD_OFFSET("CText", "LoadedMissionTextName", 0x24), 8)); }
 
 uint32_t GxtHashOf(const char* text, bool& mission) {
     for (int m = 0; m < 2; ++m) {
@@ -4745,7 +4745,7 @@ void HostScanBlips(bool force) {
     std::set<uint8_t> present;
     // The map's own target, set during the mission (FrontEndMenuManager.m_nTargetBlipIndex): no mark of the mission. It
     // went to the partners as one, beside the same waypoint they have as this player's (Waypoint.cpp).
-    int target = Ref<int32_t>(addr::MenuManager + 0x2C);
+    int target = Ref<int32_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "waypoint_blip", 0x2C));
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
         if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2)) continue;  // m_bInUse
