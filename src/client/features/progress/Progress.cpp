@@ -298,8 +298,8 @@ uint8_t* Generator(uint16_t global) {
 // CPool<CStuntJump>: objects, byte map (bit 7: free), size
 uint8_t* StuntJump(int i) {
     auto* pool = Ref<uint8_t*>(kStuntJumps);
-    if (!pool || i >= std::min(Ref<int32_t>((uintptr_t)pool + 8), 256) || (Ref<uint8_t*>((uintptr_t)pool + 4)[i] & 0x80)) return nullptr;
-    return Ref<uint8_t*>((uintptr_t)pool) + (size_t)i * 0x44;
+    if (!pool || i >= std::min(Ref<int32_t>((uintptr_t)pool + GAME_FIELD_OFFSET("CPool<CStuntJump,CStuntJump>", "m_nSize", 0x08)), 256) || (Ref<uint8_t*>((uintptr_t)pool + GAME_FIELD_OFFSET("CPool<CStuntJump,CStuntJump>", "m_aFlags", 0x04))[i] & 0x80)) return nullptr;
+    return Ref<uint8_t*>((uintptr_t)pool + GAME_FIELD_OFFSET("CPool<CStuntJump,CStuntJump>", "m_aStorage", 0x00)) + (size_t)i * GAME_CLASS_SIZE("CStuntJump", 0x44);
 }
 // A jump is known by its place (start and end boxes, camera): its slot changes when the world is loaded again in the
 // same game (the pool's new entries go on from the last slot it gave out)
@@ -619,7 +619,7 @@ void WriteSideProgress(Writer& w) {
     }
     std::vector<std::pair<uint32_t, uint8_t>> jumps;
     for (int i = 0; i < 256; ++i)
-        if (const uint8_t* j = StuntJump(i)) jumps.push_back({JumpKey(j), (uint8_t)((j[0x40] ? 1 : 0) | (j[0x41] ? 2 : 0))});
+        if (const uint8_t* j = StuntJump(i)) jumps.push_back({JumpKey(j), (uint8_t)((j[GAME_FIELD_OFFSET("CStuntJump", "m_bPassed", 0x40)] ? 1 : 0) | (j[GAME_FIELD_OFFSET("CStuntJump", "m_bFound", 0x41)] ? 2 : 0))});
     w.U16((uint16_t)jumps.size());
     for (auto [key, bits] : jumps) w.U32(key), w.U8(bits);
 }
@@ -671,8 +671,8 @@ void ApplySideProgress(const SideProgress& p) {
         if (!j) continue;
         uint32_t key = JumpKey(j);
         for (auto [k, bits] : p.jumps)
-            if (k == key) j[0x40] = bits & 1, j[0x41] = (bits >> 1) & 1, ++jumps;
-        done += j[0x40] != 0;
+            if (k == key) j[GAME_FIELD_OFFSET("CStuntJump", "m_bPassed", 0x40)] = bits & 1, j[GAME_FIELD_OFFSET("CStuntJump", "m_bFound", 0x41)] = (bits >> 1) & 1, ++jumps;
+        done += j[GAME_FIELD_OFFSET("CStuntJump", "m_bPassed", 0x40)] != 0;
     }
     if (!p.jumps.empty()) Ref<int32_t>(0xA9A8A0) = done;  // CStuntJumpManager::m_iNumCompleted: all done pays the bonus
     MergeDoneFlags(world);

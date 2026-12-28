@@ -206,9 +206,9 @@ void WriteStreaming(FILE* f) {
         static const uint8_t kCmp[] = {0x80, 0x3C, 0x95};  // cmp byte [edx*4 + disp32], imm8 at 0x47EFFF
         uintptr_t table = memcmp((const void*)0x47EFFF, kCmp, sizeof kCmp) ? 0x8E4CC0 : *(const uint32_t*)0x47F002 - 0x10;
         if (model >= 0 && model < game::ResourceCount()) {
-            auto* info = (volatile const uint8_t*)(table + (uintptr_t)model * 0x14);
-            fprintf(f, " (img %u, sector %d, size %d, state %u)", info[7], *(volatile const int32_t*)(info + 8),
-                    *(volatile const int32_t*)(info + 0xC), info[0x10]);
+            auto* info = (volatile const uint8_t*)(table + (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14));
+            fprintf(f, " (img %u, sector %d, size %d, state %u)", info[7], *(volatile const int32_t*)(info + GAME_FIELD_OFFSET("CStreamingInfo", "m_cdPosn", 0x08)),
+                    *(volatile const int32_t*)(info + GAME_FIELD_OFFSET("CStreamingInfo", "m_cdSize", 0x0C)), info[GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)]);
         }
         fprintf(f, "\r\n");
     }

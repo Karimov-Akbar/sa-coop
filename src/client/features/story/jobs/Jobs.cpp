@@ -467,9 +467,9 @@ struct Opened {
 };
 std::vector<Opened> g_opened;  // the entrances given hours here
 uint64_t g_openScanMs = 0;
-uint8_t* Hours(CPoolHeader* pool, int i) { return (uint8_t*)pool->objects + (uintptr_t)i * 0x3C + 0x34; }  // m_nTimeOn, m_nTimeOff
+uint8_t* Hours(CPoolHeader* pool, int i) { return (uint8_t*)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C) + GAME_FIELD_OFFSET("CEntryExit", "openTime", 0x34); }  // m_nTimeOn, m_nTimeOff
 void DoorMiddle(CPoolHeader* pool, int i, float& x, float& y) {
-    const float* r = (const float*)((uint8_t*)pool->objects + (uintptr_t)i * 0x3C + 0x08);  // m_recEntrance
+    const float* r = (const float*)((uint8_t*)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C) + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance
     x = (r[0] + r[2]) * 0.5f, y = (r[1] + r[3]) * 0.5f;
 }
 void OpenAllHouses(bool on) {
@@ -518,16 +518,16 @@ void LogDoorByUs(CPlayerPed* me) {
     lastMs = NowMs();
     CVector p = me->GetPosition();
     for (int i = 0; i < pool->size; ++i) {
-        uint8_t* e = (uint8_t*)pool->objects + (uintptr_t)i * 0x3C;
-        uint16_t flags = *(uint16_t*)(e + 0x30);
-        const float* r = (const float*)(e + 0x08);  // m_recEntrance
+        uint8_t* e = (uint8_t*)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C);
+        uint16_t flags = *(uint16_t*)(e + GAME_FIELD_OFFSET("CEntryExit", "flags", 0x30));
+        const float* r = (const float*)(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance
         if (pool->byteMap[i] < 0 || !(flags & 0x1000) || std::hypot(p.x - (r[0] + r[2]) * 0.5f, p.y - (r[1] + r[3]) * 0.5f) > 4.0f)
             continue;
         char line[320];
         snprintf(line, sizeof line,
                  "%.8s %d: flags %04X, hours %d-%d, area %d, link %d, in it %d; entering %d, all off %d, houses on %d, "
                  "controls off %04X, cutscene %d, may start %d, area now %d",
-                 (const char*)e, i, flags, e[0x34], e[0x35], (int8_t)e[0x32], *(void**)(e + 0x38) != nullptr,
+                 (const char*)e, i, flags, e[GAME_FIELD_OFFSET("CEntryExit", "openTime", 0x34)], e[GAME_FIELD_OFFSET("CEntryExit", "shutTime", 0x35)], (int8_t)e[GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)], *(void**)(e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38)) != nullptr,
                  CallMethod<0x43E460, bool>((void*)e, &p),  // CEntryExit::IsInArea
                  Ref<int32_t>(0x96A7CC), Ref<int8_t>(0x96A7C8), Ref<uint8_t>(0x96A730),  // ms_exitEnterState, ms_bDisabled, ms_bBurglaryHousesEnabled
                  GetPad(0)->DisablePlayerControls, Ref<uint8_t>(0xB5F852),  // CCutsceneMgr::ms_cutsceneProcessing
@@ -834,7 +834,7 @@ void RangeHit(uint8_t from, void* object, float damage, int weapon) {  // the mi
 bool RangeCopy(uint8_t owner, int model) {
     if (!jobs::g_rangeJoined || owner != SideLeader()) return false;
     for (int m = 319; m <= 326; ++m)  // TARGET_FRAME..TARGET_HEAD, the script's -319..-326 (CTheScripts::UsedObjectArray)
-        if (model == game::Ref<int32_t>(0xA44B70 + (uintptr_t)m * 0x1C + 0x18)) return true;
+        if (model == game::Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)m * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18))) return true;
     return false;
 }
 

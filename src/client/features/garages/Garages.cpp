@@ -78,7 +78,7 @@ struct PartnerCar {
 std::map<uint8_t*, std::vector<PartnerCar>> g_partnerCars;  // by the store (a house's 4 places)
 std::map<int, uint64_t> g_askedMs;                          // partner: our cars (by handle) asked to be kept, when
 
-uint16_t RecordModel(const uint8_t* rec) { return Ref<uint16_t>((uintptr_t)rec + 0x12); }  // CStoredCar::m_wModelIndex
+uint16_t RecordModel(const uint8_t* rec) { return Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)); }  // CStoredCar::m_wModelIndex
 uint8_t* FreePlace(uint8_t* store) {
     for (int k = 0; k < 4; ++k)
         if (!RecordModel(store + k * kStoredCarSize)) return store + k * kStoredCarSize;
@@ -286,12 +286,12 @@ bool __cdecl HookGaragesSave() {  // CGenericGameStorage::GenericSave
 // What CStoredCar::RestoreCar (0x447E40) can make here: it asks the streamer for the model and every part unchecked (a
 // model of a mod this game lacks crashes it), and CVehicle::SetRemap reads the model's four paintjobs at the index.
 bool Restorable(const uint8_t* car) {
-    if (!IsVehicleModel(Ref<uint16_t>((uintptr_t)car + 0x12))) return false;  // m_wModelIndex
+    if (!IsVehicleModel(Ref<uint16_t>((uintptr_t)car + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)))) return false;  // m_wModelIndex
     for (int i = 0; i < 15; ++i) {  // m_awCarMods, -1 for none
-        int part = Ref<int16_t>((uintptr_t)car + 0x14 + (uintptr_t)i * 2);
+        int part = Ref<int16_t>((uintptr_t)car + GAME_FIELD_OFFSET("CStoredCar", "CarMods", 0x14) + (uintptr_t)i * sizeof(int16_t));
         if (part != -1 && !IsValidModel(part)) return false;
     }
-    int8_t paintjob = Ref<int8_t>((uintptr_t)car + 0x3A);
+    int8_t paintjob = Ref<int8_t>((uintptr_t)car + GAME_FIELD_OFFSET("CStoredCar", "PaintJob", 0x3A));
     return paintjob >= -1 && paintjob < 4;
 }
 
@@ -426,7 +426,7 @@ void Handle(uint8_t from, Reader& r) {
         uint8_t kept[4 * kStoredCarSize] = {};  // cars this game cannot make: they stay the host's as they are
         for (int k = 0; k < 4; ++k) {
             uint8_t* c = cars + k * kStoredCarSize;
-            int model = Ref<uint16_t>((uintptr_t)c + 0x12);
+            int model = Ref<uint16_t>((uintptr_t)c + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12));
             if (!model) continue;
             // CStoredCar::RestoreCar makes nothing of a model not in memory yet (it only asks for it)
             if (Restorable(c)) LoadModelNow(model);
@@ -439,8 +439,8 @@ void Handle(uint8_t from, Reader& r) {
         w.U8(index);
         std::vector<uint8_t*> left;
         for (int k = 0; k < 4; ++k) {
-            if (Ref<uint16_t>((uintptr_t)cars + (uintptr_t)k * kStoredCarSize + 0x12)) left.push_back(cars + k * kStoredCarSize);
-            if (Ref<uint16_t>((uintptr_t)kept + (uintptr_t)k * kStoredCarSize + 0x12)) left.push_back(kept + k * kStoredCarSize);
+            if (Ref<uint16_t>((uintptr_t)cars + (uintptr_t)k * kStoredCarSize + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12))) left.push_back(cars + k * kStoredCarSize);
+            if (Ref<uint16_t>((uintptr_t)kept + (uintptr_t)k * kStoredCarSize + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12))) left.push_back(kept + k * kStoredCarSize);
         }
         w.U8((uint8_t)left.size());  // with none left too: the host waits for this word (g_handed)
         for (uint8_t* c : left) w.Bytes(c, kStoredCarSize);

@@ -41,16 +41,16 @@ struct ZoneBytes {
 
 int Count() { return std::clamp<int>(Ref<int16_t>(kZoneInfoCount), 0, kMaxZones); }
 ZoneBytes ReadZone(int i) {
-    auto z = (const uint8_t*)(kZoneInfos + (uintptr_t)i * 0x11);
+    auto z = (const uint8_t*)(game::ResolveKey(kZoneInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CZoneInfo", 0x11));
     ZoneBytes r;
-    memcpy(r.b, z, 10);
-    memcpy(r.b + 10, z + 0x0B, 6);
+    memcpy(r.b, z, GAME_FIELD_OFFSET("CZoneInfo", "DealerStrength", 0x0A));
+    memcpy(r.b + 10, z + GAME_FIELD_OFFSET("CZoneInfo", "RadarRed", 0x0B), 6);
     return r;
 }
 void WriteZone(int i, const ZoneBytes& r) {
-    auto z = (uint8_t*)(kZoneInfos + (uintptr_t)i * 0x11);
+    auto z = (uint8_t*)(game::ResolveKey(kZoneInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CZoneInfo", 0x11));
     memcpy(z, r.b, 10);
-    memcpy(z + 0x0B, r.b + 10, 6);
+    memcpy(z + GAME_FIELD_OFFSET("CZoneInfo", "RadarRed", 0x0B), r.b + 10, 6);
 }
 
 // The host's territories over ours. Beside a phone host our world is our own save: ours stay in our saves and come back
@@ -59,7 +59,7 @@ std::map<int, ZoneBytes> g_hostZones;  // partner beside a phone host
 uint32_t g_restarts = 0;
 void TakeHostZone(int i, const ZoneBytes& z) {
     if (overlay::Active()) {
-        overlay::Keep((void*)(kZoneInfos + (uintptr_t)i * 0x11), 0x11);
+        overlay::Keep((void*)(game::ResolveKey(kZoneInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CZoneInfo", 0x11)), 0x11);
         g_hostZones[i] = z;
     }
     WriteZone(i, z);
@@ -150,11 +150,11 @@ bool HostWithin(float range) {
 }
 
 std::string ZoneName(int zone) {  // the district's name as the map shows it (CTheZones navigation zone: its GXT label)
-    for (int i = 0, n = std::min<int>(Ref<int16_t>(0xBA3794), 380); i < n; ++i) {  // TotalNumberOfNavigationZones
-        uintptr_t z = 0xBA3798 + (uintptr_t)i * 0x20;                              // NavigationZoneArray
-        if (Ref<int16_t>(z + 0x1C) != zone) continue;
+    for (int i = 0, n = std::min<int>(Ref<int16_t>(game::ResolveKey(0xBA3794)), 380); i < n; ++i) {  // TotalNumberOfNavigationZones
+        uintptr_t z = game::ResolveKey(0xBA3798) + (uintptr_t)i * GAME_CLASS_SIZE("CZone", 0x20);                              // NavigationZoneArray
+        if (Ref<int16_t>(z + GAME_FIELD_OFFSET("CZone", "ZoneInfoIndex", 0x1C)) != zone) continue;
         char label[9] = {};
-        memcpy(label, (const char*)z + 8, 8);  // m_szTextKey
+        memcpy(label, (const char*)z + GAME_FIELD_OFFSET("CZone", "TextLabel", 0x08), 8);  // m_szTextKey
         const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, label);  // CText::Get
         if (!text) return std::string();
         std::string s;

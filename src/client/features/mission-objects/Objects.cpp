@@ -97,7 +97,7 @@ CEntity* Held(CPed* ped) {
 void GiveTask(CPed* ped, void* task) {
     alignas(4) uint8_t ev[0x18];
     CallMethod<0x4B0A00>(ev, 3, task, false);                          // CEventScriptCommand(TASK_PRIMARY_PRIMARY, task, false)
-    CallMethod<0x4AB420>((uint8_t*)ped->Intelligence() + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
+    CallMethod<0x4AB420>((uint8_t*)ped->Intelligence() + GAME_FIELD_OFFSET("CPedIntelligence", "m_eventGroup", 0x68), ev, false);  // CEventGroup::Add (takes a copy)
     CallMethod<0x4B0A50>(ev);                                          // ~CEventScriptCommand
 }
 void TakeUp(CPed* ped, CObject* o) {
@@ -569,7 +569,7 @@ void WatchHold() {
 // bomb stays the host's: the script blows up only the one its own magnet dropped.
 int UsedModel(const char* name) {  // a model of main.scm's list (CTheScripts::UsedObjectArray: name, index)
     for (int i = 1; i < 395; ++i)
-        if (!_stricmp((const char*)(0xA44B70 + (uintptr_t)i * 0x1C), name)) return Ref<int32_t>(0xA44B70 + (uintptr_t)i * 0x1C + 0x18);
+        if (!_stricmp((const char*)(game::ResolveKey(0xA44B70) + (uintptr_t)i * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Name", 0x00)), name)) return Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)i * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18));
     return -1;
 }
 bool TableToy(CVehicle* v) { return v && v->ModelIndex() == 501 && v->AreaCode() == 10; }  // an RC Goblin in the war room
