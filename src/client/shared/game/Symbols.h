@@ -32,6 +32,7 @@ public:
     // decorated name or the readable demangled name where the file has one. Returns 0 when the file names neither.
     uintptr_t Find(std::string_view name) const;
 
+    const BuildHeader& Header() const { return m_header; }
     const std::string& Image() const { return m_header.image; }      // "gta_sa.exe"
     const std::string& Kind() const { return m_header.kind; }        // "i386 PE", "x86-64 PE", "i386 ELF"...
     uintptr_t Base() const { return m_header.base; }                 // base the file's addresses are given at
