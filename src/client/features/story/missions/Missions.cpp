@@ -57,7 +57,11 @@
 #include "shared/ui/input/Input.h"
 
 // the call of each script command's handler in CRunningScript::Process goes through here (see Missions::OnInstallHooks)
+#ifdef _WIN64
+extern "C" int8_t CoopScriptCommandStub(void* script, void* handler, int command);
+#else
 extern "C" void CoopScriptCommandStub();
+#endif
 
 namespace coop {
 
@@ -6906,8 +6910,9 @@ bool AtMissionMarker() {
 
 // esi: the script, edx: the handler, ecx: the command; the loop after the call reads al's test
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopScriptCommandStub() {}
+extern "C" __attribute__((used)) int8_t CoopScriptCommandStub(void* script, void* handler, int command) {
+    return coop::CoopScriptCommand(script, handler, command);
+}
 #else
 extern "C" __attribute__((naked)) void CoopScriptCommandStub() {
     __asm__ volatile(

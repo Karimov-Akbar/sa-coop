@@ -740,8 +740,9 @@ bool __cdecl HookStencilForObject(void* shadow, void* arg) {
 // thread, in both players' games at once (Ryder's barber shop). Such a track starts from its beginning.
 // Here: eax = the length (GetStreamLengthMs), [esp+0x1C] = the asked position; on to 0x4F1466 with the cursor in edx.
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-static void StreamCursorStub() {}
+// x86-64 equivalent of the legacy mid-function division guard: the asked cursor modulo the track length,
+// or zero when the decoder reported no length.
+extern "C" uint32_t StreamCursorStub(uint32_t length, uint32_t asked) { return length ? asked % length : 0; }
 #else
 __attribute__((naked)) void StreamCursorStub() {
     __asm__ volatile(
@@ -779,8 +780,10 @@ extern "C" __attribute__((used)) unsigned long __cdecl CoopCdSyncWait(uint8_t* c
 }
 // in place of "call [WaitForSingleObject]" (the semaphore and INFINITE on the stack, the channel in esi)
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopCdSyncWaitStub() {}
+// x86-64 entry for the CdStreamSync wait loop: called with the channel and semaphore.
+extern "C" __attribute__((used)) unsigned long __cdecl CoopCdSyncWaitStub(uint8_t* channel, void* sema) {
+    return CoopCdSyncWait(channel, sema);
+}
 #else
 extern "C" __attribute__((naked)) void CoopCdSyncWaitStub() {
     __asm__ volatile(
@@ -1111,8 +1114,11 @@ extern "C" __attribute__((used)) void __cdecl CoopReadArray(void* script, int32_
     coop::patches::ReadArrayChecked(script, updateIP, outBase, outIndex);
 }
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopReadArrayStub() {}
+// x86-64 entry for CRunningScript::ReadArrayInformation (five x64 arguments, the second unused).
+extern "C" __attribute__((used)) void CoopReadArrayStub(void* script, void*, int32_t updateIP,
+                                                         uint16_t* outBase, int32_t* outIndex) {
+    CoopReadArray(script, updateIP, outBase, outIndex);
+}
 #else
 extern "C" __attribute__((naked)) void CoopReadArrayStub() {
     __asm__ volatile(

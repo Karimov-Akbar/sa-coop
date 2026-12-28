@@ -23,10 +23,17 @@
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
 
+#ifdef _WIN64
+extern "C" bool CoopDriverDriveByStub(game::CPed* ped);
+extern "C" bool CoopDriveByWeaponStub(void* info, game::CPed* ped);
+extern "C" bool CoopRocketCrossHairStub(uint32_t gun, uint16_t mode);
+extern "C" bool CoopModelWalkStub(game::CPed* ped);
+#else
 extern "C" void CoopDriverDriveByStub();
 extern "C" void CoopDriveByWeaponStub();
 extern "C" void CoopRocketCrossHairStub();
 extern "C" void CoopModelWalkStub();
+#endif
 
 namespace coop {
 
@@ -3386,8 +3393,7 @@ extern "C" __attribute__((used)) bool __cdecl CoopUsesModelWalk(game::CPed* ped)
 
 // at 0x609A1F in CPlayerPed::ProcessAnimGroups for "cmp [esi+0x598], 1; jne" (esi: the player): "test al, al; jz" after it
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopModelWalkStub() {}
+extern "C" __attribute__((used)) bool CoopModelWalkStub(game::CPed* ped) { return coop::UsesModelWalk(ped); }
 #else
 extern "C" __attribute__((naked)) void CoopModelWalkStub() {
     __asm__ volatile(
@@ -3404,8 +3410,7 @@ extern "C" __attribute__((naked)) void CoopModelWalkStub() {
 
 // at 0x6446B6 for "mov al, [cheat]", with the driver (esi); the code after it tests al
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopDriverDriveByStub() {}
+extern "C" __attribute__((used)) bool CoopDriverDriveByStub(game::CPed* ped) { return coop::DriverDriveBy(ped); }
 #else
 extern "C" __attribute__((naked)) void CoopDriverDriveByStub() {
     __asm__ volatile(
@@ -3422,8 +3427,9 @@ extern "C" __attribute__((naked)) void CoopDriverDriveByStub() {
 
 // at 0x62D3DB for the gun test (eax: the gun's info, ebp: the ped): ZF set goes on, the jne after it ends the lean-out
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopDriveByWeaponStub() {}
+extern "C" __attribute__((used)) bool CoopDriveByWeaponStub(void* info, game::CPed* ped) {
+    return coop::DriveByWeaponOk(info, ped);
+}
 #else
 extern "C" __attribute__((naked)) void CoopDriveByWeaponStub() {
     __asm__ volatile(
@@ -3445,8 +3451,9 @@ extern "C" __attribute__((naked)) void CoopDriveByWeaponStub() {
 // at 0x58E1C7 (eax: the gun in hand, cx: the camera's mode): 37 as before, and 35 or 36 aiming from a car (mode 0x37), go
 // on drawing the circle (0x58E1CC); the rest as before (0x58E1E1)
 #ifdef _WIN64
-// TODO(x64): the hook site is not converted yet; this placeholder keeps the 64-bit build compiling.
-extern "C" __attribute__((used)) void CoopRocketCrossHairStub() {}
+extern "C" __attribute__((used)) bool CoopRocketCrossHairStub(uint32_t gun, uint16_t mode) {
+    return gun == 0x25 || (mode == 0x37 && (gun == 0x23 || gun == 0x24));
+}
 #else
 extern "C" __attribute__((naked)) void CoopRocketCrossHairStub() {
     __asm__ volatile(
