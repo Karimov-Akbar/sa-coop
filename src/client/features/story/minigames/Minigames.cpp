@@ -564,8 +564,15 @@ public:
     void OnInstallHooks() override {
         Net().SetHandler(proto::G_BEAT, &HandleBeat);
         Net().SetHandler(proto::G_BEAT_SCORE, &HandleScore);
+#ifdef _WIN64
+        if (!mem::RedirectCallInShift<&HookBeatPlayTime>("?GetBeatInfo@CAEAudioHardware@@QEAAXPEAUtBeatInfo@@@Z",
+                                                          "?GetTrackPlayTime@CAEStreamThread@@QEAAJXZ", 0,
+                                                          &g_origPlayTime, "GetBeatInfo -> GetTrackPlayTime"))
+            LOGW("Beat clock hook skipped: no call in GetBeatInfo (another mod?)");
+#else
         if (!mem::RedirectCallFn(0x4D8FEF, &HookBeatPlayTime, &g_origPlayTime))  // CAEAudioHardware::GetBeatInfo
             LOGW("Beat clock hook skipped: no call at 0x4D8FEF (another mod?)");
+#endif
     }
     void OnPostProcess() override {
         if (!Net().Online() || !core::IsPlayerReady()) return;

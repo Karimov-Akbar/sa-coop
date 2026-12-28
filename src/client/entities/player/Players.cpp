@@ -1326,7 +1326,12 @@ void Players::OnInstallHooks() {
     mem::HookFnShift<&HookPedBuoyancy>(0x5E1FA0, &g_origBuoyancy, "CPed::ProcessBuoyancy");
     mem::HookFnShift<&HookUseGunPosition>(0x624ED0, &g_origUseGunPosition, "CTaskSimpleUseGun::SetPedPosition");
     void* coopGame = nullptr;  // CGameLogic::IsCoopGameGoingOn, always false (Patches)
+#ifdef _WIN64
+    mem::RedirectCallIn("?ProcessPed@CTaskSimpleCarDrive@@UEAA_NPEAVCPed@@@Z", "?IsCoopGameGoingOn@CGameLogic@@SA_NXZ", 0,
+                        (const void*)&PassengerDriveBy, &coopGame, "CTaskSimpleCarDrive::ProcessPed -> PassengerDriveBy");
+#else
     mem::RedirectCall(0x644A1A, (const void*)&PassengerDriveBy, &coopGame);
+#endif
     mem::Nop(0x644A27, 28);  // the SMG slot holds a weapon with ammo (PassengerDriveBy checks the gun in hand)
     mem::Nop(0x644A69, 6);   // jne: the camera is MODE_TWOPLAYER_IN_CAR_AND_SHOOTING
     // the driver's: the cheat's flag read becomes DriverDriveBy, and its SMG slot test goes (DriverDriveBy keeps it for the cheat)

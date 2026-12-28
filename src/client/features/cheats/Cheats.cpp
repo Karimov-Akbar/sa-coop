@@ -148,8 +148,19 @@ public:
     }
 
     void OnInstallHooks() override {
+#ifdef _WIN64
+        // CCheat::AddToCheatString is not in the x64 symbols; hook CStats::IncrementStat instead and filter on the
+        // typed cheat string inside HookCheatCounted. CPedType::Initialise tail-jumps to LoadPedData, so hook that.
+        if (uintptr_t fn = game::binding::Symbol("?IncrementStat@CStats@@SAXGM@Z"))
+            mem::Hook(fn, (void*)&HookCheatCounted, (void**)&g_origIncrementStat, "CStats::IncrementStat (cheat count)");
+        else LOGW("CStats::IncrementStat is missing from this build");
+        if (uintptr_t fn = game::binding::Symbol("?LoadPedData@CPedType@@SAXXZ"))
+            mem::Hook(fn, (void*)&HookLoadPedData, (void**)&g_origLoadPedData, "CPedType::LoadPedData");
+        else LOGW("CPedType::LoadPedData is missing from this build");
+#else
         mem::RedirectCallFn(0x438565, &HookCheatCounted, &g_origIncrementStat);  // in CCheat::AddToCheatString
         mem::RedirectCallFn(0x608EC8, &HookLoadPedData, &g_origLoadPedData);     // in CPedType::Initialise
+#endif
         Net().SetHandler(proto::G_CHEAT, [](uint8_t from, Reader& r) {
             int id = r.U8();
             bool on = r.U8() != 0;
