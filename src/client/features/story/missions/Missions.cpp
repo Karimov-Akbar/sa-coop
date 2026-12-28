@@ -138,8 +138,8 @@ void PutBackOwnTraces() {
 }
 
 void* FindMissionScript() {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (Field<uint8_t>(s, 0xDC)) return s;  // m_bIsMission
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
+        if (ScriptMissionFlag(s)) return s;  // m_bIsMission
     return nullptr;
 }
 
@@ -177,7 +177,7 @@ bool SideMission(void* script) {
                                         "shrange", "gymls", "gymsf", "gymlv", "truck", "quarry", "boat", "bskool",
                                         "taxiodd", "ambulan", "firetru", "copcar", "burgjb", "freight", "pimp", "blood",
                                         "kicksta", "tria", "bcour", "mtbiker", "stunt"};
-    const char* name = Field<char[8]>(script, 0x08);
+    const char* name = ScriptLabel(script);
     for (const char* side : kSide)
         if (!_strnicmp(name, side, 8)) return true;
     return false;
@@ -189,8 +189,8 @@ bool HostOnMission() {
         // its first frame, before its SCRIPT_NAME (CRunningScript::Init names it "noname"): a vehicle job or a BMX
         // challenge was the host's story for 13 ms, and the partner got "the host started a mission", its end and 5 s
         // of a host's mission refusing its own activities (the gym). The story's start comes a frame later.
-        if (!strncmp(Field<char[8]>(s, 0x08), "noname", 8)) return false;
-        return strncmp(Field<char[8]>(s, 0x08), "buypro1", 8) && !SideMission(s) && !SideThread(g_launcher);
+        if (!strncmp(ScriptLabel(s), "noname", 8)) return false;
+        return strncmp(ScriptLabel(s), "buypro1", 8) && !SideMission(s) && !SideThread(g_launcher);
     }
     return core::IsOnMission() && !SideFlag();
 }
@@ -601,7 +601,7 @@ void SendSide(uint8_t op, uint8_t to, const std::string& name = "", int32_t mone
 
 // ---------------------------------------------------------------- partner: no mission triggers
 void* g_currentScript = nullptr;
-bool MissionScriptRuns() { return g_currentScript && Field<uint8_t>(g_currentScript, 0xDC); }  // m_bIsMission
+bool MissionScriptRuns() { return g_currentScript && ScriptMissionFlag(g_currentScript); }  // m_bIsMission
 // a streamed script's (clothes.scm, the barber's, the shops'): its code is neither main.scm's nor in the mission block
 bool StreamedScriptRuns() {
     if (!g_currentScript || MissionScriptRuns()) return false;
@@ -686,13 +686,13 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     if (flow::HoldsOwnStory(script)) return;  // our own story's threads under a phone host's story values
     // the mod shop's menu is the driver's: a passenger of the other player's car got one too (both paid, and the copy's
     // parts were the owner's again a moment later)
-    if (Net().Online() && !strncmp(Field<char[8]>(script, 0x08), "carmod", 6) && PassengerOfOther()) return;
+    if (Net().Online() && !strncmp(ScriptLabel(script), "carmod", 6) && PassengerOfOther()) return;
     void* prev = g_currentScript;
     g_currentScript = script;
     bool fading = Fading();
     int16_t dir = FadeDirection();
     float seconds = FadeDuration();
-    CPlayerPed* cj = Field<uint8_t>(script, 0xDC) && Net().IsHost() && Replicating() ? FindPlayerPed(0) : nullptr;  // m_bIsMission
+    CPlayerPed* cj = ScriptMissionFlag(script) && Net().IsHost() && Replicating() ? FindPlayerPed(0) : nullptr;  // m_bIsMission
     WeaponSlots weapons;
     if (cj) weapons.Take(cj);
     WeaponSlots* prevWeapons = g_tickWeapons;
@@ -707,7 +707,7 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     CVector rideBefore = ride ? ride->GetPosition() : CVector{};
     g_origScriptProcess(script, edx);
     g_tickWeapons = prevWeapons;
-    if (!flag && core::IsOnMission()) memcpy(g_flagBy, Field<char[8]>(script, 0x08), 8);  // who raised it (SideFlag)
+    if (!flag && core::IsOnMission()) memcpy(g_flagBy, ScriptLabel(script), 8);  // who raised it (SideFlag)
     g_currentScript = prev;
     if (cj && FindPlayerPed(0) == cj) SendWeaponChanges(weapons, cj);
     if (cj && FindPlayerPed(0) == cj && !g_movedPending) {
@@ -729,7 +729,7 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     }
     // a fade that started during this script's commands is the script's (DO_FADE); a streamed script's (a shop's, the
     // gym's) stays with the host
-    if (Fading() && (!fading || FadeDirection() != dir || FadeDuration() != seconds) && !Field<uint8_t>(script, 0xC7))
+    if (Fading() && (!fading || FadeDirection() != dir || FadeDuration() != seconds) && !Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)))
         ScriptFaded(FadeDirection(), FadeDuration());
 }
 
@@ -844,7 +844,7 @@ int CrateAnswer(void* script, uint16_t op, const uint8_t* ip) {
     const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams
     int32_t cj = Ref<int32_t>(addr::ScriptSpace + 12);  // $PLAYER_ACTOR
     if ((op == 0x0737 || op == 0x0475) && p[0] == cj && PartnerHolds(GetObject(p[1]))) return 1;
-    std::string name(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8));
+    std::string name(ScriptLabel(script), strnlen(ScriptLabel(script), 8));
     if (op == 0x00FF && p[0] == cj && name == "guns1" && !memcmp(ip, kGunsTruck, sizeof kGunsTruck)) {
         int crate = MissionLocal(36);  // 36@: the crate carried, 60@: one is
         void* holder = nullptr;
@@ -1462,7 +1462,7 @@ void SharedLifeUpdate() {
         Cmd(0x045C).Run();            // FAIL_CURRENT_MISSION
         ui::TheChat().AddSystem(Format(TR("Игрок %s погиб. Миссия провалена.",
                                           "%s died. Mission failed."), Net().PeerName(id).c_str()));
-        LOGI("Shared life: player %d died, %.8s fails", id, Field<char[8]>(s, 0x08));
+        LOGI("Shared life: player %d died, %.8s fails", id, ScriptLabel(s));
     }
 }
 
@@ -1504,7 +1504,7 @@ void __fastcall HookKillPlayer(void* info, void* edx) {
             g_down = {true, rp->id, NowMs(), 0};
             ui::TheChat().AddSystem(TR("Вы погибли. Сейчас вы появитесь рядом с напарником.",
                                        "You died. You will appear next to your partner in a moment."));
-            LOGI("Down in the mission (%.8s): getting up beside player %d", Field<char[8]>(s, 0x08), rp->id);
+            LOGI("Down in the mission (%.8s): getting up beside player %d", ScriptLabel(s), rp->id);
         }
         return;
     }
@@ -1938,7 +1938,7 @@ void SendText(uint8_t kind, const char* text, uint32_t time, uint16_t flag, cons
 // shortcut: only where APCHECK serves the gate in this game (our player within 65 m of it); counting the other player there
 // too would tie APCHECK to one site while the two are at two airports
 int AirportGateAnswer(void* script, uint16_t op) {
-    if ((op != 0x0471 && op != 0x00FE) || _strnicmp(Field<char[8]>(script, 0x08), "apgate", 8)) return -1;
+    if ((op != 0x0471 && op != 0x00FE) || _strnicmp(ScriptLabel(script), "apgate", 8)) return -1;
     const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
     const auto* f = (const float*)p;
     CPlayerPed* me = FindPlayerPed(0);
@@ -1991,7 +1991,7 @@ int ObjectiveAnswer(void* script, uint16_t op) {
     g_goalWait.seenMs = now;
     g_goalWait.who = coming;
     if (coming.empty() || g_goalWait.skipped || now - g_goalWait.since > kGoalMaxMs) return -1;
-    if (!g_goalWait.heldMs) LOGI("At the mission's marker %.0f,%.0f: waiting for the partner (%.8s)", at.x, at.y, Field<char[8]>(script, 0x08));
+    if (!g_goalWait.heldMs) LOGI("At the mission's marker %.0f,%.0f: waiting for the partner (%.8s)", at.x, at.y, ScriptLabel(script));
     g_goalWait.heldMs = now;
     return 0;  // not there yet
 }
@@ -2036,7 +2036,7 @@ bool LocateOfNobody(void* script, uint16_t op) {
     CallMethod<0x4859D0>(script, false);  // CRunningScript::UpdateCompareFlag
     static int told = 0;
     if (told++ < 5)
-        LOGW("%.8s: %04X of %s that is not there (handles %d, %d): not there", Field<char[8]>(script, 0x08), op,
+        LOGW("%.8s: %04X of %s that is not there (handles %d, %d): not there", ScriptLabel(script), op,
              !person ? "a person" : kind->other == PERSON ? "another person" : kind->other == CAR ? "a car" : "an object", handle,
              kind->other ? other : -1);
     return true;
@@ -2060,7 +2060,7 @@ bool AnimOfNoObject(void* script, uint16_t op) {
     CallMethod<0x463D50>(script, block, (uint8_t)sizeof block);
     CallMethod<0x464080>(script, (int16_t)3);
     static int told = 0;
-    if (told++ < 5) LOGW("%.8s: %04X of an object that is not there (handle %d): not played", Field<char[8]>(script, 0x08), op, handle);
+    if (told++ < 5) LOGW("%.8s: %04X of an object that is not there (handle %d): not played", ScriptLabel(script), op, handle);
     return true;
 }
 
@@ -2082,7 +2082,7 @@ bool PassengerOfEmptySeat(void* script, uint16_t op) {
     Ref<int32_t>(0xA43C78) = -1;
     CallMethod<0x464370>(script, (int16_t)1);  // CRunningScript::StoreParameters: into the answer's variable
     static int told = 0;
-    if (told++ < 5) LOGW("%.8s: %04X of seat %d of car %d with nobody in it: -1", Field<char[8]>(script, 0x08), op, seat, car);
+    if (told++ < 5) LOGW("%.8s: %04X of seat %d of car %d with nobody in it: -1", ScriptLabel(script), op, seat, car);
     return true;
 }
 
@@ -2123,7 +2123,7 @@ bool MemoryOfNothing(void* script, uint16_t op) {
     }
     static int told = 0;
     if (told++ < 5)
-        LOGW("Script %.8s (%+d from its start) %s memory at %08X (%d bytes), where nothing is: %s", Field<char[8]>(script, 0x08),
+        LOGW("Script %.8s (%+d from its start) %s memory at %08X (%d bytes), where nothing is: %s", ScriptLabel(script),
              ScriptOffset(script, at - 2), answer ? "reads" : "writes", (unsigned)p[0], p[1], answer ? "0 read" : "not written");
     return true;
 }
@@ -2134,7 +2134,7 @@ bool MemoryOfNothing(void* script, uint16_t op) {
 // walked off on his own, his controls gone (a player's comment, 02.11). In the single game the player never rides beside
 // anyone and a job starts at the wheel: riding beside the other player, R3 sees this one out of any car.
 bool PassengerJobButton(void* script, uint16_t op) {
-    if (op != 0x00DF || !Net().Online() || _strnicmp(Field<char[8]>(script, 0x08), "r3", 8)) return false;
+    if (op != 0x00DF || !Net().Online() || _strnicmp(ScriptLabel(script), "r3", 8)) return false;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || !me->InVehicle() || !me->Vehicle() || me->Vehicle()->Driver() == me) return false;
     uint8_t*& ip = Field<uint8_t*>(script, 0x14);
@@ -2155,7 +2155,7 @@ bool PassengerJobButton(void* script, uint16_t op) {
 // report, 08.11; the user's choice: as any killed driver). Without it the car brakes, the driver falls out after 2 s and
 // the passengers stay seated, as with the other mission people. Its parameters taken, the flag not set.
 bool CriminalsDieSeated(void* script, uint16_t op) {
-    if (op != 0x0982 || !Net().Online() || _strnicmp(Field<char[8]>(script, 0x08), "copcar", 8)) return false;
+    if (op != 0x0982 || !Net().Online() || _strnicmp(ScriptLabel(script), "copcar", 8)) return false;
     CallMethod<0x464080>(script, (int16_t)2);  // CRunningScript::CollectParameters: the criminal, the flag
     return true;
 }
@@ -2169,7 +2169,7 @@ bool CriminalsDieSeated(void* script, uint16_t op) {
 constexpr uint16_t kGymMenuFrames = 34856;
 void GymMenuFrames(void* script, uint16_t op, const uint8_t* ip) {
     if ((op != 0x0004 && op != 0x0008) || ip[2] != 0x02 || *(const uint16_t*)(ip + 3) != kGymMenuFrames ||
-        _strnicmp(Field<char[8]>(script, 0x08), "gym", 3))
+        _strnicmp(ScriptLabel(script), "gym", 3))
         return;
     static uint32_t since = 0;
     if (op == 0x0004) {  // SET_VAR_INT $34856 0: the menu comes up
@@ -2188,7 +2188,7 @@ void GymMenuFrames(void* script, uint16_t op, const uint8_t* ip) {
 constexpr uint32_t kTorenoStars = 0x1A3C89 - 0x1A07D6;
 void TorenoStars(void* script, uint16_t op, const uint8_t* ip) {
     uint8_t& yes = Field<uint8_t>(script, 0xC5);  // m_bCondResult, of an IF with this one condition
-    if (op != 0x010F || (uintptr_t)ip != 0xA7A6A0 + kTorenoStars || _strnicmp(Field<char[8]>(script, 0x08), "driv3", 8) ||
+    if (op != 0x010F || (uintptr_t)ip != 0xA7A6A0 + kTorenoStars || _strnicmp(ScriptLabel(script), "driv3", 8) ||
         yes || MissionLocal(108))
         return;
     yes = 1;
@@ -2211,7 +2211,7 @@ bool ReleasesPlayer(void* script, uint16_t op) {
     CallMethod<0x464080>(script, (int16_t)(op == 0x0622 ? 2 : 1));
     static int told = 0;
     if (told++ < 5)
-        LOGW("%.8s: %04X of %s: not done", Field<char[8]>(script, 0x08), op, copy ? "the other player's copy" : "our player");
+        LOGW("%.8s: %04X of %s: not done", ScriptLabel(script), op, copy ? "the other player's copy" : "our player");
     return true;
 }
 
@@ -2243,7 +2243,7 @@ void NoteModelWait(void* script) {
         w.again = true;
         if (txd >= ModelCount()) RequestModel(txd, 0x4 | 0x10);
         RequestModel(model, 0x4 | 0x10);
-        LOGW("%.8s has waited 10 s for model %d (state %d, its txd %d state %d): asked for again, first", Field<char[8]>(script, 0x08),
+        LOGW("%.8s has waited 10 s for model %d (state %d, its txd %d state %d): asked for again, first", ScriptLabel(script),
              model, ModelLoadState(model), txd, ModelLoadState(txd));
     }
     if (w.told || now - w.since < 15000) return;
@@ -2252,7 +2252,7 @@ void NoteModelWait(void* script) {
     // states, ms_disableStreaming
     LOGW("%.8s has waited 15 s for model %d (state %d, its txd %d state %d): streaming %u of %u KB, %d asked for (%u first), "
          "channels %d %d%s",
-         Field<char[8]>(script, 0x08), model, ModelLoadState(model), txd, ModelLoadState(txd), Ref<uint32_t>(0x8E4CB4) / 1024,
+         ScriptLabel(script), model, ModelLoadState(model), txd, ModelLoadState(txd), Ref<uint32_t>(0x8E4CB4) / 1024,
          Ref<uint32_t>(0x8A5A80) / 1024, Ref<int32_t>(0x8E4CB8), Ref<uint32_t>(0x8E4BA0), Ref<int32_t>(0x8E4A60 + 0x80),
          Ref<int32_t>(0x8E4A60 + 0x98 + 0x80), Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
 }
@@ -2295,8 +2295,8 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if (!HandlerIsCode(handler)) {  // the game would crash: the script ends as its own TERMINATE_THIS_SCRIPT ends it
         const uint8_t* ip = Field<uint8_t*>(script, 0x14);
         LOGW("Script %.8s (%s%s) reads command %04X at %08X (%+d from its start), whose handler %08X is not code: ended",
-             Field<char[8]>(script, 0x08), Field<uint8_t>(script, 0xC7) ? "streamed" : "main.scm",
-             Field<uint8_t>(script, 0xDC) ? ", a mission" : "", command & 0xFFFF, (unsigned)(uintptr_t)ip,
+             ScriptLabel(script), Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) ? "streamed" : "main.scm",
+             ScriptMissionFlag(script) ? ", a mission" : "", command & 0xFFFF, (unsigned)(uintptr_t)ip,
              ScriptOffset(script, ip), (unsigned)(uintptr_t)handler);
         return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);  // the table's first: ProcessCommands0To99
     }
@@ -2311,7 +2311,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // the partner's camera came back to the player in the middle of the host's cutscene ("Fender Ketchup", 30.10): who
     // switches it here is still unknown (SWITCH_WIDESCREEN, RESTORE_CAMERA, RESTORE_CAMERA_JUMPCUT, MISSION_HAS_FINISHED)
     if (g_csState == 2 && (op == 0x02A3 || op == 0x015A || op == 0x02EB || op == 0x00D8) && Net().Online() && !Net().IsHost())
-        LOGI("During the host's cutscene a script here runs %04X (%.8s)", op, Field<char[8]>(script, 0x08));
+        LOGI("During the host's cutscene a script here runs %04X (%.8s)", op, ScriptLabel(script));
     bool forwardOnly = (op == 0x00BB || op == 0x00BC) && !ShowSubtitles() && Net().Online() && Net().IsHost() && Replicating();
     if (forwardOnly) ShowSubtitles() = 1, g_forwardOnly = true;
     bool dressing = (op == 0x087B || op == 0x0784 || op == 0x070D) && Net().Online() && Net().IsHost() && Replicating() &&
@@ -2323,7 +2323,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // TRUCK's ADD_BLIP_FOR_COORD of the drop into 76@: with the trailer off the cab as its player got in, its second
     // stage starts with the trailer lost and hooking it up adds the blip once more. The first one stayed on both maps for
     // good (27.10: two players knock the trailer loose, the other's truck copy stands at the same spot). Taken first.
-    if (op == 0x018A && Field<uint8_t>(script, 0xDC) && !_strnicmp(Field<char[8]>(script, 0x08), "truck", 8))
+    if (op == 0x018A && ScriptMissionFlag(script) && !_strnicmp(ScriptLabel(script), "truck", 8))
         if (int old = MissionLocal(76); BlipAlive(old) && ((Ref<uint8_t>(Trace(old & 0xFFFF) + 0x26) >> 2) & 0xF) == BLIP_COORD) {
             Call<0x587CE0>(old);  // CRadar::ClearBlip
             LOGI("Trucking: its drop's blip was set again over a live one: the old one removed");
@@ -2339,7 +2339,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         AnnounceScmObject(Ref<int32_t>(addr::ScriptSpace + *(const uint16_t*)(ip + 3)));
     // a joint job of ours: the other player's ambulance or the other player itself for this one command (Jobs.cpp)
     int32_t jobWas = 0;
-    int32_t* jobVar = Net().Online() && Field<uint8_t>(script, 0xDC) ? jobs::BeforeCommand(script, op, ip, jobWas) : nullptr;
+    int32_t* jobVar = Net().Online() && ScriptMissionFlag(script) ? jobs::BeforeCommand(script, op, ip, jobWas) : nullptr;
     bool story = Net().Online() && Net().IsHost() && Replicating() && StoryMission(script);
     if (story && !jobVar) jobVar = rules::BeforeCommand(script, ip, jobWas);  // a stretch of the mission that goes for another player
     g_noVariableOf = nullptr;
@@ -2349,8 +2349,8 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if (jobVar) *jobVar = jobWas;
     if (std::exchange(g_noVariableOf, nullptr) == script) {
         LOGW("Script %.8s (%s%s) reads command %04X at %08X (%+d from its start) with no variable where it needs one: ended",
-             Field<char[8]>(script, 0x08), Field<uint8_t>(script, 0xC7) ? "streamed" : "main.scm",
-             Field<uint8_t>(script, 0xDC) ? ", a mission" : "", op, (unsigned)(uintptr_t)ip, ScriptOffset(script, ip));
+             ScriptLabel(script), Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) ? "streamed" : "main.scm",
+             ScriptMissionFlag(script) ? ", a mission" : "", op, (unsigned)(uintptr_t)ip, ScriptOffset(script, ip));
         return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);  // TERMINATE_THIS_SCRIPT, as for a handler that is not code
     }
     if (story) rules::AfterCommand(op, ip);
@@ -2365,10 +2365,10 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // SET_OBJECT_COORDINATES_AND_VELOCITY: the object stored first), the partner's own then follow them (Objects.cpp).
     // After the command: a part only turned or moved a step stands within the 15 m its twin is looked for in.
     if ((op == 0x0177 || op == 0x0453 || op == 0x01BC || op == 0x0815) && Ref<int32_t>(0xB76898) != 0 && Net().Online() &&
-        Net().IsHost() && !_strnicmp(Field<char[8]>(script, 0x08), "crane", 5) && Field<char[8]>(script, 0x08)[5] >= '1' &&
-        Field<char[8]>(script, 0x08)[5] <= '3')
+        Net().IsHost() && !_strnicmp(ScriptLabel(script), "crane", 5) && ScriptLabel(script)[5] >= '1' &&
+        ScriptLabel(script)[5] <= '3')
         AnnounceScmObject(Ref<int32_t>(0xA43C78));
-    if (op == 0x0248 && Field<uint8_t>(script, 0xDC)) NoteModelWait(script);  // HAS_MODEL_LOADED in a mission
+    if (op == 0x0248 && ScriptMissionFlag(script)) NoteModelWait(script);  // HAS_MODEL_LOADED in a mission
     if (op == 0x004F && Net().Online() && Net().IsHost() && MissionThread(script)) NoteMissionThread();  // START_NEW_SCRIPT
     // PLAY_MISSION_PASSED_TUNE: the passed mission's jingle played in the host's game only, the partner saw the text in
     // silence
@@ -2425,12 +2425,12 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if (Net().Online()) contest::AfterCommand(script, op, ip);
     if (Net().Online() && Net().IsHost()) courier::AfterCommand(script, op);
     if (JointValet(script)) jobs::ValetAfter(op, ip);
-    if (op == 0x024F && Net().Online() && SideOwning() && Field<uint8_t>(script, 0xDC)) NoteCorona();  // DRAW_CORONA
+    if (op == 0x024F && Net().Online() && SideOwning() && ScriptMissionFlag(script)) NoteCorona();  // DRAW_CORONA
     // POOL2 at a table for two: the second pad's answers are the other player's, and the second player's own table (its
     // attractor, no mission) offers it no game (Pool.cpp); a joint job of ours: the other player counts as its second
     // player (Jobs.cpp)
     if (Net().Online()) {
-        bool mission = Field<uint8_t>(script, 0xDC);
+        bool mission = ScriptMissionFlag(script);
         int answer = pool::Answer(script, op);
         if (answer < 0 && mission) answer = jobs::Answer(script, op);
         if (answer < 0 && !mission) answer = courier::Answer(script, op);
@@ -2440,7 +2440,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         if (answer < 0 && story) answer = rules::Answer(script, handler, command, ip);
         if (answer < 0 && JointValet(script)) answer = jobs::ValetAnswer(op);
         // in the other's valet shift ours stays off: VALET_L and VALET take our player for out of the hotel's grounds
-        if (answer < 0 && op == 0x00A3 && SideJoined() && g_side.joined == "valet" && !_strnicmp(Field<char[8]>(script, 0x08), "valet", 5))
+        if (answer < 0 && op == 0x00A3 && SideJoined() && g_side.joined == "valet" && !_strnicmp(ScriptLabel(script), "valet", 5))
             answer = 0;
         if (answer >= 0) {
             Field<uint8_t>(script, 0xC5) = cond;
@@ -2762,7 +2762,7 @@ using ClearAreaFn = void(__cdecl*)(CVector*, float, uint8_t);
 ClearAreaFn g_origClearArea = nullptr;
 void __cdecl HookScriptClearArea(CVector* at, float radius, uint8_t flag) {  // CWorld::ClearExcitingStuffFromArea
     g_origClearArea(at, radius, flag);
-    if (!g_currentScript || !Field<uint8_t>(g_currentScript, 0xDC) || !Net().IsHost() || !Replicating()) return;
+    if (!g_currentScript || !ScriptMissionFlag(g_currentScript) || !Net().IsHost() || !Replicating()) return;
     std::vector<uint16_t> ids = Vehicles::Instance().ClearMirrors(*at, radius);
     if (ids.empty()) return;
     if (ids.size() > 255) ids.resize(255);
@@ -3123,12 +3123,12 @@ void LogHostContacts() {
         return;
     }
     void* m = FindMissionScript();
-    std::string mission = m ? std::string(Field<char[8]>(m, 0x08), strnlen(Field<char[8]>(m, 0x08), 8)) : "none";
+    std::string mission = m ? std::string(ScriptLabel(m), strnlen(ScriptLabel(m), 8)) : "none";
     if (!listed) {
         listed = true;
         bool flow = false;
-        for (void* s = Ref<void*>(kActiveScripts); s && !flow; s = Field<void*>(s, 0x00))
-            flow = !_strnicmp(Field<char[8]>(s, 0x08), "flow", 8);
+        for (void* s = Ref<void*>(kActiveScripts); s && !flow; s = ScriptNext(s))
+            flow = !_strnicmp(ScriptLabel(s), "flow", 8);
         std::string all;
         for (const Contact& c : now) all += " " + std::to_string(c.sprite) + "@" + std::to_string((int)c.pos.x) + "," + std::to_string((int)c.pos.y);
         LOGI("Mission start points: %zu (main.scm's FLOW %s):%s", now.size(), flow ? "runs" : "does not run", all.c_str());
@@ -3349,7 +3349,7 @@ bool PartnersAtMarker(CPed* host) {
     g_waitMs = NowMs();
     g_waitArea = marker;
     g_waitFor = std::move(waitFor), g_waitAway = std::move(away);
-    if (g_currentScript) memcpy(g_waitBy, Field<char[8]>(g_currentScript, 0x08), 8);
+    if (g_currentScript) memcpy(g_waitBy, ScriptLabel(g_currentScript), 8);
     return false;
 }
 
@@ -3391,7 +3391,7 @@ bool StartNow() {
 // it, a guess) by the thread itself, one of the game's own (CTheScripts::ScriptsArray, 96 of 0xE0).
 constexpr uint32_t kScriptSpaceSize = 200000 + 69000;  // main.scm's main part and the mission block
 bool StoryThread(void* script) {
-    if (Field<uint8_t>(script, 0xDC) || Field<uint8_t>(script, 0xC7)) return false;  // m_bIsMission, m_IsExternal
+    if (ScriptMissionFlag(script) || Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7))) return false;  // m_bIsMission, m_IsExternal
     auto* ip = Field<uint8_t*>(script, 0x14);
     auto* space = (uint8_t*)addr::ScriptSpace;
     if (ip >= space && ip < space + kScriptSpaceSize) return ip < space + Ref<int32_t>(kMainScriptSize);
@@ -3410,20 +3410,20 @@ CanStartFn g_origCanStart = nullptr;
 // space, or another hook on CanPlayerStartMission: the log tells the first two. The host: its wait for the partners
 // (PartnersAtMarker), the game's own answer otherwise. A partner: the host starts the story, never its own game.
 bool StartOfOwnStory(void* script, uint16_t op) {
-    if (op != 0x03EE || !Net().Online() || SideThread(Field<char[8]>(script, 0x08)) || !StoryThread(script)) return false;
+    if (op != 0x03EE || !Net().Online() || SideThread(ScriptLabel(script)) || !StoryThread(script)) return false;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me) return false;
     static bool hookTold = false, spaceTold = false;
     if (g_currentScript != script && !hookTold) {
         hookTold = true;
         LOGW("Start point: thread %.8s runs past the mod's script hook (another plugin runs the scripts): its trigger is "
-             "decided by the command", Field<char[8]>(script, 0x08));
+             "decided by the command", ScriptLabel(script));
     }
     if (auto* ip = Field<uint8_t*>(script, 0x14);
         !spaceTold && (ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + kScriptSpaceSize)) {
         spaceTold = true;
         LOGW("Start point: thread %.8s runs at %08X, outside the game's script space (moved by a limit adjuster?)",
-             Field<char[8]>(script, 0x08), (unsigned)(uintptr_t)ip);
+             ScriptLabel(script), (unsigned)(uintptr_t)ip);
     }
     if (Net().IsHost()) {
         // the game's own no stays its own (the handler asks it), as does a yes with every partner there
@@ -3431,7 +3431,7 @@ bool StartOfOwnStory(void* script, uint16_t op) {
     } else {
         static std::string toldName;
         static uint64_t toldMs = 0;
-        std::string name(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8));
+        std::string name(ScriptLabel(script), strnlen(ScriptLabel(script), 8));
         if (name != toldName || NowMs() - toldMs > 60000) {
             toldName = name, toldMs = NowMs();
             LOGI("Start point: our own trigger (%s) does not start the mission, the host's game does", name.c_str());
@@ -3446,7 +3446,7 @@ bool __fastcall HookCanPlayerStartMission(CPlayerPed* player, void* edx) {
     if (!player) return false;
     bool ok = g_origCanStart(player, edx);
     if (!ok || !Net().Online() || !g_currentScript) return ok;
-    if (const char* name = Field<char[8]>(g_currentScript, 0x08); SideThread(name)) {
+    if (const char* name = ScriptLabel(g_currentScript); SideThread(name)) {
         // In the other player's side activity our own one at its marker does not begin: its trigger takes the control and
         // fades out before the launch, which then ends at once (HookStartNewScript), and the screen stayed black with the
         // player frozen (the quarry; trucking 01.12: the one who joined stood in RS Haul's marker, relaunched every 0.27 s).
@@ -3477,8 +3477,8 @@ void TellIdleStartPoint() {
     if (told || NowMs() - since < 3000) return;
     told = true;
     std::string threads;
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (StoryThread(s)) threads += " " + std::string(Field<char[8]>(s, 0x08), strnlen(Field<char[8]>(s, 0x08), 8));
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
+        if (StoryThread(s)) threads += " " + std::string(ScriptLabel(s), strnlen(ScriptLabel(s), 8));
     CVector p = me->GetPosition();
     LOGI("Stood 3 s in a mission's start point and nothing started: at %.1f,%.1f,%.1f, the marker %.1f,%.1f,%.1f, the clock "
          "%02d:%02d, the game allows a mission: %d (state %d, task %d), threads:%s",
@@ -3496,7 +3496,7 @@ void* __cdecl HookStartNewScript(uint8_t* ip) {
     // LOAD_AND_LAUNCH_MISSION_INTERNAL starts the mission at CTheScripts' mission block (0x4899FA, 0x489A7A): its launcher
     if (ip == (uint8_t*)0xA7A6A0) {
         g_launcher[0] = 0;
-        if (g_currentScript) memcpy(g_launcher, Field<char[8]>(g_currentScript, 0x08), 8);
+        if (g_currentScript) memcpy(g_launcher, ScriptLabel(g_currentScript), 8);
         // a taxi job of our own in the other's: each drives its own fares (Side::parallel), before its first command
         static const uint8_t kTaxi[] = {0xA4, 0x03, 0x09, 'T', 'A', 'X', 'I', 'O', 'D', 'D', 0};  // SCRIPT_NAME 'TAXIODD'
         bool ownTaxi = SideJoined() && !_stricmp(g_side.joined.c_str(), "taxiodd") && !memcmp(ip, kTaxi, sizeof kTaxi);
@@ -3685,7 +3685,7 @@ void SendText(uint8_t kind, const char* text, uint32_t time, uint16_t flag, cons
     courier = courier || JointValet(CurrentScript());  // the valet's shift the other player joined: a streamed script too
     if (!Replicating() && !SideOwning() && !pool::Owning() && !courier) return;
     // a streamed script's (a shop, the gym, a casino table, a vending machine the host uses during its mission): its own
-    if (void* sc = CurrentScript(); sc && Field<uint8_t>(sc, 0xC7) && !courier) return;  // CRunningScript::m_bIsExternal
+    if (void* sc = CurrentScript(); sc && Field<uint8_t>(sc, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) && !courier) return;  // CRunningScript::m_bIsExternal
     // another mod's script (a CLEO trainer's menu and hints, #36): its code is outside main.scm and the mission block
     if (void* sc = CurrentScript(); sc && !courier) {
         auto* ip = Field<uint8_t*>(sc, 0x14);  // m_pCurrentIP
@@ -5824,7 +5824,7 @@ void SideUpdate() {
         script = nullptr;  // TERMINATE_THIS_SCRIPT
     if (jobs::RangeWaits(script)) script = nullptr;  // the range runs from the room's door on: its round is the activity
     if (!script) script = jobs::ValetShift();  // the valet's shift: a streamed script, no mission
-    std::string name = script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : "";
+    std::string name = script ? std::string(ScriptLabel(script), strnlen(ScriptLabel(script), 8)) : "";
     bool shareable = SideJob(name) && !(Net().IsHost() && HostOnMission());
     if (script && SideJoined() && !g_side.parallel) LeaveSide();
     if (shareable && name != g_side.name) {  // ours started: who joins sees its marks from its start
@@ -5987,7 +5987,7 @@ void CourierUpdate() {
 // leader: the other's package went into one of our rings
 void CourierDelivery(const CVector& ring) {
     void* script = FindMissionScript();
-    if (!script || _strnicmp(Field<char[8]>(script, 0x08), "bcour", 8)) return;
+    if (!script || _strnicmp(ScriptLabel(script), "bcour", 8)) return;
     int last = MissionLocal(793);  // the script's last package: 763@(793@), 30 of them
     if (last < 0 || last >= 30) return;
     int32_t& handle = Ref<int32_t>(0xA48960 + (uintptr_t)(763 + last) * 4);  // CTheScripts::LocalVariablesForCurrentMission
@@ -6415,7 +6415,7 @@ private:
         if (!active) g_lookBaseSet = false, g_carDoors.clear(), g_missionThreads.clear();
         static uint64_t doorsMs = 0;
         if (active && !g_carDoors.empty() && NowMs() - doorsMs >= 1000) doorsMs = NowMs(), ResendCarDoors();
-        std::string name = script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : "";
+        std::string name = script ? std::string(ScriptLabel(script), strnlen(ScriptLabel(script), 8)) : "";
         // the flag up with no mission script for long (a modded build had it so for a whole session): the story's markers
         // stay hidden and the partners count the host as on a mission. Said once in the log.
         static uint64_t flagOnlySince = 0;
@@ -6651,7 +6651,7 @@ private:
         // our own missions (a mini-game, a side job), for the log: reports of a partner stuck in one had nothing on it
         static std::string own;
         void* script = FindMissionScript();
-        std::string name = script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : "";
+        std::string name = script ? std::string(ScriptLabel(script), strnlen(ScriptLabel(script), 8)) : "";
         if (name != own) {
             if (name.empty()) LOGI("Own mission ended (%s)", own.c_str());
             else LOGI("Own mission started (%s)", name.c_str());
@@ -6851,7 +6851,7 @@ bool MissionClothesUnder(void* clothes) {
 
 void* CurrentScript() { return g_currentScript; }
 
-bool StoryMission(void* script) { return script && Field<uint8_t>(script, 0xDC) && HostOnMission(); }  // m_bIsMission
+bool StoryMission(void* script) { return script && ScriptMissionFlag(script) && HostOnMission(); }  // m_bIsMission
 
 bool MissionThread(void* script) {
     if (StoryMission(script)) return true;
@@ -6881,7 +6881,7 @@ void* RunningMission() { return FindMissionScript(); }
 bool OwnSchool() {
     void* s = FindMissionScript();
     for (const char* name : {"dskool", "bskool", "boat", "desert5"})
-        if (s && !_strnicmp(Field<char[8]>(s, 0x08), name, 8)) return true;
+        if (s && !_strnicmp(ScriptLabel(s), name, 8)) return true;
     return false;
 }
 

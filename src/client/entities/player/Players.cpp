@@ -1950,8 +1950,8 @@ bool WeDance() {
     if (NowMs() - checkedMs < 250) return dancing;
     checkedMs = NowMs();
     dancing = false;
-    for (void* s = Ref<void*>(0xA8B42C); s && !dancing; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-        dancing = !_strnicmp(Field<char[8]>(s, 0x08), "dance", 8);
+    for (void* s = Ref<void*>(0xA8B42C); s && !dancing; s = ScriptNext(s))  // CTheScripts::pActiveScripts
+        dancing = !_strnicmp(ScriptLabel(s), "dance", 8);
     return dancing;
 }
 CVector DanceSide(const OnFootState& st) {

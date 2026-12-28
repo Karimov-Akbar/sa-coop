@@ -44,7 +44,7 @@ CVector Route(int i) { return {Float(kRouteX + i), Float(kRouteY + i), Float(kRo
 
 void* Cprace() {
     void* s = RunningMission();
-    return s && !_strnicmp(Field<char[8]>(s, 0x08), "cprace", 8) ? s : nullptr;
+    return s && !_strnicmp(ScriptLabel(s), "cprace", 8) ? s : nullptr;
 }
 
 struct Progress {

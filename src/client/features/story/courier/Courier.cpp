@@ -38,9 +38,9 @@ constexpr int kDayCar = 26, kNightBike = 17;    // the Patriot (BCESAR2's 26@) a
 constexpr float kShareRange = 300.0f;
 constexpr uint8_t kMoneyShare = 4;  // G_MONEY's op (Money.cpp)
 
-bool Named(void* s, const char* name) { return !_strnicmp(Field<char[8]>(s, 0x08), name, 8); }
+bool Named(void* s, const char* name) { return !_strnicmp(ScriptLabel(s), name, 8); }
 void* Thread(const char* name) {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
         if (Named(s, name)) return s;
     return nullptr;
 }

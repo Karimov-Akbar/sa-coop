@@ -61,8 +61,8 @@ int32_t Local(void* s, int n) { return Field<int32_t>(s, 0x3C + n * 4); }  // CR
 bool Same(const List& a, const List& b) { return !memcmp(&a, &b, sizeof a); }
 
 void* Thread() {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (!_strnicmp(Field<char[8]>(s, 0x08), "impexpm", 8)) return s;
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
+        if (!_strnicmp(ScriptLabel(s), "impexpm", 8)) return s;
     return nullptr;
 }
 

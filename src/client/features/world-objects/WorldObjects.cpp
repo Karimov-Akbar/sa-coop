@@ -79,8 +79,8 @@ std::map<int, int32_t*> g_gateSteps;  // by the gate's handle, this look
 std::set<int> g_gateModels;           // the models seen with that script: never put back by a record
 void FindGates() {
     g_gateSteps.clear();
-    for (void* script = Ref<void*>(0xA8B42C); script; script = Field<void*>(script, 0x00)) {  // CTheScripts::pActiveScripts
-        if (_strnicmp(Field<char[8]>(script, 0x08), "gateos", 8)) continue;
+    for (void* script = Ref<void*>(0xA8B42C); script; script = ScriptNext(script)) {  // CTheScripts::pActiveScripts
+        if (_strnicmp(ScriptLabel(script), "gateos", 8)) continue;
         auto* locals = &Field<int32_t>(script, 0x3C);
         if (CObject* o = GetObject(locals[0])) g_gateSteps[locals[0]] = &locals[1], g_gateModels.insert(o->ModelIndex());
     }

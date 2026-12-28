@@ -44,8 +44,8 @@ float GlobalF(int offset) { return Ref<float>(addr::ScriptSpace + offset); }
 int32_t& Bought(int k) { return Global(2912 + 4 * k); }
 
 void* FindScript(const char* name) {
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-        if (!strncmp((const char*)s + 0x08, name, 8)) return s;
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
+        if (!strncmp(ScriptLabel(s), name, 8)) return s;
     return nullptr;
 }
 

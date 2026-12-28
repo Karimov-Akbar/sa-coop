@@ -430,6 +430,19 @@ struct CPoolHeader {
     bool locked;
 };
 
+// CRunningScript fields that run through the script sync code: the active script lists walk pNext, script names
+// are eight bytes, and this build's layout names the byte the sync code calls the mission flag (legacy 0xDC,
+// "ThisMustBeTheOnlyMissionRunning" in the layout) and the streamed-script byte (legacy 0xC7).
+inline void* ScriptNext(const void* script) {
+    return Field<void*>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "pNext", 0x00));
+}
+inline const char* ScriptLabel(const void* script) {
+    return Field<const char[8]>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "ScriptName", 0x08));
+}
+inline uint8_t ScriptMissionFlag(const void* script) {
+    return Field<const uint8_t>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "ThisMustBeTheOnlyMissionRunning", 0xDC));
+}
+
 // =====================================================================================
 //  Globals
 // =====================================================================================

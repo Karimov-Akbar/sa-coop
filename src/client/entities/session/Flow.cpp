@@ -934,8 +934,8 @@ bool HoldsOwnStory(const void* script) {
         "flow", "introst", "help", "openup", "keycard",
         "mob_la1", "mob_la2", "mob_cat", "mob_sf", "mob_veg", "mob_ran", "mob_gf",
     };
-    if (!g_hostStoryOn || !PhoneHost() || game::Field<uint8_t>(script, 0xDC)) return false;  // m_bIsMission: missions run
-    const char* name = game::Field<char[8]>(script, 0x08);
+    if (!g_hostStoryOn || !PhoneHost() || game::ScriptMissionFlag(script)) return false;  // m_bIsMission: missions run
+    const char* name = game::ScriptLabel(script);
     for (const char* n : kOwnStory)
         if (!strncmp(name, n, 8)) return true;
     return false;

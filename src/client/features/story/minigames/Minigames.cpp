@@ -64,7 +64,7 @@ constexpr uint32_t kDanceCams = 21260;
 constexpr int kDanceCamFloats = 30;
 
 std::string ScriptName(void* script) {
-    return script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : std::string();
+    return script ? std::string(game::ScriptLabel(script), strnlen(game::ScriptLabel(script), 8)) : std::string();
 }
 
 // ---------------------------------------------------------------- host
@@ -471,7 +471,7 @@ void StartDance(uint8_t index, const CVector& at, float heading, int16_t track, 
 }
 
 void* DanceThread() {
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
         if (ScriptName(s) == "dance") return s;
     return nullptr;
 }

@@ -65,7 +65,7 @@ void TellEndlessLines() {
 // hear it
 bool Sharing() {
     void* s = CurrentScript();
-    return HostReplicating() && (MissionThread(s) || (s && !RunningMission() && !strncmp(Field<char[8]>(s, 0x08), "mob_", 4)));
+    return HostReplicating() && (MissionThread(s) || (s && !RunningMission() && !strncmp(ScriptLabel(s), "mob_", 4)));
 }
 
 Writer Begin(uint8_t op, uint8_t slot) {

@@ -177,7 +177,7 @@ bool Announced(int type, int model) {
     if (g_applying || !flow::InSharedWorld() || !core::IsPlayerReady() || PlayerInFocus() != 0) return false;  // the remote
     if (!Shared((uint8_t)type, model)) return false;                                  // player's drops are its game's
     if (void* script = CurrentScript())  // a script: only the host's mission is not run by both games, and Big Smoke's courier
-        return Net().IsHost() && ((Field<uint8_t>(script, 0xDC) && HostReplicating()) || CourierThread(script));  // m_bIsMission
+        return Net().IsHost() && ((ScriptMissionFlag(script) && HostReplicating()) || CourierThread(script));  // m_bIsMission
     return true;  // the engine: loot, a dropped jetpack, gang war rewards
 }
 void SendCreate(uintptr_t p) {

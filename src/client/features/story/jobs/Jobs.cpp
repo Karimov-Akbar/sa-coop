@@ -36,7 +36,7 @@ float Float(int i) {
     memcpy(&f, (const int32_t*)kScriptParams + i, 4);
     return f;
 }
-bool Named(void* script, const char* name) { return !_strnicmp(Field<char[8]>(script, 0x08), name, 8); }
+bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 
 // the copies of who joined our job
 std::vector<CPed*> Helpers() {
@@ -784,7 +784,7 @@ int Answer(void* script, uint16_t op) {
 constexpr uint32_t kValetShift = 7480, kValetCar = 43736;
 bool ValetThread(void* script) { return script && Named(script, "valet"); }
 void* ValetShift() {
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
         if (ValetThread(s)) return Global(kValetShift) == 1 ? s : nullptr;
     return nullptr;
 }

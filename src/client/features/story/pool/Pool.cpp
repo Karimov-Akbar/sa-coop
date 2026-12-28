@@ -81,7 +81,7 @@ void Settle(int32_t stake, bool won) {
 int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
 void* Pool2() {
     void* s = RunningMission();
-    return s && !_strnicmp(Field<char[8]>(s, 0x08), "pool2", 8) ? s : nullptr;
+    return s && !_strnicmp(ScriptLabel(s), "pool2", 8) ? s : nullptr;
 }
 bool BetScreen() { return Local(kPart) == 1 && Local(kStage) == 3; }
 bool BetMade() { return Local(kPart) > 1 || (Local(kPart) == 1 && Local(kStage) == 99); }
@@ -791,8 +791,8 @@ void HideOwnOpponent() {
     }
     // the one the table's attractor (POOL) keeps in its 1@ waits by the table farther off: it stood in the owner's camera
     // in the opponent's place, idle (28.10, the second player's pictures: BMYPOL2 in a green jacket)
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-        if (!_strnicmp(Field<char[8]>(s, 0x08), "pool", 8))
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
+        if (!_strnicmp(ScriptLabel(s), "pool", 8))
             if (CPed* own = GetPed(Field<int32_t>(s, 0x3C + 1 * 4)); own && !own->IsPlayer() && own->IsVisible())  // m_aLocalVars[1]
                 hide(own);
 }
@@ -1173,7 +1173,7 @@ int Answer(void* script, uint16_t op) {
     // table by its own bar's opponent, whose F started a game of its own over the owner's: a second POOL2 with its own
     // balls, camera and animations (28.10)
     bool waiting = Expected();  // the owner's bet still to come
-    if (op == 0x0105 && (g_join.from != 0xFF || waiting) && !_strnicmp(Field<char[8]>(script, 0x08), "pool", 8)) return 0;
+    if (op == 0x0105 && (g_join.from != 0xFF || waiting) && !_strnicmp(ScriptLabel(script), "pool", 8)) return 0;
     const auto* p = (const int32_t*)kScriptParams;
     // Our own POOL2 stood at its bet screen as we said yes to the owner's game: each of the two then played the bar's
     // player at its own table (22.12). Its accept (0 16) does nothing meanwhile, and its exit (0 15) is pressed for our
@@ -1185,7 +1185,7 @@ int Answer(void* script, uint16_t op) {
             return 1;
         }
     }
-    if (g_own.with == 0xFF || !Field<uint8_t>(script, 0xDC) || script != Pool2()) return -1;
+    if (g_own.with == 0xFF || !ScriptMissionFlag(script) || script != Pool2()) return -1;
     // IS_CHAR_HOLDING_OBJECT of the opponent and its cue: our copy of the second player holds it (HandCue)
     if (op == 0x0737 && g_own.cue >= 0 && p[0] == g_own.opponent && p[1] == g_own.cue) return 1;
     // Our bet made on the bet screen (its accept, 0 16, would start a game with the bar's player): the second pad's START

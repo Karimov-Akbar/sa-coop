@@ -56,7 +56,7 @@ void Apply() {
     g_hasWaiting = false;
     flow::SetHostStoryOn(true);  // our own story's threads stand still under them
     int held = 0;
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00)) held += flow::HoldsOwnStory(s);  // pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s)) held += flow::HoldsOwnStory(s);  // pActiveScripts
     LOGI("The phone host's story: %d of %zu values taken on, %d threads of our own story stand still", changed,
          g_waiting.size(), held);
     if (!g_told) {

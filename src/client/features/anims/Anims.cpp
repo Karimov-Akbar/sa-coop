@@ -583,8 +583,8 @@ private:
         auto global = [](int at) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)at); };
         if (_stricmp((const char*)anim::Block(m_sent.block), "GYMNASIUM")) return;
         std::string brains;
-        for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-            if (!_strnicmp(Field<char[8]>(s, 0x08), "gym", 3)) brains += " " + std::string(Field<char[8]>(s, 0x08), strnlen(Field<char[8]>(s, 0x08), 8));
+        for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
+            if (!_strnicmp(ScriptLabel(s), "gym", 3)) brains += " " + std::string(ScriptLabel(s), strnlen(ScriptLabel(s), 8));
         LOGW("The gym: step %d, menu up for %d frames, enter key %d, its scripts:%s", global(7320), global(34856),
              GetPad(0)->NewState.ButtonTriangle, brains.c_str());
     }

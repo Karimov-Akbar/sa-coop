@@ -347,7 +347,7 @@ void __fastcall HookSetCharCreatedBy(CPed* ped, void* edx, uint8_t by) {
         CallMethod<0x598240, void*>((void*)0xBAF670, ped))  // InteriorManager_c::GetPedsInteriorGroup (g_interiorMan)
         Peds::Instance().MarkLocal(ped, false);
     else if (by == 2 /* PED_MISSION */ && s && !game::script::Running() && !StoryMission(s) && !CourierThread(s))
-        Peds::Instance().MarkLocal(ped, Field<uint8_t>(s, 0xDC) != 0, !_strnicmp((const char*)s + 0x08, "gf", 2));  // m_bIsMission: a side job's
+        Peds::Instance().MarkLocal(ped, ScriptMissionFlag(s) != 0, !_strnicmp(ScriptLabel(s), "gf", 2));  // m_bIsMission: a side job's
 }
 
 // A ped's shot. Its owner's game told its shots by the clip emptying, and the infinite ammo cheat (FULLCLIP,
@@ -379,7 +379,7 @@ bool HasLastingBodyAnim(CPed* ped) {
 // ours boxed nobody in the other game ("дерёшься с невидимым", 28.10).
 bool GymOpponent(CPed* ped, CPed* me) {
     void* m = RunningMission();
-    if (!me || !m || _strnicmp((const char*)m + 0x08, "gym", 3)) return false;
+    if (!me || !m || _strnicmp(ScriptLabel(m), "gym", 3)) return false;
     void* kill = FindTask(ped, 1000);  // TASK_COMPLEX_KILL_PED_ON_FOOT
     if (kill && Field<CPed*>(kill, 0x10) == me && ped->Health() > 100.0f) return true;  // its target
     return cam::WideScreenOn() && !IsPedDead(me) && (ped->GetPosition() - me->GetPosition()).Length() < 8.0f;
@@ -1736,7 +1736,7 @@ void Peds::MarkLocal(CPed* ped, bool sideJob, bool inCarToo) {
     m_local[GetPedRef(ped)] = sideJob;
     if (inCarToo) m_localInCar.insert(GetPedRef(ped));
     void* s = CurrentScript();  // none for a house's residents
-    LOGD("Ped %d (model %d) made by %.8s stays this game's", GetPedRef(ped), (int)ped->ModelIndex(), s ? (const char*)s + 0x08 : "a house");
+    LOGD("Ped %d (model %d) made by %.8s stays this game's", GetPedRef(ped), (int)ped->ModelIndex(), s ? ScriptLabel(s) : "a house");
 }
 
 void Peds::OnGameStarted() {

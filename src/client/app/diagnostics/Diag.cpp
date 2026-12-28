@@ -58,13 +58,13 @@ void CheckScripts() {
     const uintptr_t pool = 0xA8B430;  // CTheScripts::ScriptsArray, 0xE0 bytes a script
     int n = 0, others = 0;
     std::string names;
-    for (void* s = game::Ref<void*>(0xA8B42C); s && n + others < 400; s = game::Field<void*>(s, 0x00)) {  // pActiveScripts
+    for (void* s = game::Ref<void*>(0xA8B42C); s && n + others < 400; s = game::ScriptNext(s)) {  // pActiveScripts
         if ((uintptr_t)s < pool || (uintptr_t)s >= pool + 96 * 0xE0) {
             ++others;
             continue;
         }
         ++n;
-        names += std::string(game::Field<char[8]>(s, 0x08), strnlen(game::Field<char[8]>(s, 0x08), 8)) + ' ';
+        names += std::string(game::ScriptLabel(s), strnlen(game::ScriptLabel(s), 8)) + ' ';
     }
     bool full = n > 85;
     if (full && !g_scriptsFull) LOGW("%d of 96 scripts run (and %d of CLEO's): %s", n, others, names.c_str());

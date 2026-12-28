@@ -779,8 +779,8 @@ bool StartNewGame() {  // what the menu's "Start new game, yes" does (MENU_ACTIO
 }
 
 bool InPrologue() {  // a new game's first mission ("INTRO"): it starts by itself and ends once CJ gets on the bike
-    for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-        if (game::Field<uint8_t>(s, 0xDC) && !_strnicmp((const char*)s + 0x08, "intro", 8)) return true;  // m_bIsMission, m_szName
+    for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::ScriptNext(s))  // CTheScripts::pActiveScripts
+        if (game::ScriptMissionFlag(s) && !_strnicmp(game::ScriptLabel(s), "intro", 8)) return true;  // m_bIsMission, m_szName
     return false;
 }
 

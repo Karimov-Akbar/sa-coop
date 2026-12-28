@@ -44,7 +44,7 @@ constexpr uintptr_t kScriptParams = 0xA43C78;  // CTheScripts::ScriptParams: wha
 constexpr uintptr_t kMissionBlock = 0xA7A6A0;  // a mission's code runs here (LOAD_AND_LAUNCH_MISSION_INTERNAL)
 int32_t& Actor() { return Ref<int32_t>(addr::ScriptSpace + 12); }  // $PLAYER_ACTOR
 const int32_t* Params() { return (const int32_t*)kScriptParams; }
-bool Named(void* script, const char* name) { return !_strnicmp(Field<char[8]>(script, 0x08), name, 8); }
+bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 
 // A line of a mission, by its offsets in main.scm (the mission's own and the line's, as tools/re/scm_disasm.py prints them).
 // until: from a yes of another player on, the script's lines up to there go for that player. written: the line as it
@@ -743,7 +743,7 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip) {
         static uint64_t toldMs = 0;
         if (spot && (spot != told || id != toldWho || NowMs() - toldMs > 10000)) {
             told = spot, toldWho = id, toldMs = NowMs();
-            LOGI("%.8s: the line at %06X goes for player %d", Field<char[8]>(script, 0x08), spot->at, id);
+            LOGI("%.8s: the line at %06X goes for player %d", ScriptLabel(script), spot->at, id);
         }
         if (spot && spot->hint) {  // the mission shows it to its own player alone
             Writer w(proto::G_MISSION_HINT);

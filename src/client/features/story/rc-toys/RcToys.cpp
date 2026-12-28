@@ -149,7 +149,7 @@ Phase HostPhase() {
     void* s = RunningMission();
     CPlayerPed* me = FindPlayerPed(0);
     if (!s || !me) return {};
-    const char* name = Field<char[8]>(s, 0x08);
+    const char* name = ScriptLabel(s);
     CPhysical* on = me->AttachedTo();
     CVehicle* toy = Toy();
     if (!_strnicmp(name, "zero1", 8) && on && on->IsObject()) {  // its turret: the object out of sight CJ is fixed to

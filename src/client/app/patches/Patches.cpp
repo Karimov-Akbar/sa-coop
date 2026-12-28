@@ -807,11 +807,11 @@ game::CVehicle* __cdecl HookCreateCarForScript(int model, game::CVector pos, uin
     // the police impound's cars: each game's IMPND makes them as its player comes near, and the copies of the other
     // game's stood on top of them (28.10)
     void* s = Net().Online() && !game::script::Running() ? CurrentScript() : nullptr;
-    if (v && s && !_strnicmp((const char*)s + 0x08, "impnd", 8)) Vehicles::Instance().KeepLocal(v);  // CRunningScript::m_szName
+    if (v && s && !_strnicmp(game::ScriptLabel(s), "impnd", 8)) Vehicles::Instance().KeepLocal(v);  // CRunningScript::m_szName
     // Another mod's script (Busy Pedestrian, Urbanize: CLEO scripts that park cars at fixed spots and send garbage trucks
     // out): each game makes its own, and the copies of the other game's stood inside them and blew up (30.10).
     // Its code lies outside main.scm's space and it is not a streamed script (m_bIsExternal), as in #36.
-    if (v && s && !game::Field<uint8_t>(s, 0xC7)) {
+    if (v && s && !game::Field<uint8_t>(s, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7))) {
         auto* ip = game::Field<uint8_t*>(s, 0x14);  // CRunningScript::m_pCurrentIP
         if (ip < (uint8_t*)game::addr::ScriptSpace || ip >= (uint8_t*)game::addr::ScriptSpace + 200000 + 69000)
             Vehicles::Instance().KeepLocal(v);
@@ -1002,7 +1002,7 @@ void __fastcall HookForAllFrames(void* data, void* edx, void* callback, void* up
 constexpr int kScriptReserve = 8;
 int IdleScripts() {
     int n = 0;
-    for (void* s = game::Ref<void*>(0xA8B428); s && n < 96; s = game::Field<void*>(s, 0x00)) ++n;  // CTheScripts::pIdleScripts
+    for (void* s = game::Ref<void*>(0xA8B428); s && n < 96; s = game::ScriptNext(s)) ++n;  // CTheScripts::pIdleScripts
     return n;
 }
 using BrainStartFn = void(__fastcall*)(void*, void*, uint8_t, void*, uint8_t);
@@ -1014,9 +1014,9 @@ void __fastcall HookBrainStart(void* brains, void* edx, uint8_t index, void* ent
             toldMs = NowMs();
             std::string names;  // the pool's own threads: the active list has CLEO's scripts too, which are not in it
             const uintptr_t pool = 0xA8B430;
-            for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::Field<void*>(s, 0x00))
+            for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::ScriptNext(s))
                 if ((uintptr_t)s >= pool && (uintptr_t)s < pool + 96 * 0xE0)
-                    names += std::string(game::Field<char[8]>(s, 0x08), strnlen(game::Field<char[8]>(s, 0x08), 8)) + ' ';
+                    names += std::string(game::ScriptLabel(s), strnlen(game::ScriptLabel(s), 8)) + ' ';
             LOGW("Script brain %u waits: %d of 96 script slots left (the game would have crashed with none). The pool runs: %s",
                  index, idle, names.c_str());
         }
@@ -1087,7 +1087,7 @@ void ReadArrayChecked(void* script, int32_t updateIP, uint16_t* outBase, int32_t
     default: return;
     }
     bool local = type == 0x08 || type == 0x0D || type == 0x13;
-    if (local) room = game::Field<uint8_t>(script, 0xDC) ? 1024 : 34;  // m_ThisMustBeTheOnlyMissionRunning: the mission's locals
+    if (local) room = game::ScriptMissionFlag(script) ? 1024 : 34;  // m_ThisMustBeTheOnlyMissionRunning: the mission's locals
     if (!room || (index >= 0 && base + (index + 1) * element <= room)) return;
     *outIndex = 0;
     static int told = 0;

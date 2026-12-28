@@ -73,14 +73,14 @@ ClockFn g_origStoreClock = nullptr, g_origRestoreClock = nullptr;
 void __cdecl HookStoreClock() {
     g_origStoreClock();
     void* s = CurrentScript();
-    g_clockHeldBy = s && !Field<uint8_t>(s, 0xDC) ? s : nullptr;  // CRunningScript::m_bIsMission
+    g_clockHeldBy = s && !ScriptMissionFlag(s) ? s : nullptr;  // CRunningScript::m_bIsMission
 }
 void __cdecl HookRestoreClock() {
     g_origRestoreClock();
     g_clockHeldBy = nullptr;
 }
 bool ScriptRuns(void* script) {
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
         if (s == script) return true;
     return false;
 }
