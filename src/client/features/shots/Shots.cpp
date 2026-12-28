@@ -169,8 +169,15 @@ public:
     const char* Name() const override { return "Shots"; }
     void OnInstallHooks() override {
         mem::HookFnShift<&HookDoBulletImpact>(0x73B550, &g_origImpact, "CWeapon::DoBulletImpact");
+#ifdef _WIN64
+        mem::RedirectCallIn("?FireFixedMachineGuns@CVehicle@@QEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
+                            &HookFixedRound, &g_origRound, "FireFixedMachineGuns -> FireOneInstantHitRound (1)");
+        mem::RedirectCallIn("?FireFixedMachineGuns@CVehicle@@QEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
+                            &HookFixedRound, &g_origRound, "FireFixedMachineGuns -> FireOneInstantHitRound (2)");
+#else
         mem::RedirectCallFn(0x73E0BA, &HookFixedRound, &g_origRound);  // CVehicle::FireFixedMachineGuns, its two rounds
         mem::RedirectCallFn(0x73E1F7, &HookFixedRound, &g_origRound);
+#endif
         Net().SetHandler(proto::G_BULLET, &Handle);
     }
     void OnSessionEnd() override { g_ours.clear(), g_theirs.clear(), g_copyFired.clear(), g_traceMs.clear(); }

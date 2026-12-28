@@ -461,9 +461,18 @@ public:
         mem::HookFn(0x456A70, &HookPictureTaken, &g_origPictureTaken, "CPickups::PictureTaken");
         mem::HookFn(0x456F20, &HookGenerateNewOne, &g_origGenerate, "CPickups::GenerateNewOne");
         mem::HookFn(0x4573D0, &HookRemovePickUp, &g_origRemovePickUp, "CPickups::RemovePickUp");
+#ifdef _WIN64
+        mem::RedirectCallIn("?SprayPaintWorld@CWorld@@SAHAEAVCVector@@0M_N@Z",
+                            "?SetAlpha@CTagManager@@SAXPEAVCEntity@@E@Z", 0, &HookSprayTag, &g_origSetAlpha,
+                            "CWorld::SprayPaintWorld -> CTagManager::SetAlpha");
+        mem::RedirectCallIn("?ProcessCommands1700To1799@CRunningScript@@QEAACH@Z",
+                            "?SetAlphaInArea@CTagManager@@SAXAEAVCRect@@E@Z", 0, &HookSetAlphaInArea,
+                            &g_origAlphaInArea, "SET_TAG_STATUS_IN_AREA -> CTagManager::SetAlphaInArea");
+#else
         mem::RedirectCallFn(0x565C5E, &HookSprayTag, &g_origSetAlpha);  // CWorld::SprayPaintWorld -> CTagManager::SetAlpha
         mem::RedirectCallFn(0x498D54, &HookSetAlphaInArea, &g_origAlphaInArea);  // SET_TAG_STATUS_IN_AREA
         mem::RedirectCallFn(0x498D6A, &HookSetAlphaInArea, &g_origAlphaInArea);
+#endif
         Net().SetHandler(proto::G_PICKUP_EVENT, &HandleEvent);
         Net().SetHandler(proto::G_PICKUP_CREATE, &HandleCreate);
     }

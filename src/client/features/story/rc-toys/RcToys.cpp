@@ -456,9 +456,21 @@ public:
     const char* Name() const override { return "RcToys"; }
     void OnInstallHooks() override {
         Net().SetHandler(proto::G_RC, &Handle);
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookFromKeyboard>("?UpdatePads@CPad@@SAXXZ",
+                                                    "?AffectPadFromKeyBoard@CControllerConfigManager@@QEAAXXZ", 0,
+                                                    &g_origFromKeyboard, "CPad::UpdatePads -> AffectPadFromKeyBoard");
+        mem::RedirectCallInShift<&HookFromMouse>("?UpdatePads@CPad@@SAXXZ",
+                                                "?AffectPadFromMouse@CControllerConfigManager@@QEAAXXZ", 0,
+                                                &g_origFromMouse, "CPad::UpdatePads -> AffectPadFromMouse");
+        mem::RedirectCallInShift<&HookButtonDown>("?PadHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z",
+                                                 "?AffectControllerStateOn_ButtonDown@CControllerConfigManager@@QEAAXHW4eControllerType@@@Z",
+                                                 0, &g_origButtonDown, "PadHandler -> AffectControllerStateOn_ButtonDown");
+#else
         mem::RedirectCallFn(0x541DF5, &HookFromKeyboard, &g_origFromKeyboard);  // CPad::UpdatePads -> AffectPadFromKeyBoard
         mem::RedirectCallFn(0x541DFF, &HookFromMouse, &g_origFromMouse);        // CPad::UpdatePads -> AffectPadFromMouse
         mem::RedirectCallFn(0x744905, &HookButtonDown, &g_origButtonDown);      // a gamepad's button -> AffectControllerStateOn_ButtonDown
+#endif
     }
     void OnPeerJoin(uint8_t) override { g_sent = {}, g_toyTold = 0; }  // the newcomer hears it all again
     // the host gone in the middle of its mission while a dedicated server goes on: its toy or turret goes as with the

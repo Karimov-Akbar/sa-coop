@@ -90,11 +90,27 @@ public:
     const char* Name() const override { return "World"; }
 
     void OnInstallHooks() override {
+#ifdef _WIN64
+        mem::RedirectCallIn("?PassTime@CGameLogic@@SAXI@Z", "?SetGameClock@CClock@@SAXEEE@Z", 0, &HookPassTimeClock,
+                            &g_origSetClock, "CGameLogic::PassTime -> CClock::SetGameClock");
+        // PassTime(720): CGameLogic::Update after a death and after an arrest, CGameLogic::ResetStuffUponResurrection
+        mem::RedirectCallIn("?ResetStuffUponResurrection@CGameLogic@@SAXXZ", "?PassTime@CGameLogic@@SAXI@Z", 0,
+                            &HookRespawnPassTime, &g_origPassTime, "ResetStuffUponResurrection -> PassTime");
+        mem::RedirectCallIn("?Update@CGameLogic@@SAXXZ", "?PassTime@CGameLogic@@SAXI@Z", 0, &HookRespawnPassTime,
+                            &g_origPassTime, "CGameLogic::Update -> PassTime (1)");
+        mem::RedirectCallIn("?Update@CGameLogic@@SAXXZ", "?PassTime@CGameLogic@@SAXI@Z", 0, &HookRespawnPassTime,
+                            &g_origPassTime, "CGameLogic::Update -> PassTime (2)");
+        mem::RedirectCallIn("?ProcessCommands500To599@CRunningScript@@QEAACH@Z", "?StoreClock@CClock@@SAXXZ", 0,
+                            &HookStoreClock, &g_origStoreClock, "STORE_CLOCK -> CClock::StoreClock");
+        mem::RedirectCallIn("?ProcessCommands500To599@CRunningScript@@QEAACH@Z", "?RestoreClock@CClock@@SAXXZ", 0,
+                            &HookRestoreClock, &g_origRestoreClock, "RESTORE_CLOCK -> CClock::RestoreClock");
+#else
         mem::RedirectCallFn(0x441534, &HookPassTimeClock, &g_origSetClock);  // CGameLogic::PassTime -> CClock::SetGameClock
         // PassTime(720): CGameLogic::Update after a death and after an arrest, CGameLogic::ResetStuffUponResurrection
         for (uintptr_t at : {0x442FCF, 0x44337A, 0x4429C5}) mem::RedirectCallFn(at, &HookRespawnPassTime, &g_origPassTime);
         mem::RedirectCallFn(0x47F1AC, &HookStoreClock, &g_origStoreClock);      // STORE_CLOCK -> CClock::StoreClock
         mem::RedirectCallFn(0x47F1C7, &HookRestoreClock, &g_origRestoreClock);  // RESTORE_CLOCK -> CClock::RestoreClock
+#endif
         Net().SetHandler(proto::G_WORLD_STATE, [](uint8_t from, Reader& r) { Handle(from, r); });
     }
 

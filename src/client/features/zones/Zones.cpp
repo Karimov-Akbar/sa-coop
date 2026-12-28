@@ -346,10 +346,21 @@ public:
 
     void OnInstallHooks() override {
         // CGangWars::Update: the provocation and the attack countdown start the wars
+#ifdef _WIN64
+        mem::RedirectCallIn("?Update@CGangWars@@SAXXZ", "?StartOffensiveGangWar@CGangWars@@SAXXZ", 0,
+                            &HookStartOffensiveGangWar, &g_origOffensive, "CGangWars::Update -> StartOffensiveGangWar");
+        mem::RedirectCallIn("?ReportCrimeNow@CWanted@@QEAAXW4eCrimeType@@AEBVCVector@@_N@Z",
+                            "?GangWarFightingGoingOn@CGangWars@@SA_NXZ", 0, &WarFought0, &g_origWar[0],
+                            "ReportCrimeNow -> GangWarFightingGoingOn (1)");
+        mem::RedirectCallIn("?ReportCrimeNow@CWanted@@QEAAXW4eCrimeType@@AEBVCVector@@_N@Z",
+                            "?GangWarFightingGoingOn@CGangWars@@SA_NXZ", 0, &WarFought1, &g_origWar[1],
+                            "ReportCrimeNow -> GangWarFightingGoingOn (2)");
+#else
         mem::RedirectCallFn(0x4466DC, &HookStartOffensiveGangWar, &g_origOffensive);
         mem::RedirectCallFn(0x446E46, &HookStartDefensiveGangWar, &g_origDefensive);
         mem::RedirectCallFn(0x562167, &WarFought0, &g_origWar[0]);  // CWanted::ReportCrimeNow, twice
         mem::RedirectCallFn(0x56218E, &WarFought1, &g_origWar[1]);
+#endif
         Net().SetHandler(proto::G_GANG_WAR, &HandleGangWar);
         Net().SetHandler(proto::G_TURF_WAR, &HandleTurf);
         Net().SetHandler(proto::G_ZONE, [](uint8_t from, Reader& r) {

@@ -51,7 +51,12 @@ void Input::Install(void* hwnd) {
     m_hwnd = hwnd;
     g_origProc = (WNDPROC)SetWindowLongPtrW((HWND)hwnd, GWLP_WNDPROC, (LONG_PTR)&CoopWndProc);
     LOGI("Window procedure subclassed (hwnd %p)", hwnd);
+#ifdef _WIN64
+    g_focusMenuHooked = mem::RedirectCallIn("?MainWndProc@@YA_JPEAUHWND__@@I_K_J@Z", "?InitAfterLostFocus@CGame@@SAXXZ", 0,
+                                            &HookFocusMenu, &g_origFocusMenu, "MainWndProc WM_SETFOCUS -> InitAfterLostFocus");
+#else
     g_focusMenuHooked = mem::RedirectCallFn(0x748063, &HookFocusMenu, &g_origFocusMenu);
+#endif
     ChangeWindowMessageFilterEx((HWND)hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);  // a game run as administrator, the launcher not
 }
 
