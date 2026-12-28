@@ -78,7 +78,7 @@ void CabinOn(int vehicle, const CVector& seat) {
 // from the lap wherever he faced; in an aircraft always (no gun there). What it was before comes back (a script may hold
 // it too).
 constexpr uint16_t kModeCamOnAString = 18, kModeHeliCannon = 45, kModeAimAttached = 65;
-inline uintptr_t kCamTarget() { return addr::TheCamera + 0x958; }  // CCamera::m_pTargetEntity (CCamera::TakeControl, 0x50C85F)
+inline uintptr_t kCamTarget() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "pTargetEntity", 0x958); }  // CCamera::m_pTargetEntity (CCamera::TakeControl, 0x50C85F)
 enum class View : uint8_t { Behind, Own };
 View g_view = View::Behind;  // the player's choice, kept from ride to ride
 bool g_behind = false;       // our follow camera on the vehicle is asked for
@@ -106,7 +106,7 @@ void CabinLook(CPlayerPed* me, CVehicle* v) {
     // another took the camera (a cutscene, a scene of the host's mission): it stays that one's
     if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached) != v) return;
     const float fov = 70.0f / 80.0f;  // MODE_ATTACHCAM's own field of view (Process_AttachedCam)
-    float mx = Ref<float>(0xB73418 + 0x0C), my = Ref<float>(0xB73418 + 0x10);  // CPad::NewMouseControllerState: this frame's move
+    float mx = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 4);  // CPad::NewMouseControllerState: this frame's move
     if (mx != 0.0f || my != 0.0f) {
         g_cabin.yaw += 3.0f * mx * fov * Ref<float>(0xB6EC1C);    // CCamera::m_fMouseAccelHorzntl
         g_cabin.pitch += 4.0f * my * fov * Ref<float>(0xB6EC18);  // m_fMouseAccelVertical

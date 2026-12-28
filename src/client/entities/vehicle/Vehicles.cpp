@@ -264,7 +264,7 @@ VehicleSpawn Vehicles::SpawnOf(const NetVehicle& nv) const {
     sp.area = TrueArea(v);
     sp.lockState = (uint8_t)v->DoorLock();
     sp.script = nv.createdByUs ? nv.script : v->CreatedBy() == VEHICLE_CREATED_MISSION;
-    sp.owned = (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x2) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
+    sp.owned = (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
     sp.extras[0] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp1", 0x438)), sp.extras[1] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp2", 0x439));  // CVehicle::m_anExtras
     return sp;
 }
@@ -455,7 +455,7 @@ CVehicle* Vehicles::SpawnMirror(const VehicleSpawn& sp) {
     if (!sp.script) v->VehicleFlagsLo() &= ~8u;
     // CCarCtrl::CreateCarForScript marks it as a player's own (bHasBeenOwnedByPlayer, 0x4321E7): stealing the other game's
     // traffic was never reported here (#92). As its owner's game has it: a car a player had is no theft.
-    if (!sp.script && !sp.owned) Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x2) &= ~2u;
+    if (!sp.script && !sp.owned) Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) &= ~2u;
     SetVehicleMatrix(v, sp.pos, sp.rot);
     memcpy(v->Colors(), sp.colors, 4);
     v->Health() = sp.health;

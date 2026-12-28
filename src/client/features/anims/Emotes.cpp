@@ -399,7 +399,7 @@ void* FindTask(CPed* ped, int type) {
 // our CJ's script animation of that name, primary or the upper body's
 void* NamedTask(CPed* ped, const std::string& anim) {
     void* t = anim.empty() ? nullptr : FindTask(ped, TASK_SIMPLE_NAMED_ANIM);
-    return t && !_stricmp((const char*)t + 0x10, anim.c_str()) ? t : nullptr;  // CTaskSimpleRunNamedAnim::m_animName
+    return t && !_stricmp((const char*)t + GAME_FIELD_OFFSET("CTaskSimpleRunNamedAnim", "m_animName", 0x10), anim.c_str()) ? t : nullptr;  // CTaskSimpleRunNamedAnim::m_animName
 }
 
 // the block in memory (asked for when it is not: false meanwhile)
@@ -746,7 +746,7 @@ void ReleaseBlocks() {
     for (auto it = g_ourBlocks.begin(); it != g_ourBlocks.end();) {
         int i = it->first;
         bool used = i == run[0] || i == run[1] || NowMs() - it->second < 3000 || PreviewHolds(i) ||
-                    (anim::BlockLoaded(i) && Ref<int16_t>(anim::Block(i) + 0x12) > 0);  // CAnimBlock::RefCnt
+                    (anim::BlockLoaded(i) && Ref<int16_t>(anim::Block(i) + GAME_FIELD_OFFSET("CAnimBlock", "m_numRefs", 0x12)) > 0);  // CAnimBlock::RefCnt
         if (used) {
             ++it;
             continue;
@@ -818,8 +818,8 @@ void LoadOne(const std::wstring& file, std::vector<uint8_t>& bytes, const char* 
     // (0x4D520A) and only moves the table's count on, set back after it
     int index = Call<0x4D3E50, int>(block.c_str());  // CAnimManager::RegisterAnimBlock
     uintptr_t b = anim::Block(index);
-    Ref<int32_t>(b + 0x14) = kTailStart + g_tailUsed;  // FirstAnimIdx
-    Ref<int32_t>(b + 0x18) = n;                        // NumAnims
+    Ref<int32_t>(b + GAME_FIELD_OFFSET("CAnimBlock", "m_animIndex", 0x14)) = kTailStart + g_tailUsed;  // FirstAnimIdx
+    Ref<int32_t>(b + GAME_FIELD_OFFSET("CAnimBlock", "m_numAnims", 0x18)) = n;                        // NumAnims
     memset(bytes.data() + 8, 0, 24);
     memcpy(bytes.data() + 8, block.c_str(), block.size());
     int count = Ref<int32_t>(0xB4EA2C);  // CAnimManager::ms_numAnimations

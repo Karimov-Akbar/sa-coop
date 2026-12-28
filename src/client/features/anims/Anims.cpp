@@ -245,9 +245,9 @@ void SwingBoothDoor(CPed* copy, int block, void* h, float t) {
 
 // a group's block is in memory and its associations are made (a gun's group comes with the gun in the copy's hand)
 bool GroupReady(int group) {
-    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;  // CAnimManager::ms_aAnimAssocGroups
-    uintptr_t block = Ref<uintptr_t>(g + 0x00);                         // CAnimBlendAssocGroup::m_pAnimBlock
-    return block && Ref<void*>(g + 0x04) && Ref<uint8_t>(block + 0x10);  // associations, CAnimBlock::bLoaded
+    uintptr_t g = Ref<uintptr_t>(game::ResolveKey(0xB4EA34)) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);  // CAnimManager::ms_aAnimAssocGroups
+    uintptr_t block = Ref<uintptr_t>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_pAnimBlock", 0x00));                         // CAnimBlendAssocGroup::m_pAnimBlock
+    return block && Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) && Ref<uint8_t>(block + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10));  // associations, CAnimBlock::bLoaded
 }
 
 using PlayIdleFn = void(__fastcall*)(void*, void*, CPlayerPed*);
@@ -324,8 +324,8 @@ public:
             const char* block = BlockForGroup(group);
             if (block && !EnsureBlockLoaded(block)) return;
             if (!block && group != ANIM_GROUP_DEFAULT && !GroupReady(group)) return;  // not in hand here (yet)
-            uintptr_t grp = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;  // CAnimManager::ms_aAnimAssocGroups
-            int first = (int)Ref<uint32_t>(grp + 0x0C), count = (int)Ref<uint32_t>(grp + 0x08);  // m_IdOffset, m_NumAnims
+            uintptr_t grp = Ref<uintptr_t>(game::ResolveKey(0xB4EA34)) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);  // CAnimManager::ms_aAnimAssocGroups
+            int first = (int)Ref<uint32_t>(grp + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_idOffset", 0x0C)), count = (int)Ref<uint32_t>(grp + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_numAssociations", 0x08));  // m_IdOffset, m_NumAnims
             if (id < first || id >= first + count) return;  // from the network
             void* a = Call<0x4D4610, void*>(clump, group, id, std::clamp(delta, 1.0f, 50.0f));  // CAnimManager::BlendAnimation
             if (a) anim::Flags(a) |= ANIMATION_IDLE_FLAG;

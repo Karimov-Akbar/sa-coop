@@ -754,13 +754,13 @@ bool LoadSaveFile(const std::wstring& path) {
         g_redirectPath.clear();
         return false;
     }
-    game::Ref<uint8_t>(mm + 0x15F) = (uint8_t)flow::kRedirectSlot;  // m_SelectedSlot
-    if (!game::Ref<uint8_t>(mm + 0xE9)) {                            // !m_bMainMenuSwitch -> in game
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "SelectedSlot", 0x15F)) = (uint8_t)flow::kRedirectSlot;  // m_SelectedSlot
+    if (!game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "m_MainMenu", 0xE9))) {                            // !m_bMainMenuSwitch -> in game
         game::CallMethod<0x573330>((void*)mm);                        // DoSettingsBeforeStartingAGame
     }
-    game::Ref<uint8_t>(mm + 0x32) = 1;        // m_bDontDrawFrontEnd
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "m_bWantsToCloseMenu", 0x32)) = 1;        // front end closes
     game::Ref<uint8_t>(0xB72910) = 0;         // CGame::bMissionPackGame
-    game::Ref<uint8_t>(mm + 0x60) = 1;        // m_bLoadingData
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "WantsToLoad", 0x60)) = 1;        // load requested
     LOGI("Loading save %s", g_redirectPath.c_str());
     KeepGameFolder();
     return true;
@@ -770,9 +770,9 @@ bool StartNewGame() {  // what the menu's "Start new game, yes" does (MENU_ACTIO
     const uintptr_t mm = game::addr::MenuManager;
     g_redirectPath.clear();
     game::Ref<uint8_t>(0xB72910) = 0;       // CGame::bMissionPackGame
-    game::Ref<uint8_t>(mm + 0x60) = 0;      // m_bLoadingData: no save
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "WantsToLoad", 0x60)) = 0;      // no save
     game::CallMethod<0x573330>((void*)mm);  // DoSettingsBeforeStartingAGame: m_bStartGameLoading
-    game::Ref<uint8_t>(mm + 0x32) = 1;      // m_bDontDrawFrontEnd
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "m_bWantsToCloseMenu", 0x32)) = 1;      // front end closes
     LOGI("Starting a new game");
     KeepGameFolder();
     return true;

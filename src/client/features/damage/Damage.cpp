@@ -185,7 +185,7 @@ struct FightAs {
         if (!hitter || !hitter->IsPed() || set < 4 || set > 16 || move > 4) return;  // m_aComboData's 13 sets, HIT_1..FIGHTIDLE
         auto* intel = (uint8_t*)((CPed*)hitter)->Intelligence();
         if (!intel) return;
-        slot = (void**)(intel + 4 + 0x14);  // CTaskManager::m_aSecondaryTasks[TASK_SECONDARY_ATTACK]
+        slot = (void**)(intel + GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasksSecondary", 0x14));  // CTaskManager::m_aSecondaryTasks[TASK_SECONDARY_ATTACK]
         saved = *slot;
         *(uintptr_t*)task = 0x86D684;  // CTaskSimpleFight's vtable (its GetTaskType says 1016)
         task[0x24] = set, task[0x25] = move;
@@ -292,7 +292,7 @@ bool __cdecl HookGenerateDamageEvent(CPed* victim, CEntity* creator, int weapon,
 constexpr int WEAPON_FLAMETHROWER = 37;
 std::set<uintptr_t> g_theirFires;
 uintptr_t g_fireNow = 0;  // the fire whose CFire::ProcessFire runs
-bool TheirFire(uintptr_t f) { return f && (g_theirFires.count(f) || IsRemotePlayerEntity(Ref<CEntity*>(f + 0x14))); }  // m_pEntityCreator
+bool TheirFire(uintptr_t f) { return f && (g_theirFires.count(f) || IsRemotePlayerEntity(Ref<CEntity*>(f + GAME_FIELD_OFFSET("CFire", "m_pEntityStartedFire", 0x14)))); }  // m_pEntityCreator
 void MarkFire(uintptr_t f, bool theirs) {
     if (theirs) g_theirFires.insert(f);
     else g_theirFires.erase(f);

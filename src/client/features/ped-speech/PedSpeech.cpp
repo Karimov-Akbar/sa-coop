@@ -26,13 +26,13 @@ using namespace game;
 
 constexpr uintptr_t kSlots = 0xB61C38;      // CAEPedSpeechAudioEntity::s_PedSpeechSlots, 6 x 0x1C (the last: players)
 constexpr int kPedSlots = 5;
-constexpr int kSpeechOffset = 0x294;        // CPed::m_pedSpeech
+constexpr int kSpeechOffset = 0x294;  // CPed::m_PedSpeechAudioEntity (legacy offset)        // CPed::m_pedSpeech
 constexpr float kHeardWithin = 40.0f;       // CAEPedSpeechAudioEntity::AddSayEvent: no farther from the camera
 enum : uint8_t { BY_PLAYER = 0, BY_PED = 1, BY_VEHICLE = 2 };
 constexpr uintptr_t kPedless = 0xB6DAC8;  // AudioEngine.m_PedlessSpeechAE: its m_AttachedTo (+0x114) the speaking vehicle
 enum : int16_t { SLOT_FREE = 0, SLOT_RESERVED = 4 };
 
-int16_t SlotStatus(int slot) { return Ref<int16_t>(kSlots + (uintptr_t)slot * 0x1C); }
+int16_t SlotStatus(int slot) { return Ref<int16_t>(game::ResolveKey(kSlots) + (uintptr_t)slot * GAME_CLASS_SIZE("CAEPedSpeechSlot", 0x1C) + GAME_FIELD_OFFSET("CAEPedSpeechSlot", "m_InUse", 0x00)); }
 
 // the copy here of another game's ped or player
 bool IsCopy(CEntity* e) {
@@ -137,7 +137,7 @@ int16_t FreeSlot() {
 
 // the end of CAEPedSpeechAudioEntity::AddSayEvent (0x4E6550) with the owner's line in place of a random one
 bool Say(CPed* ped, int16_t ctx, int16_t bank, int16_t sound, uint32_t delay, float volume, bool forced) {
-    void* s = (uint8_t*)ped + kSpeechOffset;
+    void* s = (uint8_t*)ped + GAME_FIELD_OFFSET("CPed", "m_PedSpeechAudioEntity", 0x294);
     if (!Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "b_Initialised", 0x90)) || Ref<uint8_t>(0xB613E6) || cam::WideScreenOn()) return false;  // m_IsInitialized, s_bAllSpeechDisabled
     if ((ped->GetPosition() - cam::Source()).Length() >= kHeardWithin) return false;
     if (Field<uint8_t>(s, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_bPlayingSpeech", 0x98))) CallMethod<0x4E3FB0>(s);  // m_IsPlayingSpeech: StopCurrentSpeech, its owner's moved on
