@@ -155,7 +155,7 @@ bool __fastcall HookInit(uint8_t* self, void* edx) {
     // what CAEStreamingChannel::Initialise does with a buffer that came
     self[0x60] = 1;
     game::CallMethod<0x4D7A70>(self, 48000u);  // CAEAudioChannel::SetOriginalFrequency
-    game::Field<uint8_t*>(self, 0x68) = self + 0x6C;
+    game::Field<uint8_t*>(self, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_pReadBuffer", 0x68)) = self + GAME_FIELD_OFFSET("CAEStreamingChannel", "m_ReadBuffer", 0x6C);
     self[0x44] = 1;
     return true;
 }

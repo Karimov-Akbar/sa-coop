@@ -714,7 +714,7 @@ void Update() {
                 bool done = g_run.total > 0 && g_run.at >= g_run.total - 0.15f;
                 return End(true, !done && NowMs() - g_run.sinceMs > 200);
             }
-            if (void* a = Field<void*>(t, 0x08)) g_run.at = anim::CurrentTime(a), g_run.total = anim::TotalTime(anim::Hierarchy(a));
+            if (void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleRunNamedAnim", "m_pAnim", 0x08))) g_run.at = anim::CurrentTime(a), g_run.total = anim::TotalTime(anim::Hierarchy(a));
             // a gesture of the upper body goes on while CJ walks; the rest stop at the player's word (Lasting)
             if (react && !(g_run.flags & PART)) StopByPlayer(me);
             return;

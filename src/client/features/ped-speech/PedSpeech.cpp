@@ -92,7 +92,7 @@ void __fastcall HookLoadAndPlaySpeech(void* s, void* edx, uint32_t delay) {
     g_origPlay(s, edx, delay);
     if (g_injecting || !starts || !Net().Online() || !core::IsPlayerReady()) return;
     auto* e = Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEAudioEntity", "m_pGameEntity", 0x04));  // CAEAudioEntity::m_pEntity
-    auto* loud = s == (void*)kPedless ? Field<CEntity*>(s, 0x114) : nullptr;
+    auto* loud = s == (void*)kPedless ? Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEPedlessSpeechAudioEntity", "m_pEntityAttachedTo", 0x114)) : nullptr;
     uint8_t by;
     uint16_t id = 0;
     if (loud) {  // a police helicopter's or boat's loudspeaker: our vehicle's (a copy's lines come from its owner's game)

@@ -164,7 +164,7 @@ CVector SpotOn(CVehicle* v) {
     o.y -= 0.6f;
     o.z = seat.z + 0.8f;  // no deck found: about standing at the seat
     CVector at = m->pos + m->right * o.x + m->forward * o.y;
-    CVector from = at + m->up * (Field<float>(col, 0x14) + 1.0f), to = at + m->up * Field<float>(col, 0x08);
+    CVector from = at + m->up * (Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + 0x8) + 1.0f), to = at + m->up * Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + 0x8);
     uint8_t cp[0x2C] = {};  // CColPoint: m_vecPoint first
     CEntity* hit = nullptr;
     // CWorld::ProcessLineOfSight: the vehicles alone
@@ -384,7 +384,7 @@ void Off(CPlayerPed* me, CVehicle* v) {
     if (v && alive && Aircraft(v)) {  // out of the cabin beside it, not inside its body
         CMatrix* m = v->Matrix();
         void* col = CallMethod<0x535300, void*>(v);
-        CVector p = v->GetPosition() + (m ? m->right * ((col ? Field<float>(col, 0x0C) : 3.0f) + 1.5f) : CVector{});
+        CVector p = v->GetPosition() + (m ? m->right * ((col ? Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C)) : 3.0f) + 1.5f) : CVector{});
         Cmd(0x00A1).I(h).F(p.x).F(p.y).F(p.z).Run();  // SET_CHAR_COORDINATES
     }
     ShareAboard(false, -1, 0.0f, 0.0f, 0.0f, 0, 0.0f, 0, g_ride.hidden, 0);
@@ -490,7 +490,7 @@ bool StandOn() {
     if (!nv || !m || !col) return false;
     CVector d = me->GetPosition() - m->pos;  // where he stands, in its axes
     CVector o{d.Dot(m->right), d.Dot(m->forward), d.Dot(m->up)};
-    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, 0x14) - 0.35f) return false;  // his feet; CColModel's box top
+    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + 0x8) - 0.35f) return false;  // his feet; CColModel's box top
     int gun = me->ActiveWeapon().type;
     int weapon = gun >= 22 && gun <= 34 ? gun : 0;  // the pistols to the rifles, as on a boat
     int h = GetPedRef(me);
