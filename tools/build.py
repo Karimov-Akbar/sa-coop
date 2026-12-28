@@ -122,6 +122,14 @@ def targets(extra=()):
         "libs": ["-lkernel32", "-luser32"],
         "ldflags": [str(ROOT / "src" / "loader" / "app" / "entry" / "vorbisFile.def")],
     }
+    # SA-COOP-x64.exe: 64-bit injector/launcher for sa_modern's x86-64 build. Starts gta_sa.exe suspended, loads
+    # coop64.dll and resumes it.
+    injector64 = {
+        "name": "injector64", "kind": "exe", "out": "SA-COOP-x64.exe", "arch": "x64",
+        "sources": glob("src/injector64", "**/*.cpp"),
+        "rc": [], "includes": [], "defines": [], "cflags": [], "deps": [],
+        "libs": ["-lkernel32"], "ldflags": ["-municode"],
+    }
     # SA-COOP.exe: the launcher (installs and updates the mod, starts the game). The network core as the server has it:
     # the connection check and the list of open games use common/api.
     launcher = {
@@ -136,7 +144,8 @@ def targets(extra=()):
                  "-lwevtapi"],
         "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
     }
-    return {"client": client, "client64": client64, "server": server, "loader": loader, "launcher": launcher}
+    return {"client": client, "client64": client64, "server": server, "loader": loader, "launcher": launcher,
+            "injector64": injector64}
 
 
 def parse_depfile(text: str):
@@ -314,6 +323,11 @@ def assemble_dist(debug):
     # the launcher: in the archive it updates itself with the mod, beside it it is the first install's download
     shutil.copy2(src / "SA-COOP.exe", dist / "SA-COOP.exe")
     shutil.copy2(src / "SA-COOP.exe", ROOT / "dist" / "SA-COOP.exe")
+    if (src / "coop64.dll").exists():
+        shutil.copy2(src / "coop64.dll", dist / "coop64.dll")
+        shutil.copy2(src / "coop64.pdb", dist / "coop" / "coop64.pdb") if (src / "coop64.pdb").exists() else None
+    if (src / "SA-COOP-x64.exe").exists():
+        shutil.copy2(src / "SA-COOP-x64.exe", dist / "SA-COOP-x64.exe")
     for f in (ROOT / "package").rglob("*"):
         if f.is_file():
             dst = dist / f.relative_to(ROOT / "package")
