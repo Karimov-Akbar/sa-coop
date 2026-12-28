@@ -167,15 +167,15 @@ bool Writable(const uint8_t* at, size_t bytes) {
 // Every single sound a bank slot holds is made what the story's CJ of now asks for: a pack's line over the game's, or
 // the game's own back
 void Replace(void* loader) {
-    if (!Field<uint8_t>(loader, 0x14)) return;  // m_IsInitialised
+    if (!Field<uint8_t>(loader, GAME_FIELD_OFFSET("CAEBankLoader", "m_bInitialised", 0x14))) return;  // m_IsInitialised
     if (!g_read) ReadPacks();
     if (g_female.lines.empty() && g_male.lines.empty() && g_names.lines.empty() && g_speech.lines.empty()) return;
-    auto* slots = Field<uint8_t*>(loader, 0x00);   // CAEBankSlot[], 0x12D4 bytes each
-    int n = std::min<int>(Field<uint16_t>(loader, 0x0C), kSlots);
-    const int16_t* single = &Field<int16_t>(loader, 0x66C);  // m_BankSlotSound: the one sound a slot holds, -1 a whole bank
+    auto* slots = Field<uint8_t*>(loader, GAME_FIELD_OFFSET("CAEBankLoader", "m_pBankSlotData", 0x00));   // CAEBankSlot[], 0x12D4 bytes each
+    int n = std::min<int>(Field<uint16_t>(loader, GAME_FIELD_OFFSET("CAEBankLoader", "m_nBankSlotCount", 0x0C)), kSlots);
+    const int16_t* single = &Field<int16_t>(loader, GAME_FIELD_OFFSET("CAEBankLoader", "m_aBankSlotSounds", 0x66C));  // m_BankSlotSound: the one sound a slot holds, -1 a whole bank
     for (int i = 0; slots && i < n; ++i) {
-        uint8_t* slot = slots + (size_t)i * 0x12D4;
-        int bank = Field<int16_t>(slot, 0x10), sound = single[i];
+        uint8_t* slot = slots + (size_t)i * GAME_CLASS_SIZE("tBankSlot", 0x12D4);
+        int bank = Field<int16_t>(slot, GAME_FIELD_OFFSET("tBankSlot", "Bank", 0x10)), sound = single[i];
         uint32_t now = ((uint32_t)(uint16_t)bank << 16) | (uint16_t)sound;
         Held& h = g_held[i];
         if (now != h.seen) {  // the loader wrote the slot: the game's own line lies there
@@ -184,7 +184,7 @@ void Replace(void* loader) {
             h.hosts = i >= kMissionSlot && i < kMissionSlot + 4 && g_hosts[i - kMissionSlot];
         }
         // a single sound (NumSounds -1). A slot never used has no bank, and under modloader anything in m_BankSlotSound
-        if (h.refused || bank < 0 || sound < 0 || Field<int16_t>(slot, 0x12) != -1) continue;
+        if (h.refused || bank < 0 || sound < 0 || Field<int16_t>(slot, GAME_FIELD_OFFSET("tBankSlot", "NumSounds", 0x12)) != -1) continue;
         bool story = bank >= kFirstBank && bank < kFirstBank + kBanks && sound < kPerBank;
         const Pack* want = nullptr;
         const Line* line = nullptr;

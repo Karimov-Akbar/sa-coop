@@ -68,17 +68,17 @@ void* TintedWaypoint(const CRGBA& c) {
     }
     void*& made = g_tinted[key];  // stays null for a colour whose copy failed
     auto* tex = Ref<uint8_t*>(kBlipSprites + kWaypointSprite * 4);
-    auto* src = tex ? Field<uint8_t*>(tex, 0x00) : nullptr;  // RwTexture::raster
+    auto* src = tex ? Field<uint8_t*>(tex, GAME_FIELD_OFFSET("RwTexture", "raster", 0x00)) : nullptr;  // RwTexture::raster
     // a mod's sprite kept compressed (DXT) is no row of pixels, whatever depth its file names: read as one it gave noise and
     // ran past its end (RwD3D9RasterIsCompressed, 0x820C90)
-    if (!src || Field<int32_t>(src, 0x14) != 32 || Call<0x820C90, int>(src)) return nullptr;
-    int w = Field<int32_t>(src, 0x0C), h = Field<int32_t>(src, 0x10);
+    if (!src || Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "depth", 0x14)) != 32 || Call<0x820C90, int>(src)) return nullptr;
+    int w = Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "width", 0x0C)), h = Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "height", 0x10));
     void* dst = Call<0x7FB230, void*>(w, h, 32, 0x0504);  // RwRasterCreate: rwRASTERTYPETEXTURE | rwRASTERFORMAT8888
     auto* in = dst ? Call<0x7FB2D0, uint8_t*>(src, (uint8_t)0, 2) : nullptr;  // RwRasterLock(rwRASTERLOCKREAD)
-    int inStride = Field<int32_t>(src, 0x18);
+    int inStride = Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "stride", 0x18));
     auto* out = in ? Call<0x7FB2D0, uint8_t*>(dst, (uint8_t)0, 1) : nullptr;  // rwRASTERLOCKWRITE
     if (out) {
-        int outStride = Field<int32_t>(dst, 0x18), top = 1;
+        int outStride = Field<int32_t>(dst, GAME_FIELD_OFFSET("RwRaster", "stride", 0x18)), top = 1;
         for (int y = 0; y < h; ++y)  // B G R A: its red is how bright it is
             for (int x = 0; x < w; ++x) top = std::max<int>(top, in[y * inStride + x * 4 + 2]);
         for (int y = 0; y < h; ++y)

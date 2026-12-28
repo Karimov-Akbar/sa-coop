@@ -78,14 +78,14 @@ enum : uint8_t { OBJ_LIFTABLE = 1, OBJ_HELD_HOST = 2, OBJ_NO_COLLISION = 4, OBJ_
 // PUSH: the partner's car knocked its copy away: where that is, until it lies still.
 enum : uint8_t { HOLD = 1, RELEASE = 2, HOLD_ENTER = 3, HOLD_DENY = 4, MAGNET = 5, HOLD_PUT = 6, PUSH = 7 };
 constexpr uint32_t kLiftable = 0x2000, kTargetable = 0x200;  // CObject::bIsLiftable, bIsTargetable
-uint32_t& ObjectFlags(CObject* o) { return Field<uint32_t>(o, 0x140); }
+uint32_t& ObjectFlags(CObject* o) { return Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)); }
 
 // what a ped carries (CTaskSimpleHoldEntity, or its pick up or put down: their m_pEntityToHold)
 CEntity* Held(CPed* ped) {
     void* intel = ped ? ped->Intelligence() : nullptr;
     if (!intel) return nullptr;
     for (int type : {307, 308, 309})  // TASK_SIMPLE_HOLD_ENTITY, _PICKUP_ENTITY, _PUTDOWN_ENTITY
-        if (void* t = CallMethod<0x681740, void*>((uint8_t*)intel + 4, type)) return Field<CEntity*>(t, 0x08);
+        if (void* t = CallMethod<0x681740, void*>((uint8_t*)intel + 4, type)) return Field<CEntity*>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08));
     return nullptr;
 }
 
@@ -163,7 +163,7 @@ void PlaceAs(CObject* o, const CVector& pos, const Quat& rot, bool moving, const
     Place(o, pos, rot);
     ((CPhysical*)o)->MoveSpeed() = speed;
     ((CPhysical*)o)->TurnSpeed() = turn;
-    if (!moving) Field<float>(o, 0xD8) = 0.0f;  // m_fDamageIntensity: a still one keeps its last, and a weaker hit is not recorded
+    if (!moving) Field<float>(o, GAME_FIELD_OFFSET("CPhysical", "m_fDamageImpulseMagnitude", 0xD8)) = 0.0f;  // m_fDamageIntensity: a still one keeps its last, and a weaker hit is not recorded
 }
 
 // What only a car moves: heavy (the panes of glass have a mass of 9999), not smashed by a hit, not frozen by the script,
@@ -191,12 +191,12 @@ struct Ride {
 void WriteRide(Writer& w, CObject* o) {
     CPhysical* to = o->AttachedTo();
     if (!to || !to->IsVehicle()) return;
-    CVector at = to->GetPosition(), off = Field<CVector>(o, 0x100), ang = Field<CVector>(o, 0x10C);
+    CVector at = to->GetPosition(), off = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)), ang = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C));
     w.U16((uint16_t)((CVehicle*)to)->ModelIndex());
     w.Vec({at.x, at.y, at.z});
     w.Vec({off.x, off.y, off.z});
     w.Vec({ang.x, ang.y, ang.z});
-    for (int i = 0; i < 4; ++i) w.F32(Field<float>(o, 0x118 + 4 * i));
+    for (int i = 0; i < 4; ++i) w.F32(Field<float>(o, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118) + 4 * i));
 }
 
 bool ReadRide(Reader& r, Ride& ride) {
@@ -306,7 +306,7 @@ void Announce(int h, CObject* o, bool scm = false) {
     no.area = o->AreaCode();
     no.broken = Broken(o);
     no.attached = o->AttachedTo() != nullptr;
-    no.scale = Field<float>(o, 0x15C);
+    no.scale = Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C));
     no.flags = FlagsOf(o) | (scm ? OBJ_SCM : 0);
     no.sentMs = NowMs();
     g_owned[no.netId] = no;
