@@ -890,8 +890,7 @@ void Init(void* hModule) {
     LOGI("sa_modern build %s %s, base %016llX, sha256 %s", target.header.image.c_str(), target.header.kind.c_str(),
          (unsigned long long)target.moduleBase, target.header.sha256.c_str());
     LOGI("address catalog: %zu entries, %zu resolved, %zu missing", stats.entries, stats.resolved, stats.missing);
-    LOGI("The x86-64 client does not hook into the game yet: SA:COOP stays off.");
-    return;
+    LOGI("x86-64 target bound; continuing with the converted startup path");
 #else
     // only gta_sa.exe 1.0 US is supported: every address in this mod is version specific
     wchar_t exePath[MAX_PATH];

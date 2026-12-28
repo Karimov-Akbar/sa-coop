@@ -1426,9 +1426,11 @@ void Players::OnInstallHooks() {
     mem::RedirectCallInShift<&HookJoinGroup>("?ProcessGroupBehaviour@CPlayerPed@@QEAAXPEAVCPad@@@Z",
                                              "?MakeThisPedJoinOurGroup@CPlayerPed@@QEAAXPEAVCPed@@@Z", 0,
                                              &g_origJoinGroup, "ProcessGroupBehaviour -> MakeThisPedJoinOurGroup (0)");
+    // The first call was redirected above and no longer targets the callee, so occurrence 0 is the remaining
+    // second call to MakeThisPedJoinOurGroup.
     mem::RedirectCallInShift<&HookJoinGroup2>("?ProcessGroupBehaviour@CPlayerPed@@QEAAXPEAVCPad@@@Z",
-                                              "?MakeThisPedJoinOurGroup@CPlayerPed@@QEAAXPEAVCPed@@@Z", 1,
-                                              &g_origJoinGroup2, "ProcessGroupBehaviour -> MakeThisPedJoinOurGroup (1)");
+                                              "?MakeThisPedJoinOurGroup@CPlayerPed@@QEAAXPEAVCPed@@@Z", 0,
+                                              &g_origJoinGroup2, "ProcessGroupBehaviour -> MakeThisPedJoinOurGroup (second)");
     mem::RedirectCallIn("?LoadPedPool@CPools@@SA_NXZ", "?LoadDataFromWorkBuffer@CGenericGameStorage@@SA_NPEAXH@Z", 0,
                         &HookLoadPedCount, &g_origLoadPedCount, "LoadPedPool -> LoadDataFromWorkBuffer (count)");
     mem::RedirectCallInShift<&HookLoadedPlayerCtor>("?LoadPedPool@CPools@@SA_NXZ", "??0CPlayerPed@@QEAA@H_N@Z", 0,
