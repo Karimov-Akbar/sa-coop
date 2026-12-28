@@ -35,18 +35,18 @@ inline void FadeOut(void* a) {
 }
 inline float TotalTime(void* hierarchy) { return Field<float>(hierarchy, 0x10); }
 
-inline uintptr_t Block(int i) { return AnimBlocksTable() + (uintptr_t)i * 0x20; }
-inline bool BlockLoaded(int i) { return Ref<uint8_t>(Block(i) + 0x10) != 0; }
+inline uintptr_t Block(int i) { return AnimBlocksTable() + (uintptr_t)i * GAME_CLASS_SIZE("CAnimBlock", 0x20); }
+inline bool BlockLoaded(int i) { return Ref<uint8_t>(Block(i) + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10)) != 0; }
 
 // hierarchy -> (block, index); false for animations outside the IFP blocks. A cutscene's animations are in a
 // temporary last block (CCutsceneMgr loads them with LoadAnimFile): the same index means another one elsewhere.
 inline bool Locate(void* h, int& block, int& idx) {
     if (!h) return false;
-    block = Field<int32_t>(h, 0x0C);
+    block = Field<int32_t>(h, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_animBlock", 0x0C));
     if (block < 0 || block >= Ref<int32_t>(0xB4EA30)) return false;  // ms_numAnimBlocks
-    intptr_t off = (intptr_t)h - (intptr_t)(AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + 0x14) * 0x18);
-    idx = (int)(off / 0x18);
-    return off >= 0 && off % 0x18 == 0 && idx < Ref<int32_t>(Block(block) + 0x18);
+    intptr_t off = (intptr_t)h - (intptr_t)(AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_animIndex", 0x14)) * GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18));
+    idx = (int)(off / GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18));
+    return off >= 0 && off % GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18) == 0 && idx < Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_numAnims", 0x18));
 }
 
 // CAnimBlendHierarchy::m_hashKey: the key of the animation's name (CKeyGen::GetUppercaseKey), the same in every game
@@ -82,7 +82,7 @@ inline void* Find(int block, uint32_t key) {
         RequestModel(IfpBase() + block, 2);
         return nullptr;
     }
-    uintptr_t first = AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + 0x14) * 0x18;
+    uintptr_t first = AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_animIndex", 0x14)) * GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18);
     for (int i = 0, n = Ref<int32_t>(Block(block) + 0x18); i < n; ++i)
         if (Ref<uint32_t>(first + (uintptr_t)i * 0x18) == key) return (void*)(first + (uintptr_t)i * 0x18);
     return nullptr;

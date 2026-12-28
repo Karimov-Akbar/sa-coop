@@ -80,6 +80,17 @@ void LoadAllRequestedModels(bool onlyPriority) { Call<0x40EA10>(onlyPriority); }
 // 0x47EFFF (cmp byte [edx*4 + 0x8E4CD0], 1). A limit adjuster (fastman92's) moves the table and corrects the game's
 // places: its old place read "not loaded" for good, and no copy of the other game's people, cars or props was ever made
 // (#82, in both games).
+#ifdef _WIN64
+// sa_modern exposes the tables and counts directly; the legacy code-byte probes (legacy low addresses) are not valid.
+static uintptr_t LoadStates() { return addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10); }
+uintptr_t ModelInfoTable() { return addr::ModelInfoPtrs; }
+int ModelCount() { return 20000; }
+int IfpBase() { return 25575; }
+int ResourceCount() { return 26316; }
+uintptr_t AnimBlocksTable() { return ResolveKey(0xB5D4A0); }   // CAnimManager::ms_aAnimBlocks
+uintptr_t AnimationsTable() { return ResolveKey(0xB4EA40); }   // CAnimManager::ms_aAnimations
+bool ModelTablesKnown() { return true; }
+#else
 static uintptr_t LoadStates() {
     static const uint8_t kCmp[] = {0x80, 0x3C, 0x95};  // cmp byte [edx*4 + disp32], imm8
     uintptr_t at = memcmp((const void*)0x47EFFF, kCmp, sizeof kCmp) ? addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10) : Ref<uint32_t>(0x47F002);
@@ -105,7 +116,7 @@ int ModelCount() { return Sane(ImmAfter(0x4089C6, {0x81, 0xFE}, 20000), 20000); 
 int IfpBase() { return Sane(ImmAfter(0x408A76, {0x81, 0xFE}, 25575), 25575); }                        // cmp esi, first IFP
 int ResourceCount() { return Sane(ImmAfter(0x408AAA, {0x81, 0xFE}, 26230), 26230) + 86; }              // cmp esi, first SCM
 uintptr_t AnimBlocksTable() { return ImmAfter(0x4D39A5, {0x2D}, 0xB5D4A0); }                         // sub eax, ms_aAnimBlocks
-uintptr_t AnimationsTable() { return ImmAfter(0x4CDE57, {0x8D, 0x04, 0xC5}, 0xB4EA40); }             // lea eax, [eax*8 + table]
+uintptr_t AnimationsTable() { return ImmAfter(0x4CDE57, {0x8E, 0x04, 0xC5}, 0xB4EA40); }             // lea eax, [eax*8 + table]
 
 bool ModelTablesKnown() {
     bool ok = true;
@@ -123,7 +134,7 @@ bool ModelTablesKnown() {
     }
     return ok;
 }
-
+#endif
 bool IsModelLoaded(int model) {
     // models, then txds, cols, ipls, dats, ifps, rrrs and scms
     return model >= 0 && model < ResourceCount() && Ref<uint8_t>(LoadStates() + (uintptr_t)model * 0x14) == 1;
@@ -175,7 +186,7 @@ void MarkModelNotNeeded(int model) {
 
 void* ModelInfoOf(int model) {
     if (model < 0 || model >= ModelCount()) return nullptr;
-    return Ref<void*>(ModelInfoTable() + (uintptr_t)model * 4);
+    return Ref<void*>(ModelInfoTable() + (uintptr_t)model * sizeof(void*));
 }
 static int ModelType(int model) {
     void* mi = ModelInfoOf(model);
@@ -219,6 +230,26 @@ uint32_t ScriptVariables() {  // cached once read: one main.scm a run
 
 coop::save::Room SaveRoom() {
     coop::save::Room r;
+#ifdef _WIN64
+    r.scriptSpaceAt = (uint32_t)addr::ScriptSpace;
+    r.varSpace = ScriptVariables();
+    r.pedPool = PoolSize(addr::PedPool, r.pedPool);
+    r.vehiclePool = PoolSize(addr::VehiclePool, r.vehiclePool);
+    r.objectPool = PoolSize(addr::ObjectPool, r.objectPool);
+    r.buildingPool = PoolSize(0xB74498, r.buildingPool);
+    r.dummyPool = PoolSize(0xB744A0, r.dummyPool);
+    r.enexPool = PoolSize(0x96A7D8, r.enexPool);
+    r.stuntJumpPool = PoolSize(0xA9A888, r.stuntJumpPool);
+    r.resources = 26316;
+    r.iplSlots = 255;
+    r.carGenerators = 500;
+    r.tags = (uint32_t)std::max(0, Ref<int32_t>(0xA9AD70));
+    r.garages = std::max(r.garages, (uint32_t)std::max(0, Ref<int32_t>(0x96C024)));
+    r.navZones = std::max(r.navZones, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA3794)));
+    r.zoneInfos = std::max(r.zoneInfos, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA1DE8)));
+    r.mapZones = std::max(r.mapZones, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA1900)));
+    r.dropsPickupObjects = false;
+#else
     r.scriptSpaceAt = ImmAfter(0x5D5020, {0x8D, 0x8F}, addr::ScriptSpace);  // lea ecx, [edi + ScriptSpace] (CTheScripts::Load)
     // the loaded main.scm's first command: GOTO (02 00, an int32 01) past its variables; zeros before CTheScripts::Init
     const uint8_t* head = (const uint8_t*)r.scriptSpaceAt;
@@ -245,11 +276,11 @@ coop::save::Room SaveRoom() {
     if (ImmAfter(0x5D3E8C, {0x68}, 0) != 0xA972A0)  // CShopping::Load: push ms_bHasBought; moved, what is behind it is not known
         r.boughtItems = std::max(560u, Ref<uint32_t>(0xA9A310));                           // CShopping::ms_numBuyableItems
     r.dropsPickupObjects = Ref<uint16_t>(0x5D35BA) == 0x9090;  // app/patches
+#endif
     r.model = SaveModel;
     r.weapon = SaveWeapon;
     return r;
 }
-
 std::vector<std::string> GarageNames() {
     std::vector<std::string> names;
     int32_t n = std::min<int32_t>((int32_t)Ref<int32_t>(game::ResolveKey(0x96C024)), 50);
