@@ -5820,7 +5820,7 @@ void SideUpdate() {
     void* script = FindMissionScript();
     // Our own one its launcher started as we joined the other's ends at its first command (HookStartNewScript); taken for
     // an activity of ours meanwhile, it made us leave the joint one in the same frame (the BMX rings, 28.10)
-    if (const uint8_t* ip = script ? Field<const uint8_t*>(script, 0x14) : nullptr; ip && ip[0] == 0x4E && ip[1] == 0x00)
+    if (const uint8_t* ip = script ? Field<const uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) : nullptr; ip && ip[0] == 0x4E && ip[1] == 0x00)
         script = nullptr;  // TERMINATE_THIS_SCRIPT
     if (jobs::RangeWaits(script)) script = nullptr;  // the range runs from the room's door on: its round is the activity
     if (!script) script = jobs::ValetShift();  // the valet's shift: a streamed script, no mission

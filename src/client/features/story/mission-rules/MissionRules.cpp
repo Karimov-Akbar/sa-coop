@@ -119,9 +119,9 @@ void DeconTurn(void* script) {
 bool g_asking = false;
 bool Ask(void* script, void* handler, int command, const uint8_t* ip, int32_t who, bool written) {
     uint8_t*& cur = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));     // CRunningScript::m_pCurrentIP
-    uint8_t& cond = Field<uint8_t>(script, 0xC5);      // m_CondResult
-    uint16_t& andOr = Field<uint16_t>(script, 0xD0);   // m_AndOrState
-    uint8_t& notFlag = Field<uint8_t>(script, 0xD2);   // m_NotFlag
+    uint8_t& cond = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5));      // m_CondResult
+    uint16_t& andOr = Field<uint16_t>(script, GAME_FIELD_OFFSET("CRunningScript", "AndOrState", 0xD0));   // m_AndOrState
+    uint8_t& notFlag = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "NotForLatestExpression", 0xD2));   // m_NotFlag
     uint8_t* after = cur;
     uint8_t c = cond, n = notFlag;
     uint16_t a = andOr;
@@ -751,7 +751,7 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip) {
             w.Str(spot->hint, 8);
             Net().Send(proto::CH_RELIABLE, w);
         }
-        return written ? !Field<uint8_t>(script, 0xD2) : 1;  // UpdateCompareFlag puts the NOT on again
+        return written ? !Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "NotForLatestExpression", 0xD2)) : 1;  // UpdateCompareFlag puts the NOT on again
     }
     return -1;
 }
@@ -783,7 +783,7 @@ void AfterCommand(uint16_t op, const uint8_t* ip) {
 
 bool SkipCommand(void* script, uint16_t op) {
     if (op != 0x01B4 || !g_stretch.spot || g_stretch.script != script) return false;  // SET_PLAYER_CONTROL
-    uintptr_t rel = (uintptr_t)(Field<uint8_t*>(script, 0x14) - 2) - kMissionBlock;
+    uintptr_t rel = (uintptr_t)(Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) - 2) - kMissionBlock;
     if (rel < g_stretch.from || rel >= g_stretch.to) return false;
     CallMethod<0x464080>(script, (int16_t)2);  // CRunningScript::CollectParameters
     return true;
