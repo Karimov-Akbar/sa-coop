@@ -126,16 +126,21 @@ InitFn g_origInit = nullptr;
 
 // a buffer without effects: AddFX would stop the music to set them and leave it stopped as they fail
 bool __fastcall NoEffects(uint8_t*, void*) { return false; }
+#ifdef _WIN64
+using BassEQFn = void(__fastcall*)(void* self, void* edx, int8_t mode, float scale);
+BassEQFn g_origBassEQ = nullptr;
+void __fastcall SkipBassEQ(void*, void*, int8_t, float) {}
+#endif
 
 bool __fastcall HookInit(uint8_t* self, void* edx) {
     g_origInit(self, edx);
-    auto*& buffer = game::Field<IDirectSoundBuffer*>(self, 8);  // CAEAudioChannel::m_pDirectSoundBuffer
+    auto*& buffer = game::Field<IDirectSoundBuffer*>(self, GAME_FIELD_OFFSET("CAEAudioChannel", "m_pDirectSoundBuffer", 0x08));
     if (buffer) return true;
-    auto* sound = game::Field<IDirectSound8*>(self, 4);
+    auto* sound = game::Field<IDirectSound8*>(self, GAME_FIELD_OFFSET("CAEAudioChannel", "m_pDirectSound", 0x04));
     DSBUFFERDESC d{};
     d.dwSize = 0x24;  // DirectX 7's, as the game's own
     d.dwBufferBytes = kBytes;
-    d.lpwfxFormat = (WAVEFORMATEX*)(self + 0x47);  // m_WaveFormat, filled by the game a moment ago
+    d.lpwfxFormat = (WAVEFORMATEX*)(self + GAME_FIELD_OFFSET("CAEAudioChannel", "m_WaveFormat", 0x47));  // m_WaveFormat
     // the game's own flags once more, for the reason in the log; then without the effects and the place it asks for
     HRESULT first = E_POINTER, second = E_POINTER;
     if (sound) {
@@ -151,17 +156,32 @@ bool __fastcall HookInit(uint8_t* self, void* edx) {
     LOGW("Windows gave the game no sound buffer for its music (%08lX, a simpler one %08lX): %s", first, second,
          buffer ? "it has one now" : "the music is silent in this run");
     if (!buffer) buffer = (IDirectSoundBuffer*)new SilentBuffer;  // one table of functions, the longer name only adds to it
-    if (FAILED(first)) mem::RedirectCall(0x4F1F5D, (void*)&NoEffects, nullptr);  // CAEStreamingChannel::SetBassEQ -> AddFX
+    if (FAILED(first)) {
+#ifdef _WIN64
+        uintptr_t bass = game::binding::Symbol("?SetBassEQ@CAEStreamingChannel@@QEAAXCM@Z");
+        if (bass) mem::HookResolvedFnShift<&SkipBassEQ>(bass, &g_origBassEQ, "CAEStreamingChannel::SetBassEQ (no effects)");
+#else
+        mem::RedirectCall(0x4F1F5D, (void*)&NoEffects, nullptr);  // CAEStreamingChannel::SetBassEQ -> AddFX
+#endif
+    }
     // what CAEStreamingChannel::Initialise does with a buffer that came
-    self[0x60] = 1;
+    self[GAME_FIELD_OFFSET("CAEStreamingChannel", "m_bInitialised", 0x60)] = 1;
     game::CallMethod<0x4D7A70>(self, 48000u);  // CAEAudioChannel::SetOriginalFrequency
     game::Field<uint8_t*>(self, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_pReadBuffer", 0x68)) = self + GAME_FIELD_OFFSET("CAEStreamingChannel", "m_ReadBuffer", 0x6C);
-    self[0x44] = 1;
+    self[GAME_FIELD_OFFSET("CAEAudioChannel", "m_bLooping", 0x44)] = 1;
     return true;
 }
 
 }  // namespace
 
-void InstallMusicBuffer() { mem::RedirectCallFn(0x4D9A9A, &HookInit, &g_origInit); }  // CAEAudioHardware::Initialise
+void InstallMusicBuffer() {
+#ifdef _WIN64
+    mem::RedirectCallInShift<&HookInit>("?Initialise@CAEAudioHardware@@QEAAEXZ",
+                                         "?Initialise@CAEStreamingChannel@@QEAA_NXZ", 0, &g_origInit,
+                                         "CAEAudioHardware::Initialise -> CAEStreamingChannel::Initialise");
+#else
+    mem::RedirectCallFn(0x4D9A9A, &HookInit, &g_origInit);  // CAEAudioHardware::Initialise
+#endif
+}
 
 }  // namespace coop::patches
