@@ -167,7 +167,7 @@ void SendDamage(uint8_t kind, uint8_t owner, uint16_t netId, int weapon, float d
         void* intel = hitter && hitter->IsPed() ? ((CPed*)hitter)->Intelligence() : nullptr;
         void* fight = intel ? CallMethod<0x600F30, void*>(intel) : nullptr;  // CPedIntelligence::GetTaskFighting
         w.U8(fight ? Field<uint8_t>(fight, 0x24) : 0xFF);  // CTaskSimpleFight::m_nComboSet
-        w.U8(fight ? Field<uint8_t>(fight, 0x25) : 0xFF);  // m_nCurrentMove
+        w.U8(fight ? Field<uint8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) : 0xFF);  // m_nCurrentMove
     }
     Net().Send(proto::CH_RELIABLE, w);
 }
@@ -774,7 +774,7 @@ void RammedPoliceCopy(CVehicle* v) {
     if (!nv || !Vehicles::Instance().IsMirror(*nv) || !me || !me->InVehicle() || v->Status() == 5 /* STATUS_WRECKED */) return;
     CVehicle* mine = me->Vehicle();
     NetPed* driver = v->Driver() ? Peds::Instance().Find(v->Driver()) : nullptr;
-    if (!mine || mine->Driver() != me || !driver || driver->pedType != PED_TYPE_COP || Field<CEntity*>(v, 0xDC) != mine) return;  // m_pDamageEntity
+    if (!mine || mine->Driver() != me || !driver || driver->pedType != PED_TYPE_COP || Field<CEntity*>(v, GAME_FIELD_OFFSET("CPhysical", "m_pDamageEntity", 0xDC)) != mine) return;  // m_pDamageEntity
     float speed = mine->MoveSpeed().Length();
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
     if (speed < v->MoveSpeed().Length() || speed <= 0.1f || !wanted || Field<float>(wanted, 0x14) <= 0.0f) return;  // m_Multiplier

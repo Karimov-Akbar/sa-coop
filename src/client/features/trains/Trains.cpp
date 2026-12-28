@@ -329,7 +329,7 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
             CallMethod<0x4FA630>(audio, (int16_t)-1, 1.0f, -100.0f);  // PlayTrainBrakeSound
         return;
     }
-    int16_t bank = Field<int16_t>(audio, 0xDE);  // m_PlayerEngineBank: GENRL_TRAIN_P
+    int16_t bank = Field<int16_t>(audio, GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_PlayerEngineBank", 0xDE));  // m_PlayerEngineBank: GENRL_TRAIN_P
     void* hardware = (void*)0xB5F8B8;            // AEAudioHardware
     if (!CallMethod<0x4D88C0, bool>(hardware, (uint16_t)bank, (int16_t)40)) {  // IsSoundBankLoaded
         CallMethod<0x4D88A0>(hardware, (uint16_t)bank, (int16_t)40);           // LoadSoundBank: heard from the next frames

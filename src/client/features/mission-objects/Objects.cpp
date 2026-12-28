@@ -170,7 +170,7 @@ void PlaceAs(CObject* o, const CVector& pos, const Quat& rot, bool moving, const
 // its uproot limit one a car gets over. Of the missions' objects these are the wrecks on the streets of "End of the Line"
 // (la_fuckcar1, la_fuckcar2) and nothing else.
 bool Loose(CObject* o) {
-    void* info = Field<void*>(o, 0x160);  // m_pObjectInfo: +0x00 mass, +0x14 uproot limit, +0x1C collision damage effect
+    void* info = Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pObjectInfo", 0x160));  // m_pObjectInfo: +0x00 mass, +0x14 uproot limit, +0x1C collision damage effect
     if (!info || (((CPhysical*)o)->PhysicalFlags() & 4)) return false;  // bDisableCollisionForce (FREEZE_OBJECT_POSITION)
     float mass = Field<float>(info, 0x00), uproot = Field<float>(info, 0x14);
     return mass >= 1000.0f && mass < 9000.0f && uproot > 0.0f && uproot <= 200.0f && !Field<uint8_t>(info, 0x1C);

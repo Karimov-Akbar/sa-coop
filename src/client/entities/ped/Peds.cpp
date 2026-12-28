@@ -1074,7 +1074,7 @@ void Peds::Adopt(NetPed& np) {
     // a script ped's senses (CPed::SetCharCreatedBy): heard and saw 30 m and called no friends; a passer-by's again
     void* in = np.ped->Intelligence();
     bool gang = np.pedType >= PED_TYPE_GANG1 && np.pedType <= PED_TYPE_GANG10;
-    Field<float>(in, 0xBC) = Field<float>(in, 0xC0) = gang ? 40.0f : 15.0f;  // m_fHearingRange, m_fSeeingRange
+    Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fHearingRange", 0xBC)) = Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fSeeingRange", 0xC0)) = gang ? 40.0f : 15.0f;  // m_fHearingRange, m_fSeeingRange
     Field<uint32_t>(in, 0xC4) = 3;                                            // m_nDmNumPedsToScan
     Field<float>(in, 0xC8) = 15.0f;                                           // m_fDmRadius
 }

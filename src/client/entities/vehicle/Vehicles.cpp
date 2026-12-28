@@ -1019,7 +1019,7 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     CVehicle* tower = nullptr;
     if (!wreck && (st.extras & VehicleState::X_TOW))
         if (NetVehicle* tn = Find(st.tower); tn && tn->veh != v && IsVehicleValid(tn->veh)) tower = tn->veh;
-    if (tower && !Field<CVehicle*>(v, 0x4C4) && !Field<CVehicle*>(tower, 0x4C8))  // m_pTowingVehicle, m_pVehicleBeingTowed
+    if (tower && !Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) && !Field<CVehicle*>(tower, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)))  // m_pTowingVehicle, m_pVehicleBeingTowed
         if (CallVirtual<61, bool>(v, tower, false))                                 // CVehicle::SetTowLink (vtable +0xF4)
             LOGD("Vehicle %04X hooked to %04X here", nv.netId, st.tower);
     // a remote player (or nobody) drives it: no local pad input must reach this vehicle. A trailer keeps its own

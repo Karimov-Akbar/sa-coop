@@ -106,7 +106,7 @@ bool Shared(CObject* o) {
     // pool tables (k_pooltablesm, k_pooltableb): POOL2 lowers its own by 10 cm for a game and raises it after, which no
     // record here follows (back where the map has it is no change): Pool.cpp moves the other game's
     if (o->ModelIndex() == 2964 || o->ModelIndex() == 3094) return false;
-    void* info = Field<void*>(o, 0x160);  // m_pObjectInfo
+    void* info = Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pObjectInfo", 0x160));  // m_pObjectInfo
     return !info || !Field<uint8_t>(info, 0x1F);  // m_bCausesExplosion: CObject::Explode names this game's player
 }
 
