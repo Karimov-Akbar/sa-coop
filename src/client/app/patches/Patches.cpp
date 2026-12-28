@@ -1288,12 +1288,32 @@ void ApplyWindowPlacement() {
     AdjustWindow(hwnd, g_winW, g_winH);
 }
 
+#ifdef _WIN64
+bool __cdecl HookNotCoopGame() { return false; }
+bool __cdecl HookPlayerAllowed() { return true; }
+uint8_t __cdecl HookNotTwoPlayerControls(game::CPlayerPed*) { return 0; }
+using NotCoopFn = bool(__cdecl*)();
+using AllowedFn = bool(__cdecl*)();
+using TwoPlayerControlsFn = uint8_t(__cdecl*)(game::CPlayerPed*);
+NotCoopFn g_origNotCoopGame = nullptr;
+AllowedFn g_origPlayerAllowed = nullptr;
+TwoPlayerControlsFn g_origNotTwoPlayerControls = nullptr;
+#endif
+
 void Apply() {
     auto& cfg = Cfg();
+    static const uint8_t retFalse[] = {0x33, 0xC0, 0xC3};  // xor eax,eax; ret (legacy byte patch)
 
+#ifdef _WIN64
+    // Native 2-player (split screen) mode must never activate: our remote player is a CPlayerPed registered in
+    // CWorld::Players[1] only while it is processed. The three legacy byte patches become entry hooks in the
+    // named x86-64 functions; the detours ignore their arguments and return the same constants.
+    mem::HookFn(0x441390, &HookNotCoopGame, &g_origNotCoopGame, "CGameLogic::IsCoopGameGoingOn");
+    mem::HookFn(0x441E10, &HookPlayerAllowed, &g_origPlayerAllowed, "CGameLogic::IsPlayerAllowedToGoInThisDirection");
+    mem::HookFn(0x442020, &HookNotTwoPlayerControls, &g_origNotTwoPlayerControls, "CGameLogic::IsPlayerUse2PlayerControls");
+#else
     // Native 2-player (split screen) mode must never activate: our remote player is a CPlayerPed
     // registered in CWorld::Players[1] only while it is processed. CGameLogic::IsCoopGameGoingOn -> false
-    static const uint8_t retFalse[] = {0x33, 0xC0, 0xC3};  // xor eax,eax; ret
     mem::Write(0x441390, retFalse, sizeof(retFalse));
     // The split screen's leash, CGameLogic::IsPlayerAllowedToGoInThisDirection, held that registered copy 20 m from our
     // player: walking, swimming or driving away it stood still and slid after its owner, and a jump away (25 m) never
@@ -1305,6 +1325,7 @@ void Apply() {
     // to the side came out as a crouched step whenever the copy faced a few degrees off its owner's camera, and its aim
     // heading was set from the stick every frame, still or not (the copy shook while crouched and aiming). Never.
     mem::Write(0x442020, retFalse, sizeof(retFalse));
+#endif
 
     if (cfg.multiInstance) {
         mem::Write(0x7468E0, retFalse, sizeof(retFalse));  // IsAlreadyRunning -> false

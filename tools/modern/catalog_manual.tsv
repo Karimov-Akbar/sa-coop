@@ -135,3 +135,5 @@
 0x00B73458	?Pads@@3PAVCPad@@A	# CPad::Pads
 0x00B72F20	?OldKeyState@CPad@@2VCKeyboardState@@A	# CPad::OldKeyState
 0x00C8D4C0	?gGameState@@3IA	# gGameState
+0x00441E10	?IsPlayerAllowedToGoInThisDirection@CGameLogic@@SA_NPEAVCPlayerPed@@VCVector@@M@Z	# CGameLogic::IsPlayerAllowedToGoInThisDirection
+0x00442020	?IsPlayerUse2PlayerControls@CGameLogic@@SAEPEAVCPlayerPed@@@Z	# CGameLogic::IsPlayerUse2PlayerControls
