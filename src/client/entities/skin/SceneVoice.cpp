@@ -197,7 +197,7 @@ struct Reg {
 
 bool SkinIsFemale(int model) {
     void* info = ModelInfoOf(model);
-    int type = info ? Field<int32_t>(info, 0x28) : 4;  // CPedModelInfo::m_nPedType
+    int type = info ? Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_defaultPedType", 0x28)) : 4;  // CPedModelInfo::m_nPedType
     return type == 5 || type == 22;                     // CIVFEMALE, PROSTITUTE
 }
 

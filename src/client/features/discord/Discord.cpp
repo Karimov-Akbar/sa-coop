@@ -212,7 +212,7 @@ std::string Doing() {
 
 int WantedStars() {
     void* wanted = game::Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? std::clamp(game::Field<int32_t>(wanted, 0x2C), 0, 6) : 0;  // CWanted::m_nWantedLevel
+    return wanted ? std::clamp(game::Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_nWantedLevel", 0x2C)), 0, 6) : 0;  // CWanted::m_nWantedLevel
 }
 
 class Module : public coop::Module {

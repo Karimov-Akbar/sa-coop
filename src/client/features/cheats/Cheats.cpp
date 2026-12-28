@@ -121,7 +121,7 @@ void EndMayhem() {
     for (int i = 0; pool && i < pool->size; ++i) {
         if (pool->byteMap[i] < 0) continue;
         auto* ped = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
-        auto& own = Field<Relations>(ped, 0x4E0);  // CPed::m_acquaintances
+        auto& own = Field<Relations>(ped, GAME_FIELD_OFFSET("CPed", "m_acquaintances", 0x4E0));  // CPed::m_acquaintances
         if (ped->IsPlayer() || (uint32_t)ped->PedType() >= 32 || !own.Raging()) continue;
         // made with the cheat on: its type's row, the hate for all four player types in it. Alive before it: the types 4-22
         // alone, and hate for the player is the mission's own.
