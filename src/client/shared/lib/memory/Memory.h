@@ -33,6 +33,16 @@ uintptr_t CallTarget(uintptr_t addr);
 // Returns false if there is no E8 call at the address.
 bool RedirectCall(uintptr_t addr, const void* newTarget, void** previous);
 
+// Modern target: the address of the call to calleeName inside callerName (both symbols of the running build),
+// found by scanning the caller's bytes for a call rel32 whose target is the callee. occurrence chooses among
+// several calls to the same callee in one function (0 is the first in address order). 0 when not found.
+uintptr_t FindCallSite(const char* callerName, const char* calleeName, int occurrence, const char* name = nullptr);
+
+// Modern target: redirects that call site to newTarget, setting *previous to the original callee address.
+// newTarget may lie farther than a rel32 reaches from the site: a small relay near the site is allocated for it.
+bool RedirectCallIn(const char* callerName, const char* calleeName, int occurrence, const void* newTarget,
+                    void** previous, const char* name = nullptr);
+
 // Inline hook through MinHook. *original receives the trampoline.
 bool Hook(uintptr_t addr, void* detour, void** original, const char* name);
 
