@@ -65,7 +65,7 @@ int16_t __fastcall HookAddSayEvent(void* s, void* edx, int event, int16_t ctx, u
     // shortcut: TheCamera's position is moved for the call (one thread); I_AddSayEvent with a hearer of its own would not
     // CPlaceable::GetPosition: the matrix's, or the simple transform's when the camera has none
     auto* matrix = Field<CMatrix*>((void*)addr::TheCamera, GAME_FIELD_OFFSET("CPlaceable", "m_pMat", 0x14));  // CPlaceable::m_matrix
-    CVector& camera = matrix ? matrix->pos : Ref<CVector>(addr::TheCamera + 0x04);
+    CVector& camera = matrix ? matrix->pos : Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CPlaceable", "m_transform", 0x04) + GAME_FIELD_OFFSET("CSimpleTransform", "m_translate", 0x00));
     if (Net().Online() && e && e->IsPed() && e != FindPlayerPed(0) && !frontEnd && (e->GetPosition() - camera).Length() >= kHeardWithin)
         if (NetPed* np = Peds::Instance().Find((CPed*)e); np && np->owner == Net().MyId())
             if (const RemotePlayer* rp = HearerOf(e->GetPosition(), ((CPed*)e)->AreaCode())) {

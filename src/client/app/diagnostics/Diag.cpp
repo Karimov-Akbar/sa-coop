@@ -131,7 +131,7 @@ uint64_t g_menuClosedMs = 0;
 void CheckPauseMenu() {
     bool on = game::Ref<uint8_t>(0xBA67A4) != 0;
     bool retune = game::CallMethod<0x506FF0, bool>((void*)0xB6BC90);  // CAudioEngine::IsRadioRetuneInProgress
-    float fade = game::Ref<float>(0xB6F028 + 0xBFC);                  // TheCamera's fade (255: the screen black)
+    float fade = game::Ref<float>(0xB6F028 + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC));                  // TheCamera's fade (255: the screen black)
     if (on != g_menuWas) {
         LOGI("Pause menu %s: radio retune %d, fade %.0f", on ? "opened" : "closed", retune, fade);
         g_menuClosedMs = on ? 0 : NowMs();

@@ -390,7 +390,7 @@ void PartnerUpdate(CPlayerPed* me) {
     // the engine takes it and gives it back to CJ: the sticks flew a toy out of sight while CJ stood frozen on the screen
     // ("я застрял", 31.10).
     if (g_own.out && !g_own.turret && Toy() && !SceneWatched() && !Ref<uint8_t>(0xB5F851) &&
-        Ref<CEntity*>(addr::TheCamera + 0x958) != (CEntity*)Toy() && NowMs() - g_own.cameraMs > 1000) {
+        Ref<CEntity*>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "pTargetEntity", 0x958)) != (CEntity*)Toy() && NowMs() - g_own.cameraMs > 1000) {
         g_own.cameraMs = NowMs();
         CallMethod<0x50C7C0>((void*)addr::TheCamera, (CEntity*)Toy(), 0x12, 1, 1);  // CCamera::TakeControl, MODE_BEHINDCAR as CRemote
         LOGI("Zero's mission: the camera on our toy again");

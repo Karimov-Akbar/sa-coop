@@ -424,7 +424,7 @@ void ApplyRopes() {
             if (want.hold != kNothing && !want.hung) {
                 // as CRope::Update picks a car up: one a mission marked so (WINCH_CAN_PICK_VEHICLE_UP), not burnt out
                 // (bRenderScorched), with no winch of its own
-                bool may = ours && (Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x5) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
+                bool may = ours && (Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bWinchCanPickMeUp", 0x05)) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
                            !(Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60);
                 if (may) {
                     CallMethod<0x5569C0>((void*)rope, (CEntity*)ours);  // CRope::PickUpObject

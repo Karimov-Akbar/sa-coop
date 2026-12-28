@@ -97,7 +97,7 @@ void UpdateSuppression() {
     // a game's start (and of a respawn) fill them at once, but they place people 10 m away in view and park cars next to
     // the player ("NPCs and cars pop up in front of me"): only behind a dark screen.
     // Not indoors: the countdown filled the house of "Home Invasion" with people behind its fades.
-    if (g_suppress && !want && Ref<float>(addr::TheCamera + 0xBFC) > 200.0f &&  // CCamera's fade alpha
+    if (g_suppress && !want && Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC)) > 200.0f &&  // CCamera's fade alpha
         core::IsPlayerReady() && FindPlayerPed(0)->AreaCode() == 0) {
         Ref<uint8_t>(0xC0EC23) = 2;  // CPopulation::m_CountDownToPedsAtStart
         Ref<uint8_t>(0x9690C0) = 2;  // CCarCtrl::CountDownToCarsAtStart

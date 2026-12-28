@@ -168,7 +168,7 @@ CRGBA g_targetColour = kRed;   // the target's (Target)
 CRGBA g_routeColour = kRed;    // the route found goes in it
 bool Same(const CRGBA& a, const CRGBA& b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
 bool Target(CVector2D& out, CVector2D from) {
-    int h = Ref<int32_t>(addr::MenuManager + 0x2C);  // FrontEndMenuManager.m_nTargetBlipIndex
+    int h = Ref<int32_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "waypoint_blip", 0x2C));  // FrontEndMenuManager.m_nTargetBlipIndex
     uint32_t i = h & 0xFFFF;
     uintptr_t t = 0xBA86F0 + i * 0x28;  // CRadar::ms_RadarTrace[175]
     if (h && i < 175 && (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(h >> 16)) {  // in use, counter

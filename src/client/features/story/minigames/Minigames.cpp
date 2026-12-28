@@ -325,7 +325,7 @@ void TurnCamera() {
     if ((button && !g_part.camButton) || NowMs() - g_part.camMs > 5000) {
         g_part.cam = (g_part.cam + 1) % 5, g_part.camMs = NowMs();
         PlaceCamera();
-    } else if (Ref<uint8_t>(addr::TheCamera + 0x2B) && NowMs() - g_part.placedMs > 500) {  // m_bLookingAtPlayer: ours was taken back
+    } else if (Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bLookingAtPlayer", 0x2B)) && NowMs() - g_part.placedMs > 500) {  // m_bLookingAtPlayer: ours was taken back
         PlaceCamera();
     }
     g_part.camButton = button;

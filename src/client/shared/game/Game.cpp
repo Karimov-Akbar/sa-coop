@@ -57,11 +57,11 @@ void LoadAllRequestedModels(bool onlyPriority) { Call<0x40EA10>(onlyPriority); }
 // (#82, in both games).
 static uintptr_t LoadStates() {
     static const uint8_t kCmp[] = {0x80, 0x3C, 0x95};  // cmp byte [edx*4 + disp32], imm8
-    uintptr_t at = memcmp((const void*)0x47EFFF, kCmp, sizeof kCmp) ? addr::StreamingInfo + 0x10 : Ref<uint32_t>(0x47F002);
+    uintptr_t at = memcmp((const void*)0x47EFFF, kCmp, sizeof kCmp) ? addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10) : Ref<uint32_t>(0x47F002);
     static bool told = false;
     if (!told) {
         told = true;
-        if (at != addr::StreamingInfo + 0x10) LOGI("The streaming table is at %08X, not at 008E4CC0: a limit adjuster moved it", at - 0x10);
+        if (at != addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)) LOGI("The streaming table is at %08X, not at 008E4CC0: a limit adjuster moved it", at - GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10));
         ModelTablesKnown();  // says once where the model tables are
     }
     return at;
