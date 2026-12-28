@@ -172,3 +172,58 @@
 0x00B4EA2C	?ms_numAnimations@CAnimManager@@1HA	# CAnimManager::ms_numAnimations
 0x00BA1900	?TotalNumberOfMapZones@CTheZones@@2GA	# CTheZones::TotalNumberOfMapZones
 0x008D621C	?ForegroundApp@@3HA	# ForegroundApp
+0x004C5940	?GetModelInfo@CModelInfo@@SAPEAVCBaseModelInfo@@PEBDPEAH@Z	# CModelInfo::GetModelInfo by name
+0x004D42F0	?GetAnimation@CAnimManager@@SAPEAVCAnimBlendHierarchy@@PEBDPEBVCAnimBlock@@@Z	# CAnimManager::GetAnimation
+0x004D4610	?BlendAnimation@CAnimManager@@SAPEAVCAnimBlendAssociation@@PEAURpClump@@W4AssocGroupId@@W4AnimationId@@M@Z	# CAnimManager::BlendAnimation
+0x004D47F0	?LoadAnimFile@CAnimManager@@SAXPEAURwStream@@_NPEAY0CA@$$CBD@Z	# CAnimManager::LoadAnimFile
+0x0054D690	?AttachEntityToEntity@CPhysical@@QEAAPEAVCEntity@@PEAV2@PEAVCVector@@PEAURtQuat@@@Z	# CPhysical::AttachEntityToEntity(to, offset, rotation)
+0x005E6280	?SetCurrentWeapon@CPed@@QEAAXH@Z	# CPed::SetCurrentWeapon: its gun again
+0x00723750	?AddTrace@CBulletTraces@@SAXPEAVCVector@@0MIE@Z	# CBulletTraces::AddTrace
+0x00726AF0	?AddTrace@CBulletTraces@@SAXPEAVCVector@@0HPEAVCEntity@@@Z	# CBulletTraces::AddTrace
+0x00728350	?Draw@CSprite2d@@QEAAXAEBVCRect@@AEBVCRGBA@@@Z	# CSprite2d::Draw(const CRect&, const CRGBA&)
+0x00731DD0	?LoadTxd@CTxdStore@@SA_NHPEBD@Z	# CTxdStore::LoadTxd
+0x00749B70	RpClumpForAllAtomics	# RpClumpForAllAtomics(AtomicRemoveAnimFromSkinCB): the animation made f
+0x00749DC0	RpAtomicDestroy	# RpAtomicDestroy
+0x00749E60	RpAtomicClone	# RpAtomicClone
+0x00749F70	RpClumpClone	# RpClumpClone
+0x0074A310	RpClumpDestroy	# RpClumpDestroy
+0x0074BF20	RpAtomicSetFrame	# RpAtomicSetFrame
+0x00750F20	RpWorldAddCamera	# RpWorldAddCamera
+0x00750F50	RpWorldRemoveCamera	# RpWorldRemoveCamera
+0x007C5120	RpHAnimHierarchyGetMatrixArray	# RpHAnimHierarchyGetMatrixArray: world matrices
+0x007C51A0	RpHAnimIDGetIndex	# RpHAnimIDGetIndex
+0x007C51D0	RpHAnimHierarchyUpdateMatrices	# RpHAnimHierarchyUpdateMatrices
+0x007C7550	RpSkinGeometryGetSkin	# RpSkinGeometryGetSkin(geometry)
+0x007C77E0	RpSkinGetNumBones	# RpSkinGetNumBones
+0x007C7810	RpSkinGetSkinToBoneMatrices	# RpSkinGetSkinToBoneMatrices
+0x007CD5A0	RtAnimInterpolatorSetCurrentAnim	# RtAnimInterpolatorSetCurrentAnim(currentAnim, ...)
+0x007ECE20	RwStreamClose	# RwStreamClose
+0x007ECEF0	RwStreamOpen	# RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD)
+0x007EE180	RwCameraEndUpdate	# RwCameraEndUpdate
+0x007EE190	RwCameraBeginUpdate	# RwCameraBeginUpdate
+0x007EE1D0	RwCameraSetNearClipPlane	# RwCameraSetNearClipPlane
+0x007EE2A0	RwCameraSetFarClipPlane	# RwCameraSetFarClipPlane
+0x007EE340	RwCameraClear	# RwCameraClear(rwCAMERACLEARIMAGE | rwCAMERACLEARZ)
+0x007EE3A0	RwCameraSetProjection	# RwCameraSetProjection(rwPERSPECTIVE)
+0x007EE410	RwCameraSetViewWindow	# RwCameraSetViewWindow
+0x007EE4F0	RwCameraCreate	# RwCameraCreate
+0x007EF450	RwIm3DTransform	# RwIm3DTransform(rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)
+0x007EF520	RwIm3DEnd	# RwIm3DEnd
+0x007EF6B0	RwIm3DRenderPrimitive	# RwIm3DRenderPrimitive(rwPRIMTYPETRIFAN)
+0x007F0410	RwFrameCreate	# RwFrameCreate
+0x007F05A0	RwFrameDestroy	# RwFrameDestroy
+0x007F0910	RwFrameUpdateObjects	# RwFrameUpdateObjects
+0x007F0990	RwFrameGetLTM	# RwFrameGetLTM
+0x007F2CC0	RwEngineGetNumVideoModes	# RwEngineGetNumVideoModes
+0x007F2CF0	RwEngineGetVideoModeInfo	# RwEngineGetVideoModeInfo
+0x007F2D20	RwEngineGetCurrentVideoMode	# RwEngineGetCurrentVideoMode
+0x007F2D50	RwEngineSetVideoMode	# RwEngineSetVideoMode(0)
+0x007F37C0	RwTextureCreate	# RwTextureCreate
+0x007F3820	RwTextureDestroy	# RwTextureDestroy (its raster with it)
+0x007F39F0	RwTexDictionaryFindNamedTexture	# RwTexDictionaryFindNamedTexture
+0x007FAEC0	RwRasterUnlock	# RwRasterUnlock
+0x007FB230	RwRasterCreate	# RwRasterCreate(rwRASTERTYPECAMERATEXTURE)
+0x007FB2D0	RwRasterLock	# RwRasterLock(rwRASTERLOCKREAD)
+0x00818062	ov_clear	# ov_clear
+0x0081806E	ov_info	# ov_info: vorbis_info {version, channels, rate}
+0x0081807A	ov_time_total	# ov_time_total
