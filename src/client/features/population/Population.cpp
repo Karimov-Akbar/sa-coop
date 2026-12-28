@@ -398,6 +398,19 @@ public:
         mem::RedirectCallFn(0x59690F, &HookSetupPeds, &g_origSetupPeds);                // InteriorGroup_c::Update
         mem::RedirectCallFn(0x4407B7, &HookRemoveAllRandomPeds, &g_origRemoveAllRandom);  // CEntryExit::TransitionFinished
 #endif
+#ifdef _WIN64
+        // Hook the whole functions in sa_modern: the legacy internal caller names for IsPositionClearForPed and
+        // GenerateCarCreationCoors2 are not all in the symbol file, and these guards apply to every caller.
+        if (uintptr_t fn = game::binding::Symbol("?GeneratePedsAtAttractors@CPopulation@@SAHVCVector@@MMMMHH@Z"))
+            mem::Hook(fn, (void*)&HookAttractorPeds, (void**)&g_origAttractorPeds, "CPopulation::GeneratePedsAtAttractors");
+        else LOGW("CPopulation::GeneratePedsAtAttractors is missing from this build");
+        if (uintptr_t fn = game::binding::Symbol("?IsPositionClearForPed@CPedPlacement@@SA_NAEBVCVector@@MHPEAPEAVCEntity@@EEE@Z"))
+            mem::Hook(fn, (void*)&HookClearForPed, (void**)&g_origClearForPed, "CPedPlacement::IsPositionClearForPed");
+        else LOGW("CPedPlacement::IsPositionClearForPed is missing from this build");
+        if (uintptr_t fn = game::binding::Symbol("?GenerateCarCreationCoors2@CCarCtrl@@SA_NVCVector@@MMM_NMMPEAV2@PEAVCNodeAddress@@3PEAM11@Z"))
+            mem::Hook(fn, (void*)&HookCarCoors, (void**)&g_origCarCoors, "CCarCtrl::GenerateCarCreationCoors2");
+        else LOGW("CCarCtrl::GenerateCarCreationCoors2 is missing from this build");
+#else
         mem::RedirectCallFn(0x616837, &HookAttractorPeds, &g_origAttractorPeds);          // CPopulation::Update
         // CPedPlacement::IsPositionClearForPed in AddToPopulation where "not clear" gives up (its other two calls use
         // the entities it lists, or go on when it says no), CCarCtrl::GenerateCarCreationCoors2 in GenerateOneRandomCar
@@ -406,6 +419,7 @@ public:
         // and the same spot search where the police, an ambulance or a fire engine come out (GenerateOneEmergencyServicesCar)
         // and at 0x444B37: they came out right in front of the other player ("out of nowhere", 27.10)
         for (uintptr_t at : {0x42B86A, 0x444B37}) mem::RedirectCallFn(at, &HookCarCoors, &g_origCarCoors);
+#endif
         Net().SetHandler(proto::G_INTERIOR_POP, &HandleInteriorPop);
         mem::HookFn(0x616650, &HookPopulationUpdate, &g_origPopUpdate, "CPopulation::Update");
         mem::HookFn(0x4341C0, &HookGenerateRandomCars, &g_origGenerateRandomCars, "CCarCtrl::GenerateRandomCars");
