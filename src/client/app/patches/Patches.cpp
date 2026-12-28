@@ -922,7 +922,7 @@ bool FreeIfDead(void* o) {
     if (told++ < 5) {
         const auto& at = game::Field<game::CVector>(o, GAME_FIELD_OFFSET("CPlaceable", "m_transform", 0x04));  // CPlaceable::m_placement: where it was made, at least
         LOGW("A destroyed object (model %d, type %d, handle %d, near %.0f %.0f %.0f) was left in the object pool: its slot "
-             "given back", game::Field<int16_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)), game::Field<uint8_t>(o, 0x13C), (i << 8) | (pool->byteMap[i] & 0x7F),
+             "given back", game::Field<int16_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)), game::Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)), (i << 8) | (pool->byteMap[i] & 0x7F),
              at.x, at.y, at.z);
     }
     pool->byteMap[i] = (int8_t)(pool->byteMap[i] | 0x80);

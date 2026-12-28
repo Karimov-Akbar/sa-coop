@@ -495,7 +495,7 @@ bool Hold(CPlayerPed* me, const Prop& p, int model, const char* anim, const char
     Cmd(0x029B).I(model).F(at.x).F(at.y).F(at.z).Out(&h).Run();  // CREATE_OBJECT_NO_OFFSET
     CObject* o = h >= 0 ? GetObject(h) : nullptr;
     if (!o) return false;
-    Field<uint8_t>(o, 0x13C) = 6;  // OBJECT_MISSION2, as Props' copies: no save keeps it
+    Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) = 6;  // OBJECT_MISSION2, as Props' copies: no save keeps it
     Cmd(0x0382).I(h).I(0).Run();   // SET_OBJECT_COLLISION
     o->AreaCode() = me->AreaCode();
     MarkModelNotNeeded(model);

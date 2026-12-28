@@ -251,7 +251,7 @@ void LeaveRemote(RemotePlayer& rp, const LocalContext& saved) {
 void DriveBy(CPlayerPed* ped) {
     CVehicle* v = ped->InVehicle() ? ped->Vehicle() : nullptr;
     if (!v || v->Driver() != ped) return;
-    uint8_t& typeStatus = Field<uint8_t>(v, 0x36);
+    uint8_t& typeStatus = Field<uint8_t>(v, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36));
     uint8_t saved = typeStatus;
     typeStatus &= 0x07;  // m_nStatus (bits 3..7): STATUS_PLAYER
     // The side comes from the car camera's looking left/right, and the camera is ours: its owner's camera sets it for the
@@ -1435,11 +1435,11 @@ void Players::TellKnockOff(void* ev, CPed* ped) {
     w.Vec({impact.x, impact.y, impact.z});
     w.F32(Field<float>(ev, 0x24));
     w.F32(Field<float>(ev, 0x28));
-    w.U8(Field<uint8_t>(ev, 0x36));
+    w.U8(Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)));
     w.U8(Field<uint8_t>(ev, 0x34));
     Net().Send(proto::CH_RELIABLE, w);
     LOGI("Player %d's copy is thrown off our vehicle %04X (type %d, side %d): told to its game", rp->id, nv->netId,
-         Field<uint8_t>(ev, 0x36), Field<uint8_t>(ev, 0x34));
+         Field<uint8_t>(ev, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)), Field<uint8_t>(ev, 0x34));
 }
 
 // The game that runs the bike we ride behind threw our copy off it there (TellKnockOff): our player comes off the same

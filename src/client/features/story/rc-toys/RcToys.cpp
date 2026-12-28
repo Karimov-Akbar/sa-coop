@@ -109,14 +109,14 @@ struct DrivingKeys {
         CPlayerPed* p = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
         CVehicle* toy = p && g_own.out && !g_own.turret ? Toy() : nullptr;
         if (!toy || p->InVehicle()) return;
-        me = p, flags = Field<uint32_t>(p, 0x46C), vehicle = Field<void*>(p, 0x58C), state = Field<int32_t>(p, 0x530);
+        me = p, flags = Field<uint32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)), vehicle = Field<void*>(p, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)), state = Field<int32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530));
         Field<uint32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) |= 0x100;  // CPed::bInVehicle
         Field<void*>(p, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)) = toy;        // CPed::m_pVehicle
         Field<int32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530)) = 50;       // CPed::m_nPedState: PEDSTATE_DRIVING
     }
     ~DrivingKeys() {
         if (!me) return;
-        Field<uint32_t>(me, 0x46C) = flags, Field<void*>(me, 0x58C) = vehicle, Field<int32_t>(me, 0x530) = state;
+        Field<uint32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) = flags, Field<void*>(me, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)) = vehicle, Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530)) = state;
     }
     DrivingKeys(const DrivingKeys&) = delete;
     DrivingKeys& operator=(const DrivingKeys&) = delete;

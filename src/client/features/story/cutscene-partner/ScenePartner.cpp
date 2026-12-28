@@ -3238,7 +3238,7 @@ void DumpWorld(const std::string& path) {
         void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x14)) : nullptr;     // CBaseModelInfo::m_pColModel
         uint8_t* data = col ? Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;  // CColModel::m_pColData
         CVector p = e->GetPosition();
-        fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, 0x36) & 7), p.x, p.y, p.z);
+        fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) & 7), p.x, p.y, p.z);
         if ((e->Flags() & 0x80) && !Field<uint8_t>(e, 0x34)) {  // drawn, not a LOD: walls without collision too
             WorldDump d{f, lo, hi, 'R'};
             ForEachTriangle(e, &DumpTriangle, &d);

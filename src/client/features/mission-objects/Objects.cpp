@@ -838,7 +838,7 @@ void CreatePending() {
         else Cmd(0x029B).I(no.model).F(no.pos.x).F(no.pos.y).F(no.pos.z).Out(&h).Run();  // CREATE_OBJECT_NO_OFFSET
         if (!o) {
             o = h >= 0 ? GetObject(h) : nullptr;
-            if (o) Field<uint8_t>(o, 0x13C) = 6;  // OBJECT_MISSION2: kept out of saves (see Props)
+            if (o) Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) = 6;  // OBJECT_MISSION2: kept out of saves (see Props)
         }
         if (!o) continue;
         Cmd(0x0550).I(h).I(1).Run();  // FREEZE_OBJECT_POSITION
@@ -880,7 +880,7 @@ void __fastcall HookObjectDamage(CObject* o, void* edx, float damage, CVector* o
     // the real one went past, and the other player saw them fall by themselves.
     // The host's mission objects the same: the other player's game sends its hits (G_OBJ_DAMAGE), and the replayed shots
     // of its copy here counted them twice. So do the targets of our joint range round (Props, RangeHit).
-    if (!g_applying && damager && Net().Online() && (Field<uint8_t>(o, 0x13C) == 1 || FindByObject(g_owned, o) || RangeTarget(o)) &&
+    if (!g_applying && damager && Net().Online() && (Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) == 1 || FindByObject(g_owned, o) || RangeTarget(o)) &&
         OtherGames(damager))
         return;
     // our copy of a target of the other player's range round: our shot goes to its game, nothing lands here

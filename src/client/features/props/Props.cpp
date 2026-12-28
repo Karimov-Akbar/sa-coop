@@ -290,7 +290,7 @@ void Scan() {
                 // objects of two models) are made by the wanted player's game only: the other one had the police cars
                 // and the SWAT team standing behind nothing. Seen there where they stand here, knocked over here too.
                 int model = o->ModelIndex();
-                bool roadblock = Field<uint8_t>(o, 0x13C) == 3 &&  // OBJECT_TEMPORARY (our copies are 6)
+                bool roadblock = Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) == 3 &&  // OBJECT_TEMPORARY (our copies are 6)
                                  (model == Ref<int16_t>(0x8CD57C) || model == Ref<int16_t>(0x8CD580));  // MI_DYN_ROADBARRIER_6, MI_LA_FUCKCAR1
                 // A side activity's things lying about: its script made them in this game only, and the other player
                 // saw the pool played on an empty table. Not the one in a hand (the cue): found above.
@@ -485,7 +485,7 @@ bool Create(Copy& c, CPed* holder) {
     if (!o) return false;
     // OBJECT_MISSION2 (an external script's object): a mission object to the game, but CPools::SaveObjectPool keeps only
     // OBJECT_MISSION ones, and the host's saves and world snapshots kept the copies floating where they were
-    Field<uint8_t>(o, 0x13C) = 6;
+    Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) = 6;
     Cmd(0x0382).I(h).I(0).Run();  // SET_OBJECT_COLLISION: only to be seen
     c.solid = 0;
     Cmd(0x0550).I(h).I(1).Run();  // FREEZE_OBJECT_POSITION: it goes where this module or its attachment puts it
