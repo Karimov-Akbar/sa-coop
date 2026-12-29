@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -85,6 +86,66 @@ def main():
         errors.append(f'symbols header sha256 does not match exe ({sha})')
     if machine != 0x8664:
         errors.append(f'exe machine is 0x{machine:X}, not x86-64')
+    if header:
+        hm = re.search(r'base\s+0x([0-9A-Fa-f]+)', header)
+        if not hm or int(hm.group(1), 16) != base:
+            errors.append(f'symbols header base does not match PE image base {hex(base)}')
+        if 'x86-64' not in header:
+            errors.append('symbols header kind is not x86-64')
+    layout_path = gd / 'coop' / 'layouts' / f'{sha}.txt'
+    layout_classes = {}
+    layout_bases = {}
+    layout_fields = {}
+    if not layout_path.exists():
+        errors.append(f'layout file missing for {sha}: {layout_path}')
+    else:
+        lines = layout_path.read_text(encoding='utf-8', errors='ignore').splitlines()
+        lh = lines[0] if lines else ''
+        if sha not in lh:
+            errors.append('layout header sha256 does not match exe')
+        for line in lines:
+            parts = line.split('\t')
+            if parts[0] == 'class' and len(parts) >= 3:
+                try:
+                    layout_classes[parts[1]] = int(parts[2])
+                except ValueError:
+                    errors.append(f'bad layout class line: {line}')
+            elif parts[0] == 'base' and len(parts) >= 3:
+                layout_bases.setdefault(parts[1], []).append(parts[2])
+            elif parts[0] == 'field' and len(parts) >= 4:
+                try:
+                    layout_fields[(parts[1], parts[2])] = int(parts[3])
+                except ValueError:
+                    errors.append(f'bad layout field line: {line}')
+        if not layout_classes:
+            errors.append('layout file has no classes')
+
+    # every field/size macro in the source must resolve in the layout file
+    src_dir = Path(args.source_dir)
+    src_text = ''
+    for f in src_dir.rglob('*.cpp'):
+        src_text += f.read_text(encoding='utf-8', errors='ignore') + '\n'
+    macro_fields = re.findall(r'GAME_FIELD_OFFSET\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"', src_text)
+    macro_fields += re.findall(r'RequiredFieldOffset\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"', src_text)
+    macro_sizes = re.findall(r'GAME_CLASS_SIZE\s*\(\s*"([^"]+)"', src_text)
+    macro_sizes += re.findall(r'RequiredSize\s*\(\s*"([^"]+)"', src_text)
+    layout_errors = []
+    def has_field(cls, mem, seen=None):
+        seen = seen or set()
+        if cls in seen:
+            return False
+        seen.add(cls)
+        if (cls, mem) in layout_fields:
+            return True
+        return any(has_field(b, mem, seen) for b in layout_bases.get(cls, []))
+    for cls, mem in macro_fields:
+        if not has_field(cls, mem):
+            layout_errors.append(f'layout missing field {cls}::{mem}')
+    for cls in macro_sizes:
+        if cls not in layout_classes:
+            layout_errors.append(f'layout missing class {cls}')
+    if layout_errors:
+        errors.append(f'{len(layout_errors)} source layout references missing from layout file (e.g. {layout_errors[0]})')
     extra_file = next((gd / 'coop' / 'symbols').glob('*.txt'), None)
     extra_count = 0
     if extra_file:
@@ -105,6 +166,7 @@ def main():
         errors.append(f'{len(missing)} catalog symbols missing from symbol map (e.g. {missing[0]})')
     bad_sections = []
     text_checked = 0
+    exec_symbols = []
     for s in set(cat.values()):
         a = names.get(s)
         if a is None:
@@ -120,9 +182,35 @@ def main():
                         if fo + 8 <= len(exe) and exe[fo:fo + 8] == b'\0' * 8:
                             warnings.append(f'executable symbol starts with 8 zero bytes: {s} ({hex(a)})')
                         text_checked += 1
+                        exec_symbols.append((s, a, rva, fo))
                     break
     if bad_sections:
         errors.append(f'{len(bad_sections)} catalog symbols outside PE sections (e.g. {bad_sections[0]})')
+
+    # function prologues: decoded first instruction for every executable catalog symbol
+    objdump = ROOT / 'toolchain' / 'llvm-mingw' / 'bin' / 'llvm-objdump.exe'
+    if not objdump.exists():
+        objdump = Path('llvm-objdump')
+    prologue_checked = 0
+    prologue_failures = 0
+    have_objdump = bool(subprocess.run([str(objdump), '--version'], capture_output=True).returncode == 0) if objdump.exists() else False
+    if not have_objdump:
+        warnings.append('llvm-objdump not found; prologue checks limited to non-padding bytes')
+    for sym, addr, rva, fo in sorted(exec_symbols, key=lambda x: x[1]):
+        raw = exe[fo:fo + 16]
+        if not raw or raw[0] in (0x00, 0xCC):
+            prologue_failures += 1
+            errors.append(f'bad prologue bytes for {sym} at {hex(addr)}: {raw.hex()}')
+            continue
+        if have_objdump:
+            r = subprocess.run([str(objdump), '-d', '--no-show-raw-insn',
+                                f'--start-address=0x{addr:X}', f'--stop-address=0x{addr + 16:X}', str(exe_path)],
+                               capture_output=True, text=True)
+            ins = [ln for ln in r.stdout.splitlines() if re.match(r'^\s*[0-9a-f]+:\s', ln)]
+            if r.returncode != 0 or not ins or '(bad)' in ins[0]:
+                prologue_failures += 1
+                errors.append(f'prologue does not decode for {sym} at {hex(addr)}: {ins[0] if ins else r.stderr.strip()[:80]}')
+        prologue_checked += 1
 
     # named call-site redirects: caller -> callee at occurrence N must exist in executable bytes
     addrs = sorted(addrnames)
@@ -173,9 +261,13 @@ def main():
 
     report = {'exe': str(exe_path), 'sha256': sha, 'machine': hex(machine), 'base': hex(base), 'sections': len(sects),
               'symbols': len(names), 'extra_symbols': extra_count, 'catalog': len(cat), 'catalog_in_text': text_checked,
+              'layout_present': layout_path.exists(), 'layout_classes': len(layout_classes), 'layout_fields': len(layout_fields),
+              'layout_source_refs': len(macro_fields) + len(macro_sizes), 'layout_errors': len(layout_errors),
+              'prologues_checked': prologue_checked, 'prologue_failures': prologue_failures,
               'named_call_pairs': len(pairs), 'call_pair_failures': failures, 'warnings': warnings, 'errors': errors}
     print(f"offline: exe sha {sha[:16]}... machine 0x{machine:X}, {len(sects)} sections, {len(names)} symbols (+{extra_count} extra)")
     print(f"offline: catalog {len(cat)} symbols in PE sections ({text_checked} in executable), {len(pairs)} named call pairs, failures {failures}")
+    print(f"offline: layouts {len(layout_classes)} classes / {len(layout_fields)} fields, source refs {len(macro_fields) + len(macro_sizes)}, missing {len(layout_errors)}; prologues {prologue_checked} decoded, failures {prologue_failures}")
     print(f"offline: errors {len(errors)}, warnings {len(warnings)}")
     for e in errors[:30]:
         print('ERROR', e)

@@ -456,6 +456,11 @@ from `coop.ini` is applied by setting `WindowMode=windowed` in the sa_modern `sa
 directory, and the window/device size follows `coop.ini`'s width and height. The legacy 32-bit target keeps its
 existing ASI loader and `SA-COOP.exe` launch path.
 
+`python tools/modern/offline.py` validates a build without starting the game: it checks the executable SHA-256 and
+PE machine, layout file header and every field/size reference in the source, every catalog symbol in a PE section,
+the decoded first instruction of every executable catalog function, and every named call-site redirect pair in the
+real executable bytes.
+
 ## Project layout
 
 The sources follow Feature-Sliced Design. Each of the four programs is a separate application with the layers
