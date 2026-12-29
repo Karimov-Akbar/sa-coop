@@ -712,6 +712,8 @@ bool IsPedModel(int model);
 bool IsObjectModel(int model);  // known here and neither a ped nor a vehicle: what CREATE_OBJECT and pickups can use
 // A weapon type this game has: its own (up to the parachute, 46), or past them one of a limit adjuster's weapon table.
 bool WeaponInTable(int type);
+// The model of a weapon type in the game's weapon table, -1 if none.
+int WeaponModelId(int type);
 // What this game's save loader can hold: its pools and the loops of its block loaders where its code has them (a limit
 // adjuster corrects them in place), for save::Check of a world from another game
 coop::save::Room SaveRoom();

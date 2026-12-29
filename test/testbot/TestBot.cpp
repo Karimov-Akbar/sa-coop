@@ -576,6 +576,8 @@ std::string Exec(const std::string& raw) {
             if (!a.empty()) {
                 int w = Iarg(a[0]);
                 if (a.size() > 1) ammo = Iarg(a[1]);
+                int model = game::WeaponModelId(w);
+                if (model > 0) game::LoadModelNow(model);  // the weapon model asks for its anim block
                 game::script::Cmd(0x01B2).I(ph).I(w).I(ammo).Run();  // GIVE_WEAPON_TO_CHAR
             }
         }
@@ -584,6 +586,8 @@ std::string Exec(const std::string& raw) {
     if (cmd == "select_weapon") {
         auto a = positional();
         if (!p || a.empty()) return ErrorJson("select_weapon needs weapon");
+        int model = game::WeaponModelId(Iarg(a[0]));
+        if (model > 0) game::LoadModelNow(model);
         game::script::Cmd(0x01B9).I(ph).I(Iarg(a[0])).Run();
         return "{\"ok\":true}";
     }

@@ -306,6 +306,13 @@ bool WeaponInTable(int type) {
     int model = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_modelId", 0x0C)), slot = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14));  // CWeaponInfo: m_nModelId1, m_nSlot
     return slot >= 0 && slot < 13 && model > 0 && ModelType(model) == 4;       // MODEL_INFO_WEAPON
 }
+int WeaponModelId(int type) {
+    if (type < 0 || type > 46) return -1;
+    auto* info = Call<0x743C60, uint8_t*>(type, 1);
+    if (!coop::mem::IsReadable(info, 0x70)) return -1;
+    int model = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_modelId", 0x0C));  // CWeaponInfo: m_nModelId1
+    return model > 0 ? model : -1;
+}
 
 // models\player.img's directory: CClothesBuilder::playerImg (0xBC12C0, CDirectory {entries, capacity, count}), read by
 // CClothesBuilder::LoadCdDirectory (0x5A4190) at each build of a player. Before the first one it is empty: read here.
