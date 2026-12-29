@@ -56,16 +56,17 @@ public:
         // what the folder holds
         std::wstring exe = c.exeKind == game::Exe::Us10          ? L"1.0 US"
                            : c.exeKind == game::Exe::Us10Compact ? TR(L"1.0 US, сжатый exe", L"1.0 US, compact exe")
+                           : c.exeKind == game::Exe::Modern64    ? L"sa_modern x64"
                            : c.exeKind == game::Exe::Other       ? TR(L"Нужна 1.0 US", L"1.0 US is required")
                                                                  : TR(L"Нет", L"None");
-        std::wstring loader = c.loader == game::Loader::Present ? TR(L"Есть", L"Found") : TR(L"Будет установлен",
-                                                            L"Will be installed");
+        std::wstring loader = c.modern64 ? L"SA-COOP-x64" : (c.loader == game::Loader::Present ? TR(L"Есть", L"Found") : TR(L"Будет установлен",
+                                                            L"Will be installed"));
         std::wstring samp = c.samp ? TR(L"Есть, в SA-MP мод отключается", L"Found, the mod is off in SA-MP") : TR(L"Нет", L"No");
         std::wstring space = dir.empty() ? L"-" : Gb(c.freeBytes);
         const std::wstring labels[] = {TR(L"Версия игры", L"Game version"), TR(L"Загрузчик ASI", L"ASI loader"), L"SA-MP",
                                        TR(L"Свободно на диске", L"Free disk space")};
         const std::wstring values[] = {exe, loader, samp, space};
-        const Colour colours[] = {c.exeKind == game::Exe::Us10 || c.exeKind == game::Exe::Us10Compact ? (Colour)0 : colour::kError, 0,
+        const Colour colours[] = {c.exeKind == game::Exe::Us10 || c.exeKind == game::Exe::Us10Compact || c.exeKind == game::Exe::Modern64 ? (Colour)0 : colour::kError, 0,
                                   c.samp ? colour::kGold : (Colour)0, !dir.empty() && c.freeBytes < (1ull << 30) ? colour::kError : (Colour)0};
         float w = widgets::RowsWidth(ui, {{labels[0], values[0]}, {labels[1], values[1]}, {labels[2], values[2]}, {labels[3], values[3]}});
         for (int i = 0; i < 4; ++i) ui.Row(labels[i], values[i], 30, 252 + i * ui.ItemHeight(), w, colours[i]);
@@ -73,7 +74,7 @@ public:
         const release::Release* r = release::Latest();
         // a mod as new as the release (or a test build newer) is in already: nothing to put in
         bool current = !c.mod.empty() && c.mod != "?" && r && release::Compare(c.mod, r->version) >= 0;
-        bool can = !dir.empty() && c.files && (c.exeKind == game::Exe::Us10 || c.exeKind == game::Exe::Us10Compact) && !working && !current;
+        bool can = !dir.empty() && c.files && (c.exeKind == game::Exe::Us10 || c.exeKind == game::Exe::Us10Compact || c.exeKind == game::Exe::Modern64) && !working && !current;
         std::wstring item = c.mod.empty() ? TR(L"Установить", L"Install") : current ? TR(L"Установлено", L"Installed") : TR(L"Обновить", L"Update");
         if (ui.Item(item, 30, 456, can)) {
             m_error.clear();

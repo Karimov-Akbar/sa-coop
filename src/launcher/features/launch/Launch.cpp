@@ -89,21 +89,35 @@ std::wstring Start(Mode mode, const std::string& address, const std::string& pas
     if (mode == Mode::Host) saves::Backup(game::UserFiles(dir), dir);
 
     std::wstring exe = dir + c.exe;
+    std::wstring injector, params;
+    if (c.exeKind == game::Exe::Modern64) {
+        // x86-64 sa_modern: SA-COOP-x64.exe injects coop64.dll into the game
+        for (const std::wstring& at : {dir + L"SA-COOP-x64.exe", paths::Exe() + L"SA-COOP-x64.exe"}) {
+            if (FileExists(at)) { injector = at; break; }
+        }
+        if (injector.empty() || !FileExists(dir + L"coop64.dll")) {
+            if (watch) PutBack(dir, own);
+            return std::wstring(TR(L"Игра не запустилась.", L"The game did not start.")) + L" (SA-COOP-x64.exe / coop64.dll)";
+        }
+        auto quote = [](const std::wstring& a) { return L"\"" + a + L"\""; };
+        params = L"--dll " + quote(dir + L"coop64.dll") + L" " + quote(exe);
+    }
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
     // ShellExecuteEx, not CreateProcess: a game set to run as administrator asks for it instead of failing
     SHELLEXECUTEINFOW sei{sizeof sei};
     sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI;
     sei.lpVerb = L"open";
-    sei.lpFile = exe.c_str();
+    sei.lpFile = (injector.empty() ? exe : injector).c_str();
+    if (!params.empty()) sei.lpParameters = params.c_str();
     sei.lpDirectory = dir.c_str();
     sei.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&sei)) {
-        LOGW("Launch: %s did not start (%lu)", WideToUtf8(exe).c_str(), GetLastError());
+        LOGW("Launch: %s did not start (%lu)", WideToUtf8(injector.empty() ? exe : injector).c_str(), GetLastError());
         if (watch) PutBack(dir, own);
         return TR(L"Игра не запустилась.", L"The game did not start.");
     }
-    LOGI("Launch: %s started (%s)", WideToUtf8(exe).c_str(), mode == Mode::Host ? "host" : mode == Mode::Join ? "join" : "alone");
+    LOGI("Launch: %s started (%s)", WideToUtf8(injector.empty() ? exe : injector).c_str(), mode == Mode::Host ? "host" : mode == Mode::Join ? "join" : "alone");
     if (watch && sei.hProcess) {
         g_watching = true;
         task::Async([dir, own, now, h = sei.hProcess] { WatchStart(dir, own, now, h); });

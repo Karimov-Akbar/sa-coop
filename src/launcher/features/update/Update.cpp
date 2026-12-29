@@ -158,6 +158,7 @@ bool WriteEntry(const zip::Entry& e, std::string_view packed, const std::wstring
 // install.bat's work: the ASI loader goes in when the game has none, and a loader the old install.bat hid comes back
 void FixLoader(const std::wstring& dir) {
     game::Check c = game::Inspect(dir);
+    if (c.modern64) return;  // sa_modern: SA-COOP-x64.exe injects coop64.dll, no ASI loader
     if (c.oldOursOverOther) {
         if (DeleteFileW((dir + L"vorbisFile.dll").c_str())) MoveFileW((dir + L"vorbisHooked.dll").c_str(), (dir + L"vorbisFile.dll").c_str());
         LOGI("Update: the player's own ASI loader is back in place");

@@ -34,6 +34,23 @@ bool IsUs10(const std::wstring& file) {
     return ok;
 }
 
+// sa_modern's x86-64 executable (PE machine 0x8664) has no ASI loader: SA-COOP-x64.exe injects coop64.dll.
+bool IsModern64(const std::wstring& file) {
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    uint32_t peOff = 0;
+    DWORD got = 0;
+    bool ok = SetFilePointer(h, 0x3C, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+              ReadFile(h, &peOff, 4, &got, nullptr) && got == 4 && peOff >= 0x40 && peOff < 0x01000000 &&
+              SetFilePointer(h, peOff, nullptr, FILE_BEGIN) != INVALID_SET_FILE_POINTER;
+    uint32_t sig = 0;
+    uint16_t machine = 0;
+    if (ok) ok = ReadFile(h, &sig, 4, &got, nullptr) && got == 4 && sig == 0x00004550 &&
+                   ReadFile(h, &machine, 2, &got, nullptr) && got == 2 && machine == 0x8664;
+    CloseHandle(h);
+    return ok;
+}
+
 bool Contains(const std::vector<uint8_t>& data, std::string_view what) {
     return std::search(data.begin(), data.end(), what.begin(), what.end()) != data.end();
 }
@@ -88,35 +105,49 @@ Check Inspect(const std::wstring& dir) {
         HANDLE h = FindFirstFileW((dir + L"*.exe").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
             do {
-                if (IsUs10(dir + fd.cFileName)) c.exe = fd.cFileName;
+                if (IsUs10(dir + fd.cFileName) || IsModern64(dir + fd.cFileName)) c.exe = fd.cFileName;
             } while (c.exe.empty() && FindNextFileW(h, &fd));
             FindClose(h);
         }
     }
     if (!c.exe.empty()) {
-        c.exeKind = !IsUs10(dir + c.exe) ? Exe::Other : SizeOf(dir + c.exe) < kSupportedExeSize ? Exe::Us10Compact : Exe::Us10;
+        if (IsModern64(dir + c.exe)) {
+            c.exeKind = Exe::Modern64;
+            c.modern64 = true;
+        } else {
+            c.exeKind = !IsUs10(dir + c.exe) ? Exe::Other : SizeOf(dir + c.exe) < kSupportedExeSize ? Exe::Us10Compact : Exe::Us10;
+        }
     }
-    // install.bat's way: the game's vorbisFile.dll has its own name inside in lower case, a loader in its place has not
-    std::vector<uint8_t> vorbis;
-    if (ReadFileBytes(dir + L"vorbisFile.dll", vorbis)) {
-        bool original = Contains(vorbis, "vorbisfile.dll");
-        c.loader = original && !FileExists(dir + L"dinput8.dll") ? Loader::Original : Loader::Present;
-        std::vector<uint8_t> hooked;
-        if (!original && Contains(vorbis, "vorbisHooked") && ReadFileBytes(dir + L"vorbisHooked.dll", hooked))
-            c.oldOursOverOther = !Contains(hooked, "vorbisfile.dll");
-    }
-    if (FileExists(dir + L"coop.asi")) {
-        if (!FileExists(dir + kUnfinished)) c.mod = WideToUtf8(ExeVersion(dir + L"coop.asi"));
-        if (c.mod.empty()) c.mod = "?";
-    }
-    c.samp = FileExists(dir + L"samp.dll");
-    std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(dir + L"modloader", std::filesystem::directory_options::skip_permission_denied, ec);
-         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (it.depth() > 3) it.disable_recursion_pending();
-        if (_wcsicmp(it->path().filename().c_str(), L"coop.asi") == 0) {
-            c.inModloader = true;
-            break;
+    if (c.modern64) {
+        // x86-64 sa_modern: no ASI loader; SA-COOP-x64.exe injects coop64.dll
+        c.loader = Loader::Present;
+        if (FileExists(dir + L"coop64.dll")) {
+            if (!FileExists(dir + kUnfinished)) c.mod = WideToUtf8(ExeVersion(dir + L"coop64.dll"));
+            if (c.mod.empty()) c.mod = "?";
+        }
+    } else {
+        // install.bat's way: the game's vorbisFile.dll has its own name inside in lower case, a loader in its place has not
+        std::vector<uint8_t> vorbis;
+        if (ReadFileBytes(dir + L"vorbisFile.dll", vorbis)) {
+            bool original = Contains(vorbis, "vorbisfile.dll");
+            c.loader = original && !FileExists(dir + L"dinput8.dll") ? Loader::Original : Loader::Present;
+            std::vector<uint8_t> hooked;
+            if (!original && Contains(vorbis, "vorbisHooked") && ReadFileBytes(dir + L"vorbisHooked.dll", hooked))
+                c.oldOursOverOther = !Contains(hooked, "vorbisfile.dll");
+        }
+        if (FileExists(dir + L"coop.asi")) {
+            if (!FileExists(dir + kUnfinished)) c.mod = WideToUtf8(ExeVersion(dir + L"coop.asi"));
+            if (c.mod.empty()) c.mod = "?";
+        }
+        c.samp = FileExists(dir + L"samp.dll");
+        std::error_code ec;
+        for (auto it = std::filesystem::recursive_directory_iterator(dir + L"modloader", std::filesystem::directory_options::skip_permission_denied, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+            if (it.depth() > 3) it.disable_recursion_pending();
+            if (_wcsicmp(it->path().filename().c_str(), L"coop.asi") == 0) {
+                c.inModloader = true;
+                break;
+            }
         }
     }
     ULARGE_INTEGER free{};

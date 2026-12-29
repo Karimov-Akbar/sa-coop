@@ -1243,7 +1243,39 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     ApplyHydraulics(v, st);
 }
 
+// A vehicle can keep a stale occupant pointer (a copy or a ped removed while the game still held it): the engine's
+// PreRender/CanBeDeleted read it. Clear any occupant that is not a live ped in this game's ped pool.
+void RepairOccupants() {
+    CPoolHeader* pool = VehiclePool();
+    if (!pool || !pool->objects || !pool->byteMap) return;
+    for (int i = 0; i < pool->size; ++i) {
+        if (pool->byteMap[i] < 0) continue;
+        auto* v = (CVehicle*)(pool->objects + (size_t)i * kVehiclePoolElemSize);
+        if (!IsVehicleValid(v)) continue;
+        bool bad = false;
+        if (CPed* d = v->Driver(); d && !IsPedValid(d)) {
+            LOGW("Vehicle %d (model %d): clearing stale driver pointer %p", GetVehicleRef(v), (int)v->ModelIndex(), (void*)d);
+            v->Driver() = nullptr;
+            bad = true;
+        }
+        int count = 0;
+        for (int k = 0; k < 8; ++k) {
+            CPed* q = v->Passengers()[k];
+            if (!q) continue;
+            if (!IsPedValid(q)) {
+                LOGW("Vehicle %d (model %d): clearing stale passenger[%d] pointer %p", GetVehicleRef(v), (int)v->ModelIndex(), k, (void*)q);
+                v->Passengers()[k] = nullptr;
+                bad = true;
+                continue;
+            }
+            ++count;
+        }
+        if (bad) v->NumPassengers() = (uint8_t)count;
+    }
+}
+
 void Vehicles::OnPreProcess() {
+    RepairOccupants();
     if (!Net().Online() || !core::IsPlayerReady()) return;
     // handed to another player whose announcement never came (it had no copy of it): gone, as it went at the hand-over
     std::vector<uint16_t> late;
@@ -1427,6 +1459,7 @@ void Vehicles::HoldCarsWithoutGround() {
 }
 
 void Vehicles::OnPostProcess() {
+    RepairOccupants();
     if (!Net().Online() || !core::IsPlayerReady()) return;
     CPlayerPed* me = FindPlayerPed(0);
     uint64_t now = NowMs();

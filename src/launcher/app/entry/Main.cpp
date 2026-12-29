@@ -14,7 +14,9 @@
 #include "common/lib/util/Util.h"
 #include "app/boot/Boot.h"
 #include "pages/main/MainPage.h"
+#include "entities/game/Game.h"
 #include "entities/settings/Settings.h"
+#include "features/launch/Launch.h"
 #include "features/invite-link/InviteLink.h"
 #include "features/update/Update.h"
 #include "shared/gfx/Painter.h"
@@ -94,6 +96,30 @@ int Shot(int argc, wchar_t** argv) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    // Test hooks: --inspect <dir> [out.txt] writes what the launcher sees in a game folder; --start <host|solo> [out.txt]
+    // starts the current folder through the normal launch path and writes its error (empty on success).
+    if (argc >= 3 && wcscmp(argv[1], L"--inspect") == 0) {
+        game::Check c = game::Inspect(argv[2]);
+        const wchar_t* kinds[] = {L"missing", L"us10", L"us10_compact", L"modern64", L"other"};
+        std::string text = "files=" + std::to_string(c.files ? 1 : 0) + "\nexe=" + WideToUtf8(c.exe) +
+                           "\nkind=" + WideToUtf8(kinds[(int)c.exeKind]) + "\nmodern64=" + (c.modern64 ? "1" : "0") +
+                           "\nmod=" + c.mod + "\nloader=" + (c.loader == game::Loader::Present ? "present" : c.loader == game::Loader::Original ? "original" : "missing") +
+                           "\nwritable=" + (c.writable ? "1" : "0") + "\n";
+        std::wstring out = argc >= 4 ? argv[3] : paths::Data() + L"inspect.txt";
+        WriteFileBytes(out, text.data(), text.size(), false);
+        return 0;
+    }
+    if (argc >= 2 && wcscmp(argv[1], L"--start") == 0) {
+        settings::Load();
+        game::Recheck();
+        launch::Mode mode = argc >= 3 && wcscmp(argv[2], L"host") == 0 ? launch::Mode::Host
+                            : argc >= 3 && wcscmp(argv[2], L"join") == 0 ? launch::Mode::Join : launch::Mode::Solo;
+        std::wstring err = launch::Start(mode);
+        std::string text = WideToUtf8(err) + "\n";
+        std::wstring out = argc >= 4 ? argv[3] : paths::Data() + L"start.txt";
+        WriteFileBytes(out, text.data(), text.size(), false);
+        return err.empty() ? 0 : 1;
+    }
     bool shot = argc > 1 && wcscmp(argv[1], L"--shot") == 0;
     i18n::Use(i18n::OfSystem(GetUserDefaultUILanguage()));  // until a game folder says its own
 

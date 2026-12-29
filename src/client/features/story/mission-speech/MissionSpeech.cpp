@@ -250,13 +250,12 @@ public:
         mem::HookFnShift<&HookClear>(0x5072F0, &g_origClear, "CAudioEngine::ClearMissionAudio");
         mem::HookFnShift<&HookPosition>(0x507300, &g_origPosition, "CAudioEngine::SetMissionAudioPosition");
         mem::HookFnShift<&HookAttachPed>(0x507310, &g_origAttachPed, "CAudioEngine::AttachMissionAudioToPed");
-#ifdef _WIN64
-        // AttachMissionAudioToPed, ToObject and ToPhysical are folded to one address in sa_modern; SendAttach routes peds
-        // and vehicles and ignores objects, so one wrapper serves all three.
-        mem::HookFnShift<&HookAttachPed>(0x507310, &g_origAttachPed, "CAudioEngine::AttachMissionAudioToPed");
-#else
+#ifndef _WIN64
         mem::HookFnShift<&HookAttachObject>(0x507320, &g_origAttachObject, "CAudioEngine::AttachMissionAudioToObject");
         mem::HookFnShift<&HookAttachPhysical>(0x507330, &g_origAttachPhysical, "CAudioEngine::AttachMissionAudioToPhysical");
+#else
+        // AttachMissionAudioToPed, ToObject and ToPhysical are folded to one address in sa_modern; SendAttach routes peds
+        // and vehicles and ignores objects, so the one wrapper above serves all three.
 #endif
         Net().SetHandler(proto::G_MISSION_AUDIO, &Handle);
     }
