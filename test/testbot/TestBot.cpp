@@ -185,6 +185,83 @@ int PoolCount(uintptr_t ptrSlot, int elemSize, bool vehicle) {
     }
     return n;
 }
+#ifdef _WIN64
+struct VorbisCallbacks {
+    size_t(__cdecl* read)(void*, size_t, size_t, void*);
+    int(__cdecl* seek)(void*, int64_t, int);
+    int(__cdecl* close)(void*);
+    long(__cdecl* tell)(void*);
+};
+struct VorbisBytes {
+    const uint8_t* data;
+    size_t size, at;
+};
+size_t __cdecl VorbisRead(void* to, size_t size, size_t count, void* from) {
+    auto* b = (VorbisBytes*)from;
+    size_t n = size ? std::min(count, (b->size - b->at) / size) : 0;
+    memcpy(to, b->data + b->at, n * size);
+    b->at += n * size;
+    return n;
+}
+int __cdecl VorbisSeek(void* from, int64_t offset, int whence) {
+    auto* b = (VorbisBytes*)from;
+    int64_t at = whence == SEEK_SET ? offset : whence == SEEK_CUR ? (int64_t)b->at + offset : (int64_t)b->size + offset;
+    if (at < 0 || at > (int64_t)b->size) return -1;
+    b->at = (size_t)at;
+    return 0;
+}
+int __cdecl VorbisClose(void*) { return 0; }
+long __cdecl VorbisTell(void* from) { return (long)((VorbisBytes*)from)->at; }
+
+std::string AudioProbeJson() {
+    uintptr_t engine = game::ResolveKey(0xB6BC90);  // CAudioEngine AudioEngine
+    bool engineOk = engine != 0;
+    bool radioActive = false, retune = false;
+    if (engineOk) {
+        radioActive = game::CallMethod<0x4E9800, bool>((void*)engine);  // IsVehicleRadioActive
+        retune = game::CallMethod<0x506FF0, bool>((void*)engine);       // IsRadioRetuneInProgress
+    }
+    std::wstring path = g_dir + L"vorbis_probe.ogg";
+    std::string bytes;
+    bool readOk = ReadFileAll(path, bytes) && bytes.size() >= 4 && memcmp(bytes.data(), "OggS", 4) == 0;
+    int openErr = -9999, channels = 0, rate = 0, decoded = 0;
+    double total = 0.0;
+    bool vorbisSymbols = false;
+    if (readOk) {
+        bool ov = game::ResolveKey(0x818074) != 0 && game::ResolveKey(0x81806E) != 0 &&
+                  game::ResolveKey(0x81807A) != 0 && game::ResolveKey(0x818062) != 0 &&
+                  game::binding::Symbol("ov_read") != 0;
+        vorbisSymbols = ov;
+        if (ov) {
+            alignas(8) uint8_t vf[0x400] = {};
+            VorbisBytes from{reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), 0};
+            VorbisCallbacks cb{&VorbisRead, &VorbisSeek, &VorbisClose, &VorbisTell};
+            openErr = game::Call<0x818074, int>((void*)&from, (void*)vf, (const char*)nullptr, 0L, cb);
+            if (openErr == 0) {
+                const int32_t* info = game::Call<0x81806E, const int32_t*>((void*)vf, -1);
+                if (info) { channels = info[1]; rate = info[2]; }
+                total = game::Call<0x81807A, double>((void*)vf, -1);
+                using OvReadFn = int32_t(__cdecl*)(void*, char*, int, int, int, int, int*);
+                static const OvReadFn ovRead = reinterpret_cast<OvReadFn>(game::binding::Symbol("ov_read"));
+                char pcm[2048];
+                int bitstream = 0;
+                if (ovRead) decoded = ovRead((void*)vf, pcm, (int)sizeof(pcm), 0, 2, 1, &bitstream);
+                game::Call<0x818062, int>((void*)vf);
+            }
+        }
+    }
+    std::ostringstream o;
+    o << "{\"ok\":true,\"engine\":" << (engineOk ? "true" : "false")
+      << ",\"radio_active\":" << (radioActive ? "true" : "false")
+      << ",\"retune_in_progress\":" << (retune ? "true" : "false")
+      << ",\"file_read\":" << (readOk ? "true" : "false")
+      << ",\"vorbis_symbols\":" << (vorbisSymbols ? "true" : "false")
+      << ",\"open_result\":" << openErr << ",\"channels\":" << channels << ",\"rate\":" << rate
+      << ",\"time_total\":" << total << ",\"decoded_bytes\":" << decoded << "}";
+    return o.str();
+}
+#endif
+
 std::string StateJson() {
     game::CPlayerPed* p = game::FindPlayerPed(0);
     game::CVehicle* veh = nullptr;
@@ -308,8 +385,11 @@ std::string Exec(const std::string& raw) {
     int ph = p ? game::GetPedRef(p) : -1;
 
     if (cmd == "ping") return "{\"ok\":true,\"pong\":true}";
+#ifdef _WIN64
+    if (cmd == "audio_probe") return AudioProbeJson();
+#endif
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help audio_probe new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);

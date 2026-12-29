@@ -97,7 +97,20 @@ bool Playable(const std::wstring& file, std::string& why) {
     alignas(8) uint8_t vf[0x400] = {};  // OggVorbis_File: 0x2D0 bytes as the game allocates it
     Bytes from{bytes.data(), bytes.size(), 0};
     // ov_open_callbacks(datasource, vf, initial, ibytes, ov_callbacks by value: read, seek, close, tell)
+    // On x86-64 the Windows ABI passes the 32-byte ov_callbacks struct by hidden pointer; passing four separate
+    // arguments would put the first callback pointer where the callee expects the struct pointer. The 32-bit cdecl
+    // stack layout matches four pointers passed individually.
+#ifdef _WIN64
+    struct OggCallbacks {
+        size_t(__cdecl* read)(void*, size_t, size_t, void*);
+        int(__cdecl* seek)(void*, int64_t, int);
+        int(__cdecl* close)(void*);
+        long(__cdecl* tell)(void*);
+    } callbacks{&ReadBytes, &SeekBytes, &CloseBytes, &TellBytes};
+    int err = Call<0x818074, int>((void*)&from, (void*)vf, (const char*)nullptr, 0L, callbacks);
+#else
     int err = Call<0x818074, int>((void*)&from, (void*)vf, (const char*)nullptr, 0L, &ReadBytes, &SeekBytes, &CloseBytes, &TellBytes);
+#endif
     if (err != 0) return why = Format("not Ogg Vorbis (%d)", err), false;
     const int32_t* info = Call<0x81806E, const int32_t*>((void*)vf, -1);  // ov_info: vorbis_info {version, channels, rate}
     int channels = info ? info[1] : 0, rate = info ? info[2] : 0;

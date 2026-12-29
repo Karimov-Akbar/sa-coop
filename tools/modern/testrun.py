@@ -287,6 +287,9 @@ class TestClient:
                         shutil.move(str(rp), str(moved / rp.name))
                     except OSError:
                         pass
+        probe = ROOT / 'test' / 'testbot' / 'vorbis_probe.ogg'
+        if probe.exists():
+            shutil.copy2(probe, self.test_dir / 'vorbis_probe.ogg')
         target_dll = self.game_dir / ('coop.asi' if self.legacy else self.dll.name)
         if self.dll.resolve() != target_dll.resolve():
             shutil.copy2(self.dll, target_dll)
@@ -756,6 +759,13 @@ def run_feature_host(args):
 
         snap = c.send('save_snapshot', timeout=90.0)
         check('world_snapshot_save', snap.get('ok') and snap.get('saved') and snap.get('bytes', 0) > 1024, snap)
+
+        ap = c.send('audio_probe')
+        report['audio_probe'] = ap
+        check('audio_and_vorbis_calls',
+              ap.get('ok') and ap.get('engine') and ap.get('vorbis_symbols') and ap.get('open_result') == 0
+              and ap.get('channels', 0) >= 1 and ap.get('rate', 0) > 0 and ap.get('time_total', 0.0) > 0.1
+              and ap.get('decoded_bytes', 0) > 0, ap)
 
         # Movement via the pad state: this goes through the game's own control and physics code.
         c.send('pad_reset'); time.sleep(0.3)
