@@ -304,7 +304,12 @@ class TestClient:
             args = [str(self.injector), '--dll', str(self.dll_in_game), str(self.game_dir / 'gta_sa.exe')]
         self.log('launch: ' + ' '.join(args))
         self.started_at = time.time()
-        self.proc = subprocess.Popen(args, cwd=str(self.game_dir))
+        env = None
+        cov_dir = os.environ.get('COOP_COVERAGE_DIR')
+        if cov_dir:
+            env = dict(os.environ)
+            env['LLVM_PROFILE_FILE'] = os.path.join(cov_dir, f'{self.name}-{int(time.time() * 1000)}-{os.getpid()}.profraw')
+        self.proc = subprocess.Popen(args, cwd=str(self.game_dir), env=env)
 
     @property
     def alive(self):
@@ -429,6 +434,12 @@ class TestClient:
 
     def stop(self):
         if self.proc is not None:
+            if os.environ.get('COOP_COVERAGE_DIR') and self.proc.poll() is None:
+                try:
+                    self.send('flush_coverage', timeout=10.0)
+                    time.sleep(0.5)
+                except Exception:
+                    pass
             try:
                 subprocess.run(['taskkill', '/F', '/T', '/PID', str(self.proc.pid)], capture_output=True, timeout=15)
             except Exception:
@@ -1203,6 +1214,144 @@ def run_cross_target(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+def run_cutscene_skin(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_cutscene_skin'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'cutscene_skin', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        c.start(); c.wait_ping(timeout=90)
+        c.wait_for(lambda st: st.get('player_ready'), 'player ready', timeout=120)
+        clear_prologue(c)
+        skin = c.send('set_skin 12')
+        check('skin_applied', skin.get('ok') and skin.get('set'), skin)
+        log_path = c.game_dir / 'coop' / 'coop.log'
+        before = log_path.stat().st_size if log_path.exists() else 0
+        load = c.send('load_cutscene bcesar2')
+        check('cutscene_load_requested', load.get('ok'), load)
+        deadline = time.time() + 25
+        bound = False
+        while time.time() < deadline:
+            if c.crash_new():
+                break
+            if log_path.exists():
+                with log_path.open('rb') as f:
+                    f.seek(before)
+                    text = f.read().decode('utf-8', errors='ignore')
+                if 'animation bound to the skin' in text or 'its CJ made of the skin' in text:
+                    bound = True
+                    break
+            time.sleep(0.4)
+        check('cutscene_cj_uses_skin', bound, 'see host_coop.log for cutscene binding lines')
+        check('cutscene_no_crash', c.alive and not c.crash_new())
+        start = c.send('start_cutscene')
+        check('cutscene_start_requested', start.get('ok'), start)
+        time.sleep(1.5)
+        st = c.state()
+        check('cutscene_running_no_crash', c.alive and st.get('player_ready') and not c.crash_new(),
+              {k: st.get(k) for k in ('player_ready', 'in_coop', 'game_state')})
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        raise
+    finally:
+        report['coverage'] = c.coverage()
+        c.stop()
+        rp = write_report(run_dir, 'cutscene_skin', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
+def run_legacy_features(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_legacy_features'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('legacy', Path(args.legacy_dir), Path(args.legacy_dll), Path(args.injector), run_dir, legacy=True)
+    report = {'scenario': 'legacy_features', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'[legacy-feat] CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        c.start(); c.wait_ping(timeout=120)
+        st = c.wait_for(lambda s: s.get('player_ready') and s.get('in_coop'), 'legacy ready', timeout=180)
+        check('legacy_ready', st.get('player_ready') and st.get('game_state') == 9, {k: st.get(k) for k in ('game_state', 'player_ready', 'in_coop')})
+        clear_prologue(c)
+        st = c.state()
+        check('legacy_clean_state', not st.get('in_prologue') and not st.get('on_mission'), {k: st.get(k) for k in ('in_prologue', 'on_mission')})
+        home = [2495.0, -1665.0, 13.5]
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        c.wait_for(lambda s: math.hypot(s['x'] - home[0], s['y'] - home[1]) < 12, 'legacy teleport', timeout=15)
+        c.send('set_heading 90'); time.sleep(0.4)
+        check('legacy_heading', abs(c.state().get('heading', 0) - 1.571) < 0.2, c.state().get('heading'))
+        c.send('give_weapon 24 900'); c.send('select_weapon 24')
+        st = c.wait_for(lambda s: s.get('weapon_type') == 24, 'legacy weapon', timeout=10)
+        check('legacy_weapon', st.get('weapon_type') == 24 and st.get('weapon_ammo', 0) >= 900, {k: st.get(k) for k in ('weapon_type', 'weapon_ammo')})
+        ped = c.send('spawn_ped 4 12 2500 -1665 13.5', timeout=15.0)
+        ph = ped.get('handle', -1)
+        check('legacy_spawn_ped', ped.get('ok') and ph >= 0, ped)
+        pi = c.send(f'ped_info {ph}')
+        check('legacy_ped_info', pi.get('ok') and pi.get('data', {}).get('health', 0) > 0, pi.get('data'))
+        c.send(f'delete_ped {ph}')
+        obj = c.send('spawn_object 1484 2498 -1665 13.5', timeout=15.0)
+        oh = obj.get('handle', -1)
+        check('legacy_spawn_object', obj.get('ok') and oh >= 0, obj)
+        c.send(f'delete_object {oh}')
+        c.send('chat_open'); time.sleep(0.2); check('legacy_chat_open', c.state().get('chat_open'))
+        c.send('chat_close'); time.sleep(0.2); check('legacy_chat_close', not c.state().get('chat_open'))
+        c.send('connect_menu 1'); c.wait_for(lambda s: s.get('connect_menu'), 'legacy connect menu', timeout=5)
+        c.send('connect_menu 0'); c.wait_for(lambda s: not s.get('connect_menu'), 'legacy connect menu off', timeout=5)
+        check('legacy_connect_menu', True)
+        snap = c.send('save_snapshot', timeout=90.0)
+        check('legacy_save_snapshot', snap.get('ok') and snap.get('saved') and snap.get('bytes', 0) > 1024, snap)
+        sl = c.send('save_slot slot=6', timeout=90.0)
+        check('legacy_save_slot', sl.get('saved') and sl.get('wrote') and sl.get('bytes', 0) > 1024, sl)
+        ld = c.send('load_save slot=6', timeout=15.0)
+        check('legacy_load_save_accepted', ld.get('ok') and ld.get('result'), ld)
+        st = c.wait_for(lambda s: s.get('player_ready') and not s.get('in_prologue'), 'legacy loaded world', timeout=90)
+        time.sleep(1.0)
+        st = c.state()
+        check('legacy_loaded_playable', st.get('player_ready') and st.get('game_state') == 9 and abs(st.get('x', 0) - home[0]) < 30,
+              {k: st.get(k) for k in ('game_state', 'player_ready', 'x', 'y', 'z')})
+        c.send('pad_reset'); time.sleep(0.2); p0 = c.state()
+        c.send('pad_set LeftStickY=255'); time.sleep(1.1); c.send('pad_clear'); time.sleep(0.3)
+        p1 = c.state()
+        moved = math.hypot(p1['x'] - p0['x'], p1['y'] - p0['y'])
+        check('legacy_pad_after_load', moved > 0.4, round(moved, 2))
+        shot = c.screenshot(f'{stamp}_legacy_features.bmp', overlay=True, scale=2, timeout=8)
+        stats = bmp_stats(shot)
+        check('legacy_overlay_screenshot', stats['width'] >= 320 and stats['height'] >= 240 and stats['stdev'] > 4, stats)
+        check('legacy_no_crash_logs', c.alive and not c.crash_new())
+        report['final_state'] = c.state()
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        raise
+    finally:
+        report['coverage'] = c.coverage()
+        c.stop()
+        rp = write_report(run_dir, 'legacy_features', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def run_save_load(args):
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     run_dir = RUNS_DIR / f'{stamp}_save_load'
@@ -1462,9 +1611,52 @@ def run_legacy_smoke(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+def collect_coverage(cov_dir: Path, dll: Path):
+    """Merge LLVM profile data from the run and write coverage_summary.json / coverage_export.json."""
+    profraws = sorted(cov_dir.glob('*.profraw'))
+    report = {'cov_dir': str(cov_dir), 'dll': str(dll), 'profraw_files': len(profraws)}
+    if not profraws:
+        report['ok'] = False
+        report['error'] = 'no .profraw files written (was the --coverage DLL used? does the test driver flush?)'
+        (cov_dir / 'coverage_summary.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+        print('coverage: no .profraw files written', flush=True)
+        return
+    toolchain = ROOT / 'toolchain' / 'llvm-mingw' / 'bin'
+    profdata = cov_dir / 'coverage.profdata'
+    export = cov_dir / 'coverage_export.json'
+    r = subprocess.run([str(toolchain / 'llvm-profdata.exe'), 'merge', '-sparse'] + [str(p) for p in profraws] +
+                       ['-o', str(profdata)], capture_output=True, text=True)
+    if r.returncode != 0:
+        report['ok'] = False
+        report['error'] = (r.stdout + r.stderr)[-1000:]
+    else:
+        # PE/COFF DLLs carry the coverage map but not the per-function coverage records llvm-cov reads on Windows;
+        # the instrumented object files do, so export from the coverage target's objects (no resource object).
+        objdir = ROOT / 'build/release' / 'obj' / (dll.stem.replace('coop64_test_cov', 'client64_test_cov') + '-x64')
+        objects = [str(o) for o in sorted(objdir.rglob('*.o')) if not o.name.endswith('.res.o')] if objdir.exists() else []
+        target = objects if objects else [str(dll)]
+        r = subprocess.run([str(toolchain / 'llvm-cov.exe'), 'export'] + target +
+                           ['-instr-profile=' + str(profdata), '--summary-only'],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            report['ok'] = False
+            report['error'] = (r.stdout + r.stderr)[-1000:]
+        else:
+            export.write_text(r.stdout, encoding='utf-8')
+            data = json.loads(r.stdout)
+            totals = data.get('data', [{}])[0].get('totals', {})
+            report.update({'ok': True,
+                           'lines': totals.get('lines'), 'functions': totals.get('functions'),
+                           'regions': totals.get('regions'), 'instantiations': totals.get('instantiations')})
+    (cov_dir / 'coverage_summary.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+    print('coverage report:', cov_dir / 'coverage_summary.json', flush=True)
+    if report.get('ok'):
+        print('coverage totals:', report.get('lines'), 'lines,', report.get('functions'), 'functions', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'fuzz-host', 'legacy-smoke', 'suite'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'cutscene-skin', 'fuzz-host', 'legacy-smoke', 'legacy-features', 'suite'])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--steps', type=int, default=25)
     ap.add_argument('--strict', action='store_true')
@@ -1474,7 +1666,16 @@ def main():
     ap.add_argument('--partner', default=str(DEFAULT_PARTNER))
     ap.add_argument('--injector', default=str(DEFAULT_INJECTOR))
     ap.add_argument('--dll', default=str(DEFAULT_TEST_DLL))
+    ap.add_argument('--coverage', action='store_true', help='run instrumented DLL and collect LLVM coverage')
     args = ap.parse_args()
+    if args.coverage:
+        cov_dll = ROOT / 'build/release/bin/coop64_test_cov.dll'
+        if args.dll == str(DEFAULT_TEST_DLL) and cov_dll.exists():
+            args.dll = str(cov_dll)
+        cov_dir = RUNS_DIR.parent / 'coverage' / datetime.now().strftime('%Y%m%d_%H%M%S')
+        cov_dir.mkdir(parents=True, exist_ok=True)
+        os.environ['COOP_COVERAGE_DIR'] = str(cov_dir)
+        args.coverage_dir = str(cov_dir)
     if not Path(args.dll).exists():
         print(f'missing test DLL {args.dll}; run python tools/build.py client64_test')
         return 2
@@ -1496,12 +1697,16 @@ def main():
             run_cross_target(args)
         elif args.scenario == 'save-load':
             run_save_load(args)
+        elif args.scenario == 'cutscene-skin':
+            run_cutscene_skin(args)
         elif args.scenario == 'fuzz-host':
             run_fuzz_host(args)
         elif args.scenario == 'legacy-smoke':
             run_legacy_smoke(args)
+        elif args.scenario == 'legacy-features':
+            run_legacy_features(args)
         elif args.scenario == 'suite':
-            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target', 'save-load'):
+            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'cutscene-skin'):
                 print(f'=== scenario {name} ===', flush=True)
                 if name == 'smoke-host': run_smoke_host(args)
                 elif name == 'feature-host': run_feature_host(args)
@@ -1510,6 +1715,7 @@ def main():
                 elif name == 'reconnect': run_reconnect(args)
                 elif name == 'cross-target': run_cross_target(args)
                 elif name == 'save-load': run_save_load(args)
+                elif name == 'cutscene-skin': run_cutscene_skin(args)
             for seed in (args.seed, args.seed + 1):
                 print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
                 args.seed = seed
@@ -1517,10 +1723,15 @@ def main():
             if Path(args.legacy_dir).exists() and Path(args.legacy_dll).exists():
                 print('=== scenario legacy-smoke ===', flush=True)
                 run_legacy_smoke(args)
+                print('=== scenario legacy-features ===', flush=True)
+                run_legacy_features(args)
         return 0
     except Exception as e:
         print(f'FAILED: {e!r}', flush=True)
         return 1
+    finally:
+        if getattr(args, 'coverage_dir', None):
+            collect_coverage(Path(args.coverage_dir), Path(args.dll))
 
 
 if __name__ == '__main__':

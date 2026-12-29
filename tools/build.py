@@ -110,6 +110,12 @@ def targets(extra=()):
     client_test = dict(client, name="client_test", out="coop_test.dll",
                        sources=client["sources"] + glob("test/testbot", "**/*.cpp"),
                        defines=list(client.get("defines", [])) + ["-DCOOP_TESTBOT"])
+    # Test-only x64 client with compiler source-coverage instrumentation (clang profile runtime); run with
+    # testrun.py --coverage and the cov DLL.
+    client64_test_cov = dict(client64_test, name="client64_test_cov", out="coop64_test_cov.dll",
+                             defines=list(client64_test.get("defines", [])) + ["-DCOOP_COVERAGE"],
+                             cflags=list(client64_test.get("cflags", [])) + ["-fprofile-instr-generate", "-fcoverage-mapping"],
+                             ldflags=list(client64_test.get("ldflags", [])) + ["-fprofile-instr-generate"])
     server = {
         "name": "server", "kind": "exe", "out": "coop-server.exe",
         "sources": glob("src/server", "**/*.cpp"),
@@ -152,8 +158,9 @@ def targets(extra=()):
                  "-lwevtapi"],
         "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
     }
-    return {"client": client, "client_test": client_test, "client64": client64, "client64_test": client64_test, "server": server,
-            "loader": loader, "launcher": launcher, "injector64": injector64}
+    return {"client": client, "client_test": client_test, "client64": client64, "client64_test": client64_test,
+            "client64_test_cov": client64_test_cov, "server": server, "loader": loader, "launcher": launcher,
+            "injector64": injector64}
 
 
 def parse_depfile(text: str):
@@ -377,7 +384,7 @@ def main():
         return 1
     extra = [str(p.resolve()) for d in args.extra for p in sorted(Path(d).glob("**/*.cpp"))]
     all_t = targets(extra)
-    defaults = [k for k in all_t.keys() if k not in ("client64_test", "client_test")]
+    defaults = [k for k in all_t.keys() if k not in ("client64_test", "client_test", "client64_test_cov")]
     want = [w for w in args.what if w != "dist"] or defaults
     compdb = []
     ok = True

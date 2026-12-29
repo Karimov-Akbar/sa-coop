@@ -29,6 +29,9 @@
 #ifdef _WIN64
 extern "C" bool CoopTestScriptArrayGuard();
 #endif
+#ifdef COOP_COVERAGE
+extern "C" int __llvm_profile_write_file(void);
+#endif
 
 namespace coop::core {
 
@@ -392,6 +395,12 @@ std::string Exec(const std::string& raw) {
 
     g_cmdCounts[cmd]++;
     if (cmd == "ping") return "{\"ok\":true,\"pong\":true}";
+#ifdef COOP_COVERAGE
+    if (cmd == "flush_coverage") {
+        int r = __llvm_profile_write_file();
+        return std::string("{\"ok\":true,\"written\":") + (r == 0 ? "true" : "false") + "}";
+    }
+#endif
 #ifdef _WIN64
     if (cmd == "audio_probe") return AudioProbeJson();
     if (cmd == "script_array_guard")
@@ -432,7 +441,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage audio_probe script_array_guard set_skin load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard set_skin load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
