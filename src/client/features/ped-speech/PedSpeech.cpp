@@ -29,7 +29,7 @@ constexpr int kPedSlots = 5;
 constexpr int kSpeechOffset = 0x294;  // CPed::m_PedSpeechAudioEntity (legacy offset)        // CPed::m_pedSpeech
 constexpr float kHeardWithin = 40.0f;       // CAEPedSpeechAudioEntity::AddSayEvent: no farther from the camera
 enum : uint8_t { BY_PLAYER = 0, BY_PED = 1, BY_VEHICLE = 2 };
-constexpr uintptr_t kPedless = 0xB6DAC8;  // AudioEngine.m_PedlessSpeechAE: its m_AttachedTo (+0x114) the speaking vehicle
+void* PedlessEntity() { return (void*)(game::ResolveKey(0xB6BC90) + GAME_FIELD_OFFSET("CAudioEngine", "m_PedlessSpeechAudioEntity", 0x1E38)); }  // AudioEngine.m_PedlessSpeechAudioEntity: its m_AttachedTo (+0x114) the speaking vehicle
 enum : int16_t { SLOT_FREE = 0, SLOT_RESERVED = 4 };
 
 int16_t SlotStatus(int slot) { return Ref<int16_t>(game::ResolveKey(kSlots) + (uintptr_t)slot * GAME_CLASS_SIZE("CAEPedSpeechSlot", 0x1C) + GAME_FIELD_OFFSET("CAEPedSpeechSlot", "m_InUse", 0x00)); }
@@ -92,7 +92,7 @@ void __fastcall HookLoadAndPlaySpeech(void* s, void* edx, uint32_t delay) {
     g_origPlay(s, edx, delay);
     if (g_injecting || !starts || !Net().Online() || !core::IsPlayerReady()) return;
     auto* e = Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEAudioEntity", "m_pGameEntity", 0x04));  // CAEAudioEntity::m_pEntity
-    auto* loud = s == (void*)kPedless ? Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEPedlessSpeechAudioEntity", "m_pEntityAttachedTo", 0x114)) : nullptr;
+    auto* loud = s == PedlessEntity() ? Field<CEntity*>(s, GAME_FIELD_OFFSET("CAEPedlessSpeechAudioEntity", "m_pEntityAttachedTo", 0x114)) : nullptr;
     uint8_t by;
     uint16_t id = 0;
     if (loud) {  // a police helicopter's or boat's loudspeaker: our vehicle's (a copy's lines come from its owner's game)
@@ -171,7 +171,7 @@ void Handle(uint8_t from, Reader& r) {
         NetVehicle* nv = Vehicles::Instance().Find(id);
         if (!nv || !Vehicles::Instance().IsMirror(*nv) || !IsVehicleValid(nv->veh) || cam::WideScreenOn()) return;
         g_injecting = true;
-        CallMethod<0x5073C0>((void*)0xB6BC90, 0x34, (int)ctx, (CEntity*)nv->veh, std::min<uint32_t>(delay, 2000), 1.0f,
+        CallMethod<0x5073C0>((void*)game::ResolveKey(0xB6BC90), 0x34, (int)ctx, (CEntity*)nv->veh, std::min<uint32_t>(delay, 2000), 1.0f,
                              (uint8_t)0, (uint8_t)forced, (uint8_t)0);  // CAudioEngine::SayPedless (AE_SPEECH_PEDLESS)
         g_injecting = false;
         LOGD("Loudspeaker of player %d's vehicle %04X: context %d", from, id, ctx);
@@ -179,8 +179,9 @@ void Handle(uint8_t from, Reader& r) {
     }
     // CAEMP3BankLoader::LoadSound (0x4E07A0) lets a bank one past its lookup table through (it compares with >) and
     // reads that garbage: what the banks here do not have (other audio files) is not played
-    auto* loader = Ref<uint8_t*>(0xB5F8B8 + 0xD98);  // AEAudioHardware.m_pMP3BankLoader
-    if (!loader || bank >= Ref<int16_t>((uintptr_t)loader + 0x0E) || sound >= 400) return;  // m_BankLkupCnt, sounds a bank holds
+    auto* hw = reinterpret_cast<uint8_t*>(game::ResolveKey(0xB5F8B8));
+    auto* loader = game::Field<uint8_t*>(hw, GAME_FIELD_OFFSET("CAEAudioHardware", "m_pBankLoader", 0xD98));  // AEAudioHardware.m_pBankLoader
+    if (!loader || bank >= game::Field<int16_t>(loader, GAME_FIELD_OFFSET("CAEBankLoader", "m_nBankCount", 0x0E)) || sound >= 400) return;  // m_nBankCount, sounds a bank holds
     CPed* ped = nullptr;
     if (by == BY_PLAYER) {
         RemotePlayer* rp = Players::Instance().Get(from);

@@ -40,10 +40,10 @@ using namespace game;
 using game::script::Cmd;
 
 using CommandHandlerFn = int8_t(__thiscall*)(void*, int);
-constexpr uintptr_t kScriptParams = 0xA43C78;  // CTheScripts::ScriptParams: what the command just read
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }  // CTheScripts::ScriptParams: what the command just read
 constexpr uintptr_t kMissionBlock = 0xA7A6A0;  // a mission's code runs here (LOAD_AND_LAUNCH_MISSION_INTERNAL)
 int32_t& Actor() { return Ref<int32_t>(addr::ScriptSpace + 12); }  // $PLAYER_ACTOR
-const int32_t* Params() { return (const int32_t*)kScriptParams; }
+const int32_t* Params() { return (const int32_t*)ScriptParamsPtr(); }
 bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 
 // A line of a mission, by its offsets in main.scm (the mission's own and the line's, as tools/re/scm_disasm.py prints them).
@@ -265,7 +265,7 @@ void ApplyEnv(uint8_t kind, int32_t a, int32_t b) {
 // (0.01-0.9 of the whole, the field gta-reversed calls m_fSegmentLength: GET_ROPE_HEIGHT_FOR_OBJECT reads it), +0x325
 // the type, +0x326 frames before it picks up again.
 constexpr uintptr_t kRopes = 0xB768B8;
-uintptr_t RopeAt(int i) { return kRopes + (uintptr_t)i * 0x328; }
+uintptr_t RopeAt(int i) { return game::ResolveKey(kRopes) + (uintptr_t)i * GAME_CLASS_SIZE("CRope", 0x328); }
 constexpr int32_t kRopeVehicle = 1 << 16;  // ENV_ROPE's a: u16 the holder's net id, this bit for a vehicle, the type in bits 20-22
 constexpr uint16_t kNothing = 0xFFFF;
 struct RopeSeen {

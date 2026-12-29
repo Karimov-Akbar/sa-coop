@@ -44,7 +44,7 @@ constexpr uint32_t kBdisply = 0x1CDEA;  // main.scm: the arrows' thread
 constexpr int kDanceScript = 35;        // the streamed DANCE (dance.scm)
 constexpr int kLoanerModel = 567, kHydraulics = 1087;  // a Savanna with hydraulics for a partner with no lowrider
 constexpr int kGirlModel = 64;                         // HFYPRO (Cesar's girl in CJ's car is BFYPRO)
-constexpr uintptr_t kStreamThread = 0xB5F8B8 + 0xE14;  // AEAudioHardware.m_pStreamThread
+uintptr_t StreamThread() { return game::ResolveKey(0xB5F8B8) + GAME_FIELD_OFFSET("CAEAudioHardware", "m_streamThread", 0xE14); }  // AEAudioHardware.m_streamThread
 
 // SWEET6's cameras at the meet, for CJ's car there: the opening shot (0x9A41C) and the five it goes round every 5 s or
 // on the camera button, each looking at the car (0x9A771)
@@ -93,7 +93,7 @@ void SendBeatTime() {
     lastMs = NowMs();
     int status = 0;
     Cmd(0x0953).Out(&status).Run();  // GET_BEAT_TRACK_STATUS: 3 playing
-    int32_t t = status == 3 ? CallMethod<0x4F1530, int32_t>((void*)kStreamThread) : -1;  // CAEStreamThread::GetTrackPlayTime
+    int32_t t = status == 3 ? CallMethod<0x4F1530, int32_t>((void*)StreamThread()) : -1;  // CAEStreamThread::GetTrackPlayTime
     if (t < 0) return;
     Writer w(proto::G_BEAT);
     w.U8(BEAT_TIME);
@@ -623,7 +623,7 @@ static int32_t FirstArg(const uint8_t* ip) {
 }
 
 void AfterCommand(void* script, uint16_t op, const uint8_t* ip, bool story) {
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     if (op == 0x0952 && story) {               // PRELOAD_BEAT_TRACK of the mission: the lowrider contest
         CPlayerPed* me = FindPlayerPed(0);
         CVehicle* v = me && me->InVehicle() ? me->Vehicle() : nullptr;

@@ -691,7 +691,7 @@ void Drop() {
 int Answer(void* script, uint16_t op) {
     if ((op != 0x00C2 && op != 0x00E1) || ScriptMissionFlag(script) || !Named(script, "bball")) return -1;
     if (op == 0x00C2) return 0;
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     bool start = g_c.phase == Phase::ON && g_c.kind == BASKET && g_c.me.state == WAITING && !g_run.kind && NowMs() < g_c.until;
     if (p[0] != 0 || p[1] != 19 || !start) return -1;
     static uint64_t toldMs = 0;

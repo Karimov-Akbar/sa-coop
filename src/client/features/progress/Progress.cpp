@@ -192,8 +192,8 @@ constexpr uintptr_t kShopKeys = 0xA97D90;    // CShopping::ms_keys
 constexpr uintptr_t kShopItems = 0xA9A310;   // CShopping::ms_numBuyableItems
 constexpr uint32_t kShopMax = 560;           // the size of both (GetItemIndex, 0x49AB10)
 uint32_t ShopItems() { return std::min(Ref<uint32_t>(kShopItems), kShopMax); }
-uint32_t ShopKey(uint32_t i) { return Ref<uint32_t>(kShopKeys + (uintptr_t)i * 4); }
-uint8_t& Bought(uint32_t i) { return Ref<uint8_t>(kShopBought + i); }
+uint32_t ShopKey(uint32_t i) { return Ref<uint32_t>(game::ResolveKey(kShopKeys) + (uintptr_t)i * 4); }
+uint8_t& Bought(uint32_t i) { return Ref<uint8_t>(game::ResolveKey(kShopBought) + i); }
 
 std::vector<uint32_t> BoughtKeys() {
     std::vector<uint32_t> keys;
@@ -384,8 +384,8 @@ void TakeDone(const DoneFlag& d, int32_t value) {
     case RW_VIGILANTE: Cmd(0x055F).I(0).I(50).Run(), Cmd(0x035F).I(GetPedRef(me)).I(150).Run(); break;  // max armour, armour
     case RW_FIREFIGHTER: Cmd(0x055D).I(0).I(1).Run(); break;  // MAKE_PLAYER_FIRE_PROOF
     case RW_BURGLARY: Cmd(0x0330).I(0).I(1).Run(); break;     // SET_PLAYER_NEVER_GETS_TIRED
-    case RW_TAXI: Ref<uint8_t>(0x969130 + 91) = 1; break;     // CCheat::m_aCheatsActive: taxis with nitro (not toggled)
-    case RW_PIMP: Ref<uint8_t>(0x969130 + 90) = 1; break;     // the pimp's cheat
+    case RW_TAXI: Ref<uint8_t>(game::ResolveKey(0x969130) + 91) = 1; break;     // CCheat::m_aCheatsActive: taxis with nitro (not toggled)
+    case RW_PIMP: Ref<uint8_t>(game::ResolveKey(0x969130) + 90) = 1; break;     // the pimp's cheat
     case RW_ASSET: AssetPickups(); break;
     case RW_STAMINA: {
         float& stamina = Ref<float>(kStatsBlock + kFloatStats + 22 * 4);
@@ -992,8 +992,8 @@ public:
         while (!g_hostLoad);
         g_statBased = false;
         g_foreignGame = Net().Online() && !Net().IsHost();
-        g_gameId = GameOfSlot(SlotOfSave((const char*)0xC15FC8));  // CGenericGameStorage::ms_LoadFileName: the save loaded
-        g_saveMark = SaveMark(SlotOfSave((const char*)0xC15FC8));
+        g_gameId = GameOfSlot(SlotOfSave((const char*)game::ResolveKey(0xC15FC8)));  // CGenericGameStorage::ms_LoadFileName: the save loaded
+        g_saveMark = SaveMark(SlotOfSave((const char*)game::ResolveKey(0xC15FC8)));
         g_newGame = false;
         g_gameStartMs = NowMs();
         if (m_resetPending && flow::InHostWorld()) m_reset = true, m_resetPending = false;  // the new game's world

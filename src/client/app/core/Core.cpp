@@ -520,7 +520,7 @@ uint64_t g_lastLetterMs = 0;
 template <size_t N>
 bool TypingCheat(int vk, const char* const (&codes)[N]) {
     if (vk < 'A' || vk > 'Z' || NowMs() - g_lastLetterMs > 1500) return false;
-    const char* typed = (const char*)0x969110;
+    const char* typed = (const char*)game::ResolveKey(0x969110);
     size_t n = strnlen(typed, 29);
     char tail[32];
     for (size_t k = n; k >= 1; --k) {  // the longest run of the last keys first

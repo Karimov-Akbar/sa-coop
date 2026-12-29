@@ -80,7 +80,7 @@ constexpr uintptr_t kCutsceneRunning = 0xB5F851, kCutsceneLoadStatus = 0xB5F84C,
 constexpr int BLIP_CAR = 1, BLIP_CHAR = 2, BLIP_OBJECT = 3, BLIP_COORD = 4;
 
 bool CutsceneRunning() { return Ref<uint8_t>(kCutsceneRunning) != 0; }
-uintptr_t Trace(int i) { return kRadarTraces + (uintptr_t)i * 0x28; }
+uintptr_t Trace(int i) { return game::ResolveKey(kRadarTraces) + (uintptr_t)i * GAME_CLASS_SIZE("sRadarTrace", 0x28); }
 // a blip handle is its trace's counter << 16 | index; the engine frees an entity's blip with the entity
 bool BlipAlive(int handle) {
     int i = handle & 0xFFFF;
@@ -584,7 +584,7 @@ bool JointValet(void* script) { return Net().Online() && SideOwning() && g_side.
 // A joint side activity's coronas (KICKSTA's 33, drawn each frame by DRAW_CORONA): to the other player as its markers, by
 // their place (the command's own id is its ip, the same for all of them)
 void NoteCorona() {
-    const auto* p = (const float*)0xA43C78;  // CTheScripts::ScriptParams: x y z size type flare r g b
+    const auto* p = (const float*)game::ScriptParams();  // CTheScripts::ScriptParams: x y z size type flare r g b
     const auto* n = (const int32_t*)p;
     uint32_t id = 0x20000000u | ((uint32_t)(int)(p[0] * 4.0f) & 0x3FFFu) << 14 | ((uint32_t)(int)(p[1] * 4.0f) & 0x3FFFu);
     g_areas[id] = {id, p[0], p[1], p[3], (float)((n[6] & 0xFF) << 16 | (n[7] & 0xFF) << 8 | (n[8] & 0xFF)), p[2], NowMs(), AREA_CORONA, true};
@@ -845,7 +845,7 @@ const uint8_t kGunsTruck[] = {0xFF, 0x00, 0x02, 0x0C, 0x00, 0x03, 0x9A, 0x00, 0x
                               0x00, 0x00, 0xC0, 0x3F, 0x06, 0x00, 0x00, 0xC0, 0x3F, 0x06, 0x00, 0x00, 0x00, 0x40, 0x04, 0x00};
 void SendHint(bool on, const char* key);  // below
 int CrateAnswer(void* script, uint16_t op, const uint8_t* ip) {
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams
     int32_t cj = Ref<int32_t>(addr::ScriptSpace + 12);  // $PLAYER_ACTOR
     if ((op == 0x0737 || op == 0x0475) && p[0] == cj && PartnerHolds(GetObject(p[1]))) return 1;
     std::string name(ScriptLabel(script), strnlen(ScriptLabel(script), 8));
@@ -1943,7 +1943,7 @@ void SendText(uint8_t kind, const char* text, uint32_t time, uint16_t flag, cons
 // too would tie APCHECK to one site while the two are at two airports
 int AirportGateAnswer(void* script, uint16_t op) {
     if ((op != 0x0471 && op != 0x00FE) || _strnicmp(ScriptLabel(script), "apgate", 8)) return -1;
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     const auto* f = (const float*)p;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || p[0] != GetPedRef(me) || (op == 0x00FE && f[4] != 4.5f)) return -1;
@@ -1969,7 +1969,7 @@ constexpr uint64_t kGoalMaxMs = 45000;
 int ObjectiveAnswer(void* script, uint16_t op) {
     bool d3 = op >= 0x00FE && op <= 0x0103, d2 = op >= 0x00EC && op <= 0x00F1;
     if ((!d2 && !d3) || !Net().IsHost() || !Replicating() || !StoryMission(script)) return -1;
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     const auto* f = (const float*)p;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || p[0] != GetPedRef(me) || !p[d3 ? 7 : 5] || Ref<uint32_t>(kOnscreenTimer)) return -1;  // the clock's variable
@@ -2030,7 +2030,7 @@ bool LocateOfNobody(void* script, uint16_t op) {
     uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // CRunningScript::m_pCurrentIP: at the parameters
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)(kind->other ? 2 : 1));  // CRunningScript::CollectParameters: the handles
-    int handle = Ref<int32_t>(0xA43C78), other = Ref<int32_t>(0xA43C7C);  // CTheScripts::ScriptParams
+    int handle = Ref<int32_t>(0xA43C78), other = game::ScriptParams()[1];  // CTheScripts::ScriptParams
     ip = at;
     bool person = GetPed(handle) != nullptr;
     bool against = kind->other == NONE || (kind->other == PERSON ? GetPed(other) != nullptr
@@ -2077,7 +2077,7 @@ bool PassengerOfEmptySeat(void* script, uint16_t op) {
     uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)2);  // the car's handle and the seat
-    int car = Ref<int32_t>(0xA43C78), seat = Ref<int32_t>(0xA43C7C);
+    int car = Ref<int32_t>(0xA43C78), seat = game::ScriptParams()[1];
     CVehicle* v = GetVehicle(car);
     if (v && seat >= 0 && seat < 8 && v->Passengers()[seat]) {
         ip = at;
@@ -2387,7 +2387,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if (forwardOnly) ShowSubtitles() = 0, g_forwardOnly = false;
     if (dressing && op == 0x070D && g_lookBaseSet) SendMissionLook();
     if (CarDoorCommand(op) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
-        SendCarDoor(op, (const int32_t*)0xA43C78);  // CTheScripts::ScriptParams
+        SendCarDoor(op, game::ScriptParams());  // CTheScripts::ScriptParams
     // CSET_VAR_INT_TO_LVAR_FLOAT $26820 167@: "Home Invasion" just set its noise meter; the partner's full one counts
     if (op == 0x0090 && ip[2] == 0x02 && *(const uint16_t*)(ip + 3) == kNoiseVar && NowMs() - g_partnerLoudMs < 1500 &&
         Net().Online() && Net().IsHost() && StoryMission(script))
@@ -2397,16 +2397,16 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // the host's mission made dive dived again with the wrong parameters
     if ((op == 0x04ED || op == 0x04EF || op == 0x0967 || op == 0x0968) && Net().Online() && Net().IsHost() && Replicating() &&
         MissionThread(script)) {
-        const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams
+        const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams
         if (op == 0x04ED || op == 0x04EF) SendMissionIfp(op == 0x04ED, ScriptText(ip + 2));  // REQUEST_ANIMATION, REMOVE_ANIMATION
         else SendFace(op == 0x0967, p[0], p[1]);
     }
     if (op == 0x05BF && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
-        SendLookAt((const int32_t*)0xA43C78);  // TASK_LOOK_AT_CHAR, as the command read it
+        SendLookAt(game::ScriptParams());  // TASK_LOOK_AT_CHAR, as the command read it
     if (op == 0x0985 && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
-        SendNoCollide((const int32_t*)0xA43C78);  // SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE
+        SendNoCollide(game::ScriptParams());  // SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE
     if ((op == 0x0464 || op == 0x0465) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script)) {
-        const auto* p = (const int32_t*)0xA43C78;  // ATTACH_CHAR_TO_CAR, DETACH_CHAR_FROM_CAR, as the command read them
+        const auto* p = game::ScriptParams();  // ATTACH_CHAR_TO_CAR, DETACH_CHAR_FROM_CAR, as the command read them
         TrackPersonOnCar(op == 0x0464, p, SendPersonOnCar(op == 0x0464, p));
     }
     // CJ made a vehicle's gunner and back: the gun is the vehicle's (CPed::AttachPedToEntity gives it, the detach takes it
@@ -2414,14 +2414,14 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // object (ATTACH_CHAR_TO_OBJECT, ZERO1's roof) or a bike (ATTACH_CHAR_TO_BIKE) too: after "Air Raid" the partner kept
     // a minigun with no end of ammo (#102). ZERO1 adds 200000 rounds to it right after the attach (ADD_AMMO_TO_CHAR), and
     // that went as a gift: the partner still kept the minigun (15.11). Ammo for CJ while he is on a turret is the turret's.
-    if (op == 0x048F && g_tickWeapons && *(const int32_t*)0xA43C78 == GetPedRef(FindPlayerPed(0)) && StoryMission(script))
+    if (op == 0x048F && g_tickWeapons && *game::ScriptParams() == GetPedRef(FindPlayerPed(0)) && StoryMission(script))
         SendTakeAll(g_tickFrom);
-    if (g_tickWeapons && *(const int32_t*)0xA43C78 == GetPedRef(FindPlayerPed(0)) &&
+    if (g_tickWeapons && *game::ScriptParams() == GetPedRef(FindPlayerPed(0)) &&
         (op == 0x0464 || op == 0x0465 || op == 0x04F4 || op == 0x06A7 || (op == 0x0114 && FindPlayerPed(0)->AttachedTo())))
         g_tickWeapons->Take(FindPlayerPed(0));
     if ((op == 0x00AB || op == 0x0175 || op == 0x0519 || op == 0x0683) && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script))
-        SendCarCommand(op, (const int32_t*)0xA43C78);  // CTheScripts::ScriptParams
+        SendCarCommand(op, game::ScriptParams());  // CTheScripts::ScriptParams
     if (CameraTake(op) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script)) g_scriptCam = true;
     if ((op == 0x0434 || op == 0x0435) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
         SendCredits(op == 0x0434);  // START_CREDITS, STOP_CREDITS
@@ -2457,7 +2457,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // CLEAR_WANTED_LEVEL of the mission's player, SET_INT_STAT of the city (the end of "The Green Sabre")
     // "Are You Going To San Fierro?" clears the wanted level every frame while the weed burns: a reliable message to each
     // partner and a line in its log every frame (the bots' run of 18.11: 110 a second). Once a second, as the stars below.
-    if ((op == 0x0110 || (op == 0x0629 && *(const int32_t*)0xA43C78 == 181)) && Net().Online() && Net().IsHost() && Replicating() &&
+    if ((op == 0x0110 || (op == 0x0629 && *game::ScriptParams() == 181)) && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script)) {
         static uint64_t lastClearMs = 0;
         if (op != 0x0110 || NowMs() - lastClearMs >= 1000) {
@@ -2468,18 +2468,18 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // ALTER_WANTED_LEVEL(_NO_DROP) of the mission's player: the partner by the host gets the stars too. The stars of a
     // mission came to the host alone (#100).
     // "The Da Nang Thang" repeats it every frame from its start to its end: 190 reliable messages a second (04.11).
-    if ((op == 0x010D || op == 0x010E) && *(const int32_t*)0xA43C78 == 0 && Net().Online() && Net().IsHost() && Replicating() &&
+    if ((op == 0x010D || op == 0x010E) && *game::ScriptParams() == 0 && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script)) {
         static uint8_t lastStars = 0xFF;
         static uint64_t lastStarsMs = 0;
-        uint8_t stars = (uint8_t)(std::clamp(((const int32_t*)0xA43C78)[1], 0, 6) | (op == 0x010E ? 0x80 : 0));
+        uint8_t stars = (uint8_t)(std::clamp((game::ScriptParams())[1], 0, 6) | (op == 0x010E ? 0x80 : 0));
         if (stars != lastStars || NowMs() - lastStarsMs >= 1000) {
             lastStars = stars, lastStarsMs = NowMs();
             HostSendPolicy(true, false, stars);
         }
     }
     if ((op == 0x0363 || op == 0x088D || op == 0x03B6) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script)) {
-        const auto* p = (const float*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+        const auto* p = (const float*)game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
         MapEdit e{op, {p[0], p[1], p[2]}, p[3], ResolvedModel(((const int32_t*)p)[4]), ((const int32_t*)p)[5]};
         if (op == 0x03B6) e.b = ResolvedModel(e.b);
         g_mapEdits.push_back(e);
@@ -5528,8 +5528,8 @@ void HandleMissionEnd(uint8_t from, Reader& r) {
     // 0.3.6 and the phone say no name
     std::string passed = r.Remaining() ? r.Str(8) : "";
     if (r.Ok() && !passed.empty() && std::all_of(passed.begin(), passed.end(), [](unsigned char c) { return isalnum(c) || c == '_'; })) {
-        if (overlay::Active()) overlay::Keep((void*)0xB78A00, 8);  // beside a phone host: ours stays in our saves
-        strncpy((char*)0xB78A00, passed.c_str(), 8);               // CStats::LastMissionPassedName
+        if (overlay::Active()) overlay::Keep((void*)game::ResolveKey(0xB78A00), 8);  // beside a phone host: ours stays in our saves
+        strncpy((char*)game::ResolveKey(0xB78A00), passed.c_str(), 8);               // CStats::LastMissionPassedName
     }
     if (g_partnerMission) ui::TheChat().AddSystem(TR("Миссия закончилась.", "The mission is over."));
     g_partnerMission = false;
@@ -6431,7 +6431,7 @@ public:
         g_courierPackage = -1;
         g_missionWeapons = std::move(given);
         g_inheritedFlagMs = core::IsOnMission() ? NowMs() : 0;
-        g_lastPassed.assign((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));  // what the loaded game had
+        g_lastPassed.assign((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));  // what the loaded game had
         g_progressAt = 0;
         ClearTruckLeftovers();
         jobs::WorldLoaded();
@@ -6570,7 +6570,7 @@ private:
             Net().Send(proto::CH_RELIABLE, w);
             // the story moved on: a mission passed (CStats::LastMissionPassedName). A failed attempt pays the partner
             // nothing: the money the host picked up from the dead in it was no reward
-            std::string passed((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));
+            std::string passed((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));
             Writer end(proto::G_MISSION_END);
             if (passed != g_lastPassed) end.Str(passed, 8);
             Net().Send(proto::CH_RELIABLE, end);
@@ -6602,7 +6602,7 @@ private:
         // a side activity's mission that passes a story step (the flight school is DESERT5, the driving school DSKOOL)
         // ends no host mission here: the partners still get the world it unlocked
         if (!active) {
-            std::string passed((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));  // CStats::LastMissionPassedName
+            std::string passed((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));  // CStats::LastMissionPassedName
             if (passed != g_lastPassed) {
                 g_lastPassed = passed;
                 if (!g_progressAt) g_progressAt = NowMs() + 30000;

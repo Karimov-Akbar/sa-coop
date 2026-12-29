@@ -166,8 +166,8 @@
 0x00743C60	?GetWeaponInfo@CWeaponInfo@@SAPEAV1@W4eWeaponType@@C@Z	# manual binding
 0x0054FF60	?GetPedRef@CPools@@SAHPEAVCPed@@@Z	# manual binding
 0x00550020	?GetObjectRef@CPools@@SAHPEAVCObject@@@Z	# manual binding
-0x00532450	?FindItem@CDirectory@@QEAA_NIAEAI0@Z	# manual binding
-0x005324D0	?FindItem@CDirectory@@QEAA_NPEBDAEAI1@Z	# manual binding
+0x00532450	?FindItem@CDirectory@@QEAA_NPEBDAEAI1@Z	# CDirectory::FindItem (const char*, pos, size)
+0x005324D0	?FindItem@CDirectory@@QEAA_NIAEAI0@Z	# CDirectory::FindItem (key, pos, size)
 0x00B4EA30	?ms_numAnimBlocks@CAnimManager@@1HA	# CAnimManager::ms_numAnimBlocks
 0x00B4EA2C	?ms_numAnimations@CAnimManager@@1HA	# CAnimManager::ms_numAnimations
 0x00BA1900	?TotalNumberOfMapZones@CTheZones@@2GA	# CTheZones::TotalNumberOfMapZones
@@ -245,3 +245,49 @@
 0x005A4220	?RequestTexture@CClothesBuilder@@SAHI@Z	# CClothesBuilder::RequestTexture (legacy RequestTxd)
 0x00710310	?someShittyCrash_afterCarBlownUp@@YA_NPEAVCStencilShadowObject@@AEBVCVector@@@Z	# CStencilShadows::RenderForObject
 0x00C0BBE8	?ms_apPedTypes@CPedType@@0PEAV1@EA	# CPedType::ms_apPedTypes pointer
+0x008A5CC8	?m_aCheatHashKeys@CCheat@@1PAIA	# CCheat::m_aCheatHashKeys
+0x008A6458	?ms_compsToUse@CVehicleModelInfo@@0PACA	# CVehicleModelInfo::ms_compsToUse
+0x00A9B0C8	?ms_modelInfoPtrs@CModelInfo@@0PAPEAVCBaseModelInfo@@A	# CModelInfo::ms_modelInfoPtrs
+0x00B5F84C	?ms_cutsceneLoadStatus@CCutsceneMgr@@0HA	# CCutsceneMgr::ms_cutsceneLoadStatus
+0x00B5F851	?ms_running@CCutsceneMgr@@0_NA	# CCutsceneMgr::ms_running
+0x00B5F852	?ms_cutsceneProcessing@CCutsceneMgr@@0_NA	# CCutsceneMgr::ms_cutsceneProcessing
+0x00BC3F0C	?ms_cutsceneName@CCutsceneMgr@@0PADA	# CCutsceneMgr::ms_cutsceneName
+0x00BC3F18	?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCObject@@A	# CCutsceneMgr::ms_pCutsceneObjects
+0x00BC3FE4	?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCObject@@A	# CCutsceneMgr::ms_pCutsceneObjects (alias)
+0x00BC3FE8	?ms_numLoadObjectNames@CCutsceneMgr@@0HA	# CCutsceneMgr::ms_numLoadObjectNames
+0x00C15FC8	?ms_LoadFileName@CGenericGameStorage@@0PADA	# CGenericGameStorage::ms_LoadFileName
+0x00A43C78	?ScriptParams@@3PAHA	# CTheScripts::ScriptParams
+0x00BAF670	?g_interiorMan@@3VInteriorManager_c@@A	# g_interiorMan
+0x00B78A00	?LastMissionPassedName@CStats@@2PADA	# CStats::LastMissionPassedName
+0x00B5F8B8	?AEAudioHardware@@3VCAEAudioHardware@@A	# AEAudioHardware
+0x004D88C0	?IsSoundBankLoaded@CAEAudioHardware@@QEAAEGF@Z	# CAEAudioHardware::IsSoundBankLoaded
+0x004D88A0	?LoadSoundBank@CAEAudioHardware@@QEAAXGF@Z	# CAEAudioHardware::LoadSoundBank
+0x00B76898	?PlayerControlsCrane@CRopes@@2HA	# CRopes::PlayerControlsCrane
+0x00B768B8	?aRopes@CRopes@@2PAVCRope@@A	# CRopes::aRopes
+0x00A972A0	CShopping::ms_bHasBought	# CShopping::ms_bHasBought
+0x00A97D90	CShopping::ms_keys	# CShopping::ms_keys
+0x00A9A310	CShopping::ms_numBuyableItems	# CShopping::ms_numBuyableItems
+0x00B79000	CStats::StatTypesInt	# CStats::StatTypesInt
+0x00B79380	CStats::StatTypesFloat	# CStats::StatTypesFloat
+0x00BA6718	CTheZones::m_CurrLevel	# CTheZones::m_CurrLevel
+0x005D3A04	?Load@CTheCarGenerators@@SA_NXZ	# auto from inventory raw ref
+0x005D3E8C	?Load@CShopping@@SA_NXZ	# auto from inventory raw ref
+0x005D5514	?Load@CIplStore@@SA_NXZ	# auto from inventory raw ref
+0x00609A1F	?ProcessAnimGroups@CPlayerPed@@QEAAXXZ	# auto from inventory raw ref
+0x006446B6	?ProcessPed@CTaskSimpleCarDrive@@UEAA_NPEAVCPed@@@Z	# auto from inventory raw ref
+0x00858B54	?SetDir@CFileMgr@@SAXPEBD@Z	# auto from inventory raw ref
+0x00BAA258	?DrawRotatingRadarSprite@CRadar@@SAXPEAVCSprite2d@@MMMIIAEBVCRGBA@@@Z	# auto from inventory raw ref
+0x0056E230	?FindPlayerWanted@@YAPEAVCWanted@@H@Z	# FindPlayerWanted
+0x00B6BC90	AudioEngine	# CAudioEngine AudioEngine
+0x00BC31C0	CCutsceneMgr::ms_iModelIndex	# CCutsceneMgr::ms_iModelIndex
+0x00BC38C8	CCutsceneMgr::ms_cLoadObjectName	# CCutsceneMgr::ms_cLoadObjectName
+0x008E4CB4	CStreaming::ms_memoryUsed	# CStreaming::ms_memoryUsed
+0x008A5A80	CStreaming::ms_memoryAvailable	# CStreaming::ms_memoryAvailable
+0x008E4CB8	CStreaming::ms_numModelsRequested	# CStreaming::ms_numModelsRequested
+0x008E4BA0	CStreaming::ms_numPriorityRequests	# CStreaming::ms_numPriorityRequests
+0x008E4A60	CStreaming::ms_channel	# CStreaming::ms_channel
+0x009654B0	CStreaming::ms_disableStreaming	# CStreaming::ms_disableStreaming
+0x00BA86F0	CRadar::ms_RadarTrace	# CRadar::ms_RadarTrace
+0x00B72914	CGame::currArea	# CGame::currArea
+0x00BC12C0	gPlayerImageDir	# CClothesBuilder::gPlayerImageDir
+0x00734A40	?GetAnimHierarchyFromSkinClump@@YAPEAURpHAnimHierarchy@@PEAURpClump@@@Z	# GetAnimHierarchyFromSkinClump

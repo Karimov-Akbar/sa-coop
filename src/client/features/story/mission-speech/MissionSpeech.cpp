@@ -42,7 +42,7 @@ SlotFn g_origPlay = nullptr, g_origClear = nullptr;
 PositionFn g_origPosition = nullptr;
 AttachFn g_origAttachPed = nullptr, g_origAttachObject = nullptr, g_origAttachPhysical = nullptr;
 
-void* Engine() { return (void*)kAudioEngine; }
+void* Engine() { return (void*)game::ResolveKey(kAudioEngine); }
 
 // A line that plays on and on: the scripts wait for its end (HAS_MISSION_AUDIO_FINISHED) and the mission stands with its
 // subtitle on the screen ("CAT_3" 14.12, a game under Proton, its log from the next start). The game ends a line when its

@@ -630,7 +630,7 @@ void HandleHeliShot(uint8_t, Reader& r) {
     CVector gun{g.x, g.y, g.z}, start = nv->veh->GetPosition() + gun, end{e.x, e.y, e.z};
     if (!(gun.Length() < 10.0f) || !((end - start).Length() < 300.0f)) return;  // NaN fails these too
     Call<0x73AF00>(&start, &end, damage);                       // FireOneInstantHitRound
-    CallMethod<0x506F40>((void*)0xB6BC90, 0x91, 0x1F, nv->veh);  // CAudioEngine::ReportWeaponEvent: its gun's sound
+    CallMethod<0x506F40>((void*)game::ResolveKey(0xB6BC90), 0x91, 0x1F, nv->veh);  // CAudioEngine::ReportWeaponEvent: its gun's sound
     static uint64_t saidMs = 0;
     if (NowMs() - saidMs > 5000) saidMs = NowMs(), LOGD("Helicopter %04X of the other game fires here", id);
 }

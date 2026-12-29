@@ -55,7 +55,7 @@ std::string g_scene;                // the game's thread: the scene the choice w
 
 // CCutsceneMgr::ms_cutsceneName (char[8]) as a file's name: letters, digits and '_' in upper case, empty for any other
 std::string SceneName() {
-    const char* name = (const char*)0xBC3F0C;
+    const char* name = (const char*)game::ResolveKey(0xBC3F0C);
     std::string s(name, strnlen(name, 8));
     for (char& c : s) {
         if (!std::isalnum((unsigned char)c) && c != '_') return std::string();

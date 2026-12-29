@@ -12,7 +12,7 @@ namespace {
 constexpr size_t kRunningScriptSize = 0x110;  // legacy 0xE0, sa_modern x64 0x110
 constexpr uintptr_t kRunningScriptInit = 0x4648E0;        // CRunningScript::Init
 constexpr uintptr_t kProcessOneCommand = 0x469EB0;        // CRunningScript::ProcessOneCommand
-constexpr uintptr_t kScriptParams = 0xA43C78;             // ScriptParams[32]
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }             // ScriptParams[32]
 constexpr uintptr_t kMissionLocals = 0xA48960;            // CTheScripts::LocalVariablesForCurrentMission
 constexpr int kOffBaseIP = 0x10, kOffCurIP = 0x14, kOffLocals = 0x3C, kOffCondResult = 0xC5;
 constexpr int kOffUseMissionCleanup = 0xC6, kOffIsMission = 0xDC, kOffName = 0x08;
@@ -149,7 +149,7 @@ bool Cmd::Run() {
     // command (e.g. CMessages::AddMessage called by a mission). The game keeps collected
     // parameters in the global ScriptParams array, so preserve it.
     uint32_t savedParams[32];
-    memcpy(savedParams, (void*)kScriptParams, sizeof(savedParams));
+    memcpy(savedParams, (void*)ScriptParamsPtr(), sizeof(savedParams));
     uint8_t savedScript[kRunningScriptSize];
     bool nested = g_depth++ > 0;
     if (nested) memcpy(savedScript, g_script, sizeof(g_script));
@@ -179,7 +179,7 @@ bool Cmd::Run() {
 
     if (nested) memcpy(g_script, savedScript, sizeof(g_script));
     g_depth--;
-    memcpy((void*)kScriptParams, savedParams, sizeof(savedParams));
+    memcpy((void*)ScriptParamsPtr(), savedParams, sizeof(savedParams));
     return cond;
 }
 

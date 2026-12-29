@@ -682,6 +682,7 @@ coop::save::Room SaveRoom();
 std::vector<std::string> GarageNames();  // CGarages::aGarages, in the game's order
 // Bytes of the loaded main.scm's global variables (its first GOTO's target), 0 before one is loaded. Past them is its
 // code: an offset from the network or a world goes no further.
+inline int32_t* ScriptParams() { return reinterpret_cast<int32_t*>(ResolveKey(0xA43C78)); }  // CTheScripts::ScriptParams
 uint32_t ScriptVariables();
 // A person's skinned clump rigged as CJ's models are: bones 301 and 302 at the upper arms, the helpers
 // CPed::ShoulderBoneRotation turns (the game does it to CJ's models alone). Others have them on the chest.

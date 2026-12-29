@@ -137,7 +137,7 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
     // loop on the copy, and the loop never stopped: after a police boat's guns the other player's copy kept sounding of a
     // minigun on foot until a save was loaded (09.11).
     CEntity* source = fixed && rp.ped->InVehicle() && rp.ped->Vehicle() ? (CEntity*)rp.ped->Vehicle() : (CEntity*)rp.ped;
-    CallMethod<0x506F40>((void*)0xB6BC90, fixed ? 149 : 145, fixed ? 31 : (int)b.weapon, source);  // AudioEngine.ReportWeaponEvent
+    CallMethod<0x506F40>((void*)game::ResolveKey(0xB6BC90), fixed ? 149 : 145, fixed ? 31 : (int)b.weapon, source);  // AudioEngine.ReportWeaponEvent
 }
 
 // A minigun's firing loop that its owner's gun does not feed any more. The gun's sound entity (CPed +0x394) stops it 0.3 s

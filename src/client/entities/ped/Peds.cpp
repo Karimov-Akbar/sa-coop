@@ -344,7 +344,7 @@ void __fastcall HookSetCharCreatedBy(CPed* ped, void* edx, uint8_t by) {
     // games, and the other game's copies stood in the same beds: the resident twice, one floating. Each game keeps its
     // own outside the host's story mission ("Home Invasion" shares the colonel's family as before).
     if (by == 2 && !(Net().IsHost() ? HostReplicating() : HostMissionRecent(0)) &&
-        CallMethod<0x598240, void*>((void*)0xBAF670, ped))  // InteriorManager_c::GetPedsInteriorGroup (g_interiorMan)
+        CallMethod<0x598240, void*>((void*)game::ResolveKey(0xBAF670), ped))  // InteriorManager_c::GetPedsInteriorGroup (g_interiorMan)
         Peds::Instance().MarkLocal(ped, false);
     else if (by == 2 /* PED_MISSION */ && s && !game::script::Running() && !StoryMission(s) && !CourierThread(s))
         Peds::Instance().MarkLocal(ped, ScriptMissionFlag(s) != 0, !_strnicmp(ScriptLabel(s), "gf", 2));  // m_bIsMission: a side job's
@@ -434,7 +434,12 @@ int Peds::SpecialModelFor(const std::string& name) {
     // a name this game's archives lack (another player's mods): RequestSpecialModel takes the garbage position and size
     // of a failed CDirectory::FindItem (0x409F76) and the streamer crashed on it
     void* dir = Ref<void*>(0x8E48D0);  // CStreaming::ms_pExtraObjectsDir
+#ifdef _WIN64
+    uint32_t pos = 0, size = 0;
+    if (!dir || !CallMethod<0x532450, bool>(dir, name.c_str(), &pos, &size)) {  // CDirectory::FindItem
+#else
     if (!dir || !CallMethod<0x532450, void*>(dir, name.c_str())) {  // CDirectory::FindItem
+#endif
         static std::set<std::string> told;  // retried every 100 ms: once is enough for a report
         if (told.insert(name).second) LOGW("Special character %s of the other game is missing here: its copy is not shown", name.c_str());
         return -1;

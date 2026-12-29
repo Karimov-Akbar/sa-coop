@@ -78,7 +78,7 @@ bool CarRadio() {
 }
 
 void FrontendSound(int event) {
-    CallMethod<0x506EA0>((void*)kAudioEngine, event, 0.0f, 1.0f);  // CAudioEngine::ReportFrontendAudioEvent
+    CallMethod<0x506EA0>((void*)game::ResolveKey(kAudioEngine), event, 0.0f, 1.0f);  // CAudioEngine::ReportFrontendAudioEvent
 }
 
 // what a driver's radio plays

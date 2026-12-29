@@ -484,7 +484,7 @@ CVehicle* Vehicles::SpawnMirror(const VehicleSpawn& sp) {
     // its owner's components (a Picador's surfboard, a convertible's roof up or down): picked as its clump is made
     // (CVehicleModelInfo::ChooseComponent), at random unless asked for (ms_compsToUse, -2: at random). They differed
     // between the two games (27.10).
-    auto* comps = (int8_t*)0x8A6458;  // CVehicleModelInfo::ms_compsToUse
+    auto* comps = (int8_t*)game::ResolveKey(0x8A6458);  // CVehicleModelInfo::ms_compsToUse
     for (int i = 0; i < 2; ++i) comps[i] = sp.extras[i] >= -1 && sp.extras[i] <= 5 ? sp.extras[i] : -2;
     // CREATE_CAR clears the copy's spot of this game's own cars (ClearSpaceForMissionEntity). One of ours it clears gave
     // way to the copy and none keeps it (HandleRemove): two games had their own cars on the same spots of a car park,

@@ -43,7 +43,7 @@ bool WorldCheat(int id) {
     return false;
 }
 bool OneShot(int id) { return (id >= 6 && id <= 10) || id == 12 || id == 13 || id == 26 || id == 57 || id == 58; }
-bool Active(int id) { return Ref<uint8_t>(kCheatsActive + id) != 0; }
+bool Active(int id) { return Ref<uint8_t>(game::ResolveKey(kCheatsActive) + id) != 0; }
 
 // the cheat the game just matched: its own search over the typed string (CCheat::AddToCheatString), the newest keys
 // first and the longest run first
@@ -51,7 +51,7 @@ int Matched(const char* s) {
     for (int len = (int)strnlen(s, 29); len >= 6; --len) {
         uint32_t hash = Call<0x53CED0, uint32_t>(s, len);  // CKeyGen::GetKey(const char*, int)
         for (int j = 0; j < kCheats; ++j)
-            if (Ref<uint32_t>(kHashKeys + (uintptr_t)j * 4) == hash) return j;
+            if (Ref<uint32_t>(game::ResolveKey(kHashKeys) + (uintptr_t)j * 4) == hash) return j;
     }
     return -1;
 }
@@ -64,7 +64,7 @@ IncrementStatFn g_origIncrementStat = nullptr;
 void __cdecl HookCheatCounted(uint16_t stat, float value) {
     g_origIncrementStat(stat, value);
     if (!flow::InSharedWorld()) return;
-    int id = Matched((const char*)kCheatString);
+    int id = Matched((const char*)game::ResolveKey(kCheatString));
     if (id < 0 || !WorldCheat(id)) return;
     Writer w(proto::G_CHEAT);
     w.U8((uint8_t)id);
@@ -138,7 +138,7 @@ public:
     // frame before CPad::DoCheats (CGame::Process) adds the new ones, and CCheat::AddToCheatString looks for a code only
     // in 6 keys or more. The host's world cheats are still taken (G_CHEAT): a 0.3.5 or phone host bans only partners.
     void OnPreProcess() override {
-        if (Net().Online() && !Net().PartnerCheats()) memset((void*)kCheatString, 0, 30);
+        if (Net().Online() && !Net().PartnerCheats()) memset((void*)game::ResolveKey(kCheatString), 0, 30);
         if (Active(kMayhem)) g_mayhem = true;
         else if (g_mayhem) g_mayhem = false, EndMayhem();
     }

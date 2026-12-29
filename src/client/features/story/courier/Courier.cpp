@@ -32,7 +32,7 @@ namespace {
 using namespace game;
 
 constexpr uintptr_t kActiveScripts = 0xA8B42C;  // CTheScripts::pActiveScripts
-constexpr uintptr_t kScriptParams = 0xA43C78;   // CTheScripts::ScriptParams: the arguments the last command read
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }   // CTheScripts::ScriptParams: the arguments the last command read
 constexpr uint32_t kBags = 33264;               // BCESAR2: its six cash bags' handles ($33264..$33284)
 constexpr int kDayCar = 26, kNightBike = 17;    // the Patriot (BCESAR2's 26@) and the Sanchez (BCESAR3's 17@)
 constexpr float kShareRange = 300.0f;
@@ -45,8 +45,8 @@ void* Thread(const char* name) {
     return nullptr;
 }
 int32_t Local(void* s, int n) { return ScriptLocals(s)[n]; }  // CRunningScript::m_aLocalVars
-int32_t Int(int i) { return ((const int32_t*)kScriptParams)[i]; }
-float Float(int i) { return ((const float*)kScriptParams)[i]; }
+int32_t Int(int i) { return ((const int32_t*)ScriptParamsPtr())[i]; }
+float Float(int i) { return ((const float*)ScriptParamsPtr())[i]; }
 bool Within(const CVector& a, const CVector& b, float x, float y, float z) {
     CVector d = a - b;
     return std::fabs(d.x) < x && std::fabs(d.y) < y && (z <= 0.0f || std::fabs(d.z) < z);

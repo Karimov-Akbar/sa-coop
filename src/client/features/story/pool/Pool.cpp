@@ -42,7 +42,7 @@ enum : uint8_t {
 };
 constexpr uintptr_t kMissionLocals = 0xA48960;   // CTheScripts::LocalVariablesForCurrentMission
 constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {u8 type, i32 handle}
-constexpr uintptr_t kScriptParams = 0xA43C78;    // CTheScripts::ScriptParams: the last command's arguments
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }    // CTheScripts::ScriptParams: the last command's arguments
 constexpr uintptr_t kMouse = 0xB73418;           // CPad::NewMouseControllerState: the move at +0x0C, +0x10
 // POOL2's (mission 8) locals: our cue, the opponent's, the opponent (the second player's place), the mode for two, whose
 // pad it is
@@ -1174,7 +1174,7 @@ int Answer(void* script, uint16_t op) {
     // balls, camera and animations (28.10)
     bool waiting = Expected();  // the owner's bet still to come
     if (op == 0x0105 && (g_join.from != 0xFF || waiting) && !_strnicmp(ScriptLabel(script), "pool", 8)) return 0;
-    const auto* p = (const int32_t*)kScriptParams;
+    const auto* p = (const int32_t*)ScriptParamsPtr();
     // Our own POOL2 stood at its bet screen as we said yes to the owner's game: each of the two then played the bar's
     // player at its own table (22.12). Its accept (0 16) does nothing meanwhile, and its exit (0 15) is pressed for our
     // player: POOL2 gives the bet back by itself

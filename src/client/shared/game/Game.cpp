@@ -307,11 +307,29 @@ bool WeaponInTable(int type) {
 bool ClothesPieceKnown(uint32_t key, bool model) {
     constexpr uintptr_t kPlayerImg = 0xBC12C0;
     if (!key) return true;
+#ifdef _WIN64
+    auto* dir = reinterpret_cast<uint8_t*>(game::ResolveKey(kPlayerImg));
+    auto count = [dir] { return game::Field<uint32_t>(dir, GAME_FIELD_OFFSET("CDirectory", "m_number", 0x08)); };
+    if (!dir) return true;
+    if (!count()) {  // CClothesBuilder::LoadCdDirectory is inlined in sa_modern
+        static auto init = reinterpret_cast<void(__fastcall*)(void*, int, void*)>(
+            game::binding::Symbol("?Init@CDirectory@@QEAAXHPEAX@Z"));
+        static auto read = reinterpret_cast<void(__fastcall*)(void*, const char*)>(
+            game::binding::Symbol("?ReadDirFile@CDirectory@@QEAAXPEBD@Z"));
+        void* buf = reinterpret_cast<void*>(game::binding::Symbol("directoryBuffer"));
+        if (init && read && buf) init(dir, 550, buf), read(dir, "MODELS\\PLAYER.IMG");
+    }
+    if (!count()) return true;
+    uint32_t name = Call<0x53CF70, uint32_t>(key, model ? ".DFF" : ".TXD");  // CKeyGen::AppendStringToKey
+    uint32_t pos = 0, size = 0;
+    return CallMethod<0x5324D0, bool>(dir, name, &pos, &size);  // CDirectory::FindItem by key
+#else
     if (!Ref<uint32_t>(kPlayerImg + 8)) Call<0x5A4190>();  // CClothesBuilder::LoadCdDirectory
     if (!Ref<uint32_t>(kPlayerImg + 8)) return true;       // no directory to look in: the game's own way
     uint32_t name = Call<0x53CF70, uint32_t>(key, model ? ".DFF" : ".TXD");  // CKeyGen::AppendStringToKey
     uint32_t pos = 0, size = 0;
     return CallMethod<0x5324D0, bool>((void*)kPlayerImg, name, &pos, &size);  // CDirectory::FindItem by key
+#endif
 }
 
 int TakeOffUnknownClothes(CPedClothesDesc& d) {

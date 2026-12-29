@@ -25,15 +25,15 @@ using namespace game;
 using game::script::Cmd;
 
 constexpr uintptr_t kMissionLocals = 0xA48960;  // CTheScripts::LocalVariablesForCurrentMission
-constexpr uintptr_t kScriptParams = 0xA43C78;   // CTheScripts::ScriptParams: the arguments a command read
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }   // CTheScripts::ScriptParams: the arguments a command read
 constexpr int kAmbulance = 416;
 constexpr int kPatient = 77, kOwnAmbulance = 34;  // AMBULAN: the patient its subroutine handles, its player's ambulance
 
 int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
-int32_t Int(int i) { return ((const int32_t*)kScriptParams)[i]; }
+int32_t Int(int i) { return ((const int32_t*)ScriptParamsPtr())[i]; }
 float Float(int i) {
     float f;
-    memcpy(&f, (const int32_t*)kScriptParams + i, 4);
+    memcpy(&f, (const int32_t*)ScriptParamsPtr() + i, 4);
     return f;
 }
 bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
@@ -341,14 +341,19 @@ bool StashAtVan(CPlayerPed* me) {
 // again leaves a stolen one out (Interior_c::PlaceObject). A thing one player lifts goes from the other's house as well:
 // hidden, no collision, not liftable, its record stolen. Not deleted: the interior deletes its furniture as its player
 // leaves (Interior_c::Unfurnish), and a second delete crashes.
-constexpr uintptr_t kThings = 0xBB3A1C, kThingCount = 0xBB3A18;  // g_interiorMan (0xBAF670) +0x43AC, +0x43A8
-uint8_t* Thing(int i) { return (uint8_t*)(kThings + (uintptr_t)i * 0x1C); }
-int ThingCount() { return std::clamp(Ref<int32_t>(kThingCount), 0, 32); }
-int ThingModel(int i) { return *(int32_t*)(Thing(i) + 4); }
-CVector ThingPlace(int i) { return *(CVector*)(Thing(i) + 0x0C); }
+uint8_t* InteriorMan() { return reinterpret_cast<uint8_t*>(game::ResolveKey(0xBAF670)); }  // g_interiorMan
+uint8_t* Thing(int i) {
+    return InteriorMan() + GAME_FIELD_OFFSET("InteriorManager_c", "m_stealableInfos", 0x43AC) +
+           (uintptr_t)i * GAME_CLASS_SIZE("StealableInfo_t", 0x1C);
+}
+int ThingCount() {
+    return std::clamp(game::Field<int32_t>(InteriorMan(), GAME_FIELD_OFFSET("InteriorManager_c", "m_numStealableObjects", 0x43A8)), 0, 32);
+}
+int ThingModel(int i) { return game::Field<int32_t>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "modelIndex", 0x04)); }
+CVector ThingPlace(int i) { return game::Field<CVector>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "pos", 0x0C)); }
 // its object while it is there: the record keeps the pointer of a house left (deleted since)
 CObject* ThingObject(int i) {
-    auto* o = *(CObject**)Thing(i);
+    auto* o = game::Field<CObject*>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "pEntity", 0x00));
     return o && IsObjectValid(o) && o->ModelIndex() == ThingModel(i) ? o : nullptr;
 }
 struct Gone {
@@ -363,7 +368,7 @@ void HideGone(CPlayerPed* me) {
     for (const Gone& g : g_gone)
         for (int i = 0; i < ThingCount(); ++i) {
             if (ThingModel(i) != g.model || (ThingPlace(i) - g.at).Length() > 0.05f) continue;
-            Thing(i)[0x18] = 1;  // stolen: a house furnished again leaves it out
+            game::Field<uint8_t>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "isStolen", 0x18)) = 1;  // stolen: a house furnished again leaves it out
             CObject* o = ThingObject(i);
             if (!o || (CEntity*)o == mine || !(Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x2000)) continue;
             o->Flags() &= ~(0x80u | 1u);            // CEntity: m_bIsVisible, m_bUsesCollision

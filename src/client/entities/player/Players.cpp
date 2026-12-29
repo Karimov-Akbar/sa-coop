@@ -364,7 +364,7 @@ bool InDriveBy(CPed* ped) {
     return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 1022);  // CTaskManager::FindActiveTaskByType: GANG_DRIVEBY
 }
 bool DriverDriveBy(CPed* ped) {  // the driver processed: ours, or the other player's copy under its own pad and camera
-    if (Ref<uint8_t>(0x969179)) return ped->Weapons()[4].type && ped->Weapons()[4].ammoTotal > 0;  // the cheat on: its SMG slot
+    if (Ref<uint8_t>(game::ResolveKey(0x969130) + 73)) return ped->Weapons()[4].type && ped->Weapons()[4].ammoTotal > 0;  // the cheat on: its SMG slot
     if (!Net().Online() || GetPad(0)->DisablePlayerControls || InDriveBy(ped) || !DriverAiming(ped)) return false;
     const CWeapon& w = ped->ActiveWeapon();
     if (!DriveByGun(w.type, false) || w.ammoTotal <= 0) return false;

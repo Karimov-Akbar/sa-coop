@@ -244,7 +244,8 @@ public:
 
 private:
     static void Look() {
-        if (void* loader = Ref<void*>(0xB5F8B8 + 0xD98)) Replace(loader);  // AEAudioHardware.m_pMP3BankLoader
+        auto* hw = reinterpret_cast<uint8_t*>(game::ResolveKey(0xB5F8B8));
+        if (void* loader = game::Field<void*>(hw, GAME_FIELD_OFFSET("CAEAudioHardware", "m_pBankLoader", 0xD98))) Replace(loader);  // AEAudioHardware.m_pBankLoader
     }
 };
 StoryVoice g_module;
