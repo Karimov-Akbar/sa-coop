@@ -71,7 +71,7 @@ void __fastcall HookUpdateMouse(void* self, void* edx) {
     g_origUpdateMouse(self, edx);
     // A window's buttons act on the press, and the window closed with the button still down: the game took it for a new
     // press, and "Play" in the U window threw a punch before the animation (03.11)
-    auto* s = (uint8_t*)0xB73418;  // lmb, rmb, mmb, wheel up and down, side buttons 1 and 2
+    auto* s = (uint8_t*)game::ResolveKey(0xB73418);  // lmb, rmb, mmb, wheel up and down, side buttons 1 and 2
     if (g_buttonsWaitUp && (s[0] || s[1] || s[2] || s[5] || s[6])) memset(s, 0, 7);
     else g_buttonsWaitUp = false;
 }
@@ -334,13 +334,16 @@ BOOL WINAPI GrabWindowRect(HWND hwnd, RECT* r) {
 // a fat CJ's set was let go for a muscular copy, the streaming dropped it while our player stood, and the next step read
 // an empty walk set (crashes in CTaskSimplePlayerOnFoot::PlayerControlZelda, 0x68861B). Ours is asked for again at once.
 VoidFn g_origMotionAnims = nullptr;
-void __cdecl HookRequestMotionGroupAnims() {
-    g_origMotionAnims();
+void RequestOwnMotionGroupAnims() {
     game::CPlayerPed* me = game::FindPlayerPed(0);
     int group = me ? game::Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)) : 0;  // CPed::m_nAnimGroup
     const char* block = group == 55 ? "fat" : group == 56 ? "muscular" : nullptr;  // ANIM_GROUP_FAT, ANIM_GROUP_MUSCULAR
     if (int i = block ? game::Call<0x4D3990, int>(block) : -1; i >= 0)  // CAnimManager::GetAnimationBlockIndex
         game::RequestModel(game::IfpBase() + i, 2 | 0x10);                 // GAME_REQUIRED, PRIORITY_REQUEST
+}
+void __cdecl HookRequestMotionGroupAnims() {
+    g_origMotionAnims();
+    RequestOwnMotionGroupAnims();
 }
 
 // CClothes::ConstructPedModel builds the player's clump on its model's texture dictionary. With that one gone (a mod's
@@ -438,8 +441,35 @@ void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* ol
         old = nullptr;
     }
     g_origConstructPedModel(model, clothes, old, cutscene);
+#ifdef _WIN64
+    // RequestMotionGroupAnims is inlined into ConstructPedModel in sa_modern, so request our own walk set here.
+    RequestOwnMotionGroupAnims();
+#endif
 }
 
+#ifdef _WIN64
+using PsGrabScreenFn = void*(*)(void*);
+PsGrabScreenFn g_origPsGrabScreen = nullptr;
+void* HookPsGrabScreen(void* camera) {
+    void* ps = game::RsGlobalPs();
+    uint8_t* full = ps ? &game::Field<uint8_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x10)) : nullptr;
+    bool forced = false;
+    if (full && !*full) {
+        HWND hwnd = (HWND)game::Field<void*>(ps, GAME_FIELD_OFFSET("psGlobalType", "hWnd", 0x00));
+        RECT r{};
+        MONITORINFO mi{sizeof mi};
+        if (hwnd && GetWindowRect(hwnd, &r) &&
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi) &&
+            (r.left < mi.rcMonitor.left || r.top < mi.rcMonitor.top || r.right > mi.rcMonitor.right || r.bottom > mi.rcMonitor.bottom)) {
+            *full = 1;  // the window extends past its monitor: read the whole front buffer instead of an out-of-bounds rect
+            forced = true;
+        }
+    }
+    void* image = g_origPsGrabScreen(camera);
+    if (forced) *full = 0;
+    return image;
+}
+#else
 void InstallGrabScreenFix() {
     static const uint8_t was[] = {0xFF, 0x15, 0xF0, 0x82, 0x85, 0x00};  // call [__imp_GetWindowRect]
     if (!mem::Check(0x74530B, was, sizeof was)) return LOGW("Screen grab fix skipped: unexpected bytes at 0x74530B");
@@ -448,6 +478,14 @@ void InstallGrabScreenFix() {
     memcpy(call + 1, &rel, 4);
     mem::Write(0x74530B, call, sizeof call);
 }
+#endif
+#ifdef _WIN64
+void InstallGrabScreenFix() {
+    uintptr_t fn = game::binding::Symbol("?psGrabScreen@@YAPEAURwImage@@PEAURwCamera@@@Z");
+    if (fn) mem::Hook(fn, (void*)&HookPsGrabScreen, (void**)&g_origPsGrabScreen, "psGrabScreen");
+    else LOGW("Screen grab fix: psGrabScreen is missing from this build");
+}
+#endif
 
 void InstallWindowedMode() {
     auto& cfg = Cfg();
@@ -1348,6 +1386,9 @@ void Apply() {
     // or less). A player's clothes are built from pieces read one by one and let go at once (CClothesBuilder: up to 10
     // models and 18 textures of player.img), and the other player's copy is built again at each look it sends and at
     // each spawn: every time from the disk, a second or two on a hard disk. Through the cache they come from memory.
+#ifdef _WIN64
+    LOGI("Stream cache: sa_modern opens its images through the cache (no FILE_FLAG_NO_BUFFERING to patch)");
+#else
     static const uint8_t kNoBuffering[] = {0xB8, 0x00, 0x00, 0x00, 0x20};  // mov eax, FILE_FLAG_NO_BUFFERING
     if (!cfg.streamCache) {
         LOGI("Stream cache off (coop.ini): the game reads its files as it does");
@@ -1357,6 +1398,7 @@ void Apply() {
     } else {
         LOGW("Stream cache patch skipped: unexpected bytes at 0x406BC8 (another mod has it)");
     }
+#endif
     // Bigger pools, checked when they are made (HookPoolsInit). A hook of the call, not of the function: a limit adjuster
     // hooks CPools::Initialise itself, and the order of the two would depend on which plugin loads first.
 #ifdef _WIN64
@@ -1365,6 +1407,9 @@ void Apply() {
 #else
     mem::RedirectCallFn(0x5BF85B, &HookPoolsInit, &g_origPoolsInit);  // CGame::Init1 -> CPools::Initialise
 #endif
+#ifdef _WIN64
+    LOGI("CdStreamSync wait fix: sa_modern's CdStreamSync holds the stream lock; the legacy wait patch is not needed");
+#else
     // HOODLUM's exe moved CdStreamSync out (0x406460: jmp 0x156CD80), the compact exe keeps it in place with the same
     // bytes; a player with the compact one hung there for good, the fix having been skipped (#177, 06.12)
     static const uint8_t kSyncMoved[] = {0xE9, 0x1B, 0x69, 0x16, 0x01};
@@ -1383,6 +1428,7 @@ void Apply() {
     } else {
         LOGW("CdStreamSync wait fix skipped: unexpected bytes at 0x406460 (another exe or mod)");
     }
+#endif
     if (cfg.runInBackground) {
 #ifdef _WIN64
         mem::RedirectCallIn("WinMain", "?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", 7, &HookIdleEvent,
@@ -1451,7 +1497,9 @@ void Apply() {
     else LOGW("Unused pickups keep their objects after a load: unexpected bytes at 0x5D35B8 (another mod?)");
 #endif
     InstallGrabScreenFix();
+#ifndef _WIN64
     mem::RedirectCallFn(0x5A8235, &HookRequestMotionGroupAnims, &g_origMotionAnims);  // CClothes::ConstructPedModel
+#endif
     mem::HookFn(0x5A81E0, &HookConstructPedModel, &g_origConstructPedModel, "CClothes::ConstructPedModel");
     mem::HookFn(0x5A5F70, &HookTxdTexture, &g_origTxdTexture, "GetTextureFromTxdAndLoadNextTxd");
     mem::HookFn(0x5A4220, &HookRequestTxd, &g_origRequestTxd, "CClothesBuilder::RequestTxd");
@@ -1463,9 +1511,11 @@ void Apply() {
     mem::HookFnShift<&HookAddUpgrade>(0x6DFA20, &g_origAddUpgrade, "CVehicle::AddUpgrade");
     mem::HookFnShift<&HookDoorOffsets>(0x6E3D10, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
     mem::HookFn(0x463CF0, (ReadArrayFn)(void*)&CoopReadArrayStub, &g_origReadArray, "CRunningScript::ReadArrayInformation");
+#ifndef _WIN64
     mem::HookFn(0x54FF90, &HookGetPed, &g_origGetPed, "CPools::GetPed");
     mem::HookFn(0x54FFF0, &HookGetVehicle, &g_origGetVehicle, "CPools::GetVehicle");
     mem::HookFn(0x550050, &HookGetObject, &g_origGetObject, "CPools::GetObject");
+#endif
     mem::HookFn(0x5D4940, &HookSaveObjects, &g_origSaveObjects, "CPools::SaveObjectPool");
     mem::HookFnShift<&HookFixHandsToBars>(0x6B7F90, &g_origFixHands, "CBike::FixHandsToBars");
     // through the tasks' tables, as the task manager calls them: scripts and SetPedInCarDirect call them straight with a car

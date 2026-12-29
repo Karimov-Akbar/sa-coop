@@ -492,21 +492,94 @@ struct Jet {
 std::map<uint16_t, Jet> g_jets;          // the other game's, by vehicle
 std::map<uint16_t, uint64_t> g_jetSent;  // ours: when each was sent
 
-using WaterCannonFn = void(__cdecl*)(uint32_t, CVector*, CVector*);
-WaterCannonFn g_origWaterCannon = nullptr;
-void __cdecl HookWaterCannon(uint32_t vehicle, CVector* start, CVector* speed) {
-    g_origWaterCannon(vehicle, start, speed);
+void SendWaterCannonJet(uint32_t vehicle, const CVector& start, const CVector& speed) {
     if (!Net().Online() || !core::IsPlayerReady()) return;
     NetVehicle* nv = Vehicles::Instance().Find((CVehicle*)(uintptr_t)vehicle);
     if (!nv || Vehicles::Instance().IsMirror(*nv) || !IsVehicleValid(nv->veh) || NowMs() - g_jetSent[nv->netId] < 66) return;
     g_jetSent[nv->netId] = NowMs();
-    CVector at = *start - nv->veh->GetPosition();
+    CVector at = start - nv->veh->GetPosition();
     Writer w(proto::G_WATER_CANNON);
     w.U16(nv->netId);
     w.Vec({at.x, at.y, at.z});
-    w.Vec({speed->x, speed->y, speed->z});
+    w.Vec({speed.x, speed.y, speed.z});
     Net().Send(proto::CH_STATE, w);
 }
+
+#ifdef _WIN64
+// CWaterCannons::UpdateOne is inlined into CAutomobile::FireTruckControl in sa_modern. The cannon array is exposed by
+// symbol: snapshot the slots before the call and send the new input the inlined update stored.
+constexpr size_t kCannonStride = 0x3f8;
+uint8_t* CannonArray() { return (uint8_t*)game::binding::Symbol("?aCannons@CWaterCannons@@2PAVCWaterCannon@@A"); }
+int16_t CannonIndex(const uint8_t* c) { return game::Field<int16_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "PointClosestToOrigin", 0x04)); }
+CVector CannonPoint(const uint8_t* c, int idx) {
+    return *reinterpret_cast<const CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aPoints", 0x0C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C));
+}
+CVector CannonSpeed(const uint8_t* c, int idx) {
+    return *reinterpret_cast<const CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aSpeed", 0x18C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C));
+}
+void ApplyWaterCannonInput(CVehicle* veh, CVector* start, CVector* speed) {
+    uint8_t* base = CannonArray();
+    if (!base || !veh || !start || !speed) return;
+    int slot = -1, freeSlot = -1;
+    for (int i = 0; i < 3; ++i) {
+        uint8_t* c = base + (size_t)i * kCannonStride;
+        uint32_t id = game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00));
+        if (id == (uint32_t)(uintptr_t)veh) { slot = i; break; }
+        if (!id && freeSlot < 0) freeSlot = i;
+    }
+    if (slot < 0) {
+        if (freeSlot < 0) return;
+        slot = freeSlot;
+        uint8_t* c = base + (size_t)slot * kCannonStride;
+        uintptr_t init = game::binding::Symbol("?Init@CWaterCannon@@QEAAXXZ");
+        if (!init) return;
+        reinterpret_cast<void(__fastcall*)(void*)>(init)(c);
+        game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00)) = (uint32_t)(uintptr_t)veh;
+    }
+    uint8_t* c = base + (size_t)slot * kCannonStride;
+    int idx = CannonIndex(c);
+    if (idx < 0 || idx >= 32) idx = 0;
+    *reinterpret_cast<CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aPoints", 0x0C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C)) = *start;
+    *reinterpret_cast<CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aSpeed", 0x18C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C)) = *speed;
+    game::Field<uint8_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "aPointsUsed", 0x30C) + idx) = 1;
+}
+
+using FireTruckControlFn = void(__fastcall*)(void*, void*);
+FireTruckControlFn g_origFireTruckControl = nullptr;
+void __fastcall HookFireTruckControl(void* vehicle, void* fire) {
+    struct Snap { uint32_t id; int16_t idx; CVector start, speed; } snap[3] = {};
+    uint8_t* base = CannonArray();
+    if (base)
+        for (int i = 0; i < 3; ++i) {
+            uint8_t* c = base + (size_t)i * kCannonStride;
+            snap[i].id = game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00));
+            snap[i].idx = CannonIndex(c);
+            if (snap[i].idx >= 0 && snap[i].idx < 32) {
+                snap[i].start = CannonPoint(c, snap[i].idx);
+                snap[i].speed = CannonSpeed(c, snap[i].idx);
+            }
+        }
+    g_origFireTruckControl(vehicle, fire);
+    if (!base) return;
+    for (int i = 0; i < 3; ++i) {
+        uint8_t* c = base + (size_t)i * kCannonStride;
+        uint32_t id = game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00));
+        int idx = CannonIndex(c);
+        if (id != (uint32_t)(uintptr_t)vehicle || idx < 0 || idx >= 32) continue;
+        CVector start = CannonPoint(c, idx), speed = CannonSpeed(c, idx);
+        if (start.x == snap[i].start.x && start.y == snap[i].start.y && start.z == snap[i].start.z &&
+            speed.x == snap[i].speed.x && speed.y == snap[i].speed.y && speed.z == snap[i].speed.z) continue;
+        SendWaterCannonJet(id, start, speed);
+    }
+}
+#else
+using WaterCannonFn = void(__cdecl*)(uint32_t, CVector*, CVector*);
+WaterCannonFn g_origWaterCannon = nullptr;
+void __cdecl HookWaterCannon(uint32_t vehicle, CVector* start, CVector* speed) {
+    g_origWaterCannon(vehicle, start, speed);
+    SendWaterCannonJet(vehicle, *start, *speed);
+}
+#endif
 
 // The police helicopter's gun (CHeli::ProcessControl, 0x6C7773: FireOneInstantHitRound from under its nose towards the
 // wanted player) fired in its own game only: the other player saw it hover, and its target hit by nothing (issue #22).
@@ -570,7 +643,11 @@ void ShootJets() {
             continue;
         }
         CVector start = nv->veh->GetPosition() + it->second.offset, speed = it->second.speed;
+#ifdef _WIN64
+        ApplyWaterCannonInput(nv->veh, &start, &speed);
+#else
         g_origWaterCannon((uint32_t)(uintptr_t)nv->veh, &start, &speed);
+#endif
         ++it;
     }
 }
@@ -586,7 +663,15 @@ public:
         mem::HookFn(0x737C00, &HookRemoveNotAdd, &g_origRemoveNotAdd, "CProjectileInfo::RemoveNotAdd");
         mem::HookFn(0x5660B0, &HookUseDetonator, &g_origUseDetonator, "CWorld::UseDetonator");
         Net().SetHandler(proto::G_PROJECTILE, &HandleProjectile);
+#ifdef _WIN64
+        {
+            uintptr_t fn = game::binding::Symbol("?FireTruckControl@CAutomobile@@QEAAXPEAVCFire@@@Z");
+            if (fn) mem::Hook(fn, (void*)&HookFireTruckControl, (void**)&g_origFireTruckControl, "CAutomobile::FireTruckControl");
+            else LOGW("CAutomobile::FireTruckControl is missing from this build");
+        }
+#else
         mem::HookFn(0x728CB0, &HookWaterCannon, &g_origWaterCannon, "CWaterCannons::UpdateOne");
+#endif
 #ifdef _WIN64
         mem::RedirectCallIn("?ProcessControl@CHeli@@UEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
                             &HookHeliRound, &g_origHeliRound, "CHeli::ProcessControl -> FireOneInstantHitRound");

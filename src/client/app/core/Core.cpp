@@ -809,7 +809,7 @@ bool SaveWorldSnapshot(std::vector<uint8_t>& out) {
     // GenericSave ends with CPad::UpdatePads (0x5D171F), a second update in this frame that ate the keys pressed just
     // now: the pads, the keyboard and the mouse are put back as they were (CPad::NewMouseControllerState and Old)
     const std::pair<uintptr_t, size_t> input[] = {{game::addr::Pads, 2 * sizeof(game::CPad)}, {game::addr::NewKeyState, 0x270},
-                                                  {game::addr::OldKeyState, 0x270}, {0xB73418, 0x28}};
+                                                  {game::addr::OldKeyState, 0x270}, {game::ResolveKey(0xB73418), 0x28}};
     std::vector<uint8_t> kept;
     for (auto [at, size] : input) kept.insert(kept.end(), (uint8_t*)at, (uint8_t*)at + size);
     // A save its player did not ask for, at the first moment one may be made: a host's game closed with no report as CJ

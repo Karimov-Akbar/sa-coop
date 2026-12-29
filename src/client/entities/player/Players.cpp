@@ -443,11 +443,29 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
         }
     };
     if (player) gunInHand();
+#ifdef _WIN64
+    // sa_modern's ProcessPed rejects a rocket launcher before the drive-by can run (the legacy build patched that test in
+    // place). Temporarily present the rocket as instant-hit to the task, then restore the shared weapon info.
+    void* patchInfo = nullptr;
+    int32_t savedFire = 0;
+    if (player && ped) {
+        const int type = ped->ActiveWeapon().type;
+        void* info = type ? Call<0x743C60, void*>(type, (uint8_t)1) : nullptr;  // CWeaponInfo::GetWeaponInfo
+        if (info && Field<int32_t>(info, 0) != 1 && DriveByWeaponOk(info, ped)) {
+            patchInfo = info;
+            savedFire = Field<int32_t>(info, 0);
+            Field<int32_t>(info, 0) = 1;  // FIRETYPE_INSTANT_HIT
+        }
+    }
+#endif
     // let go: the task's own way out, command 7 (m_nNextCommand; a player's pad sets only 1 and 2 below 4). The rest of
     // the lean-out animation brings the passenger back in, and the task finishes when it is over. Finishing it at once
     // (m_bIsFinished) left the passenger leaning out of the window with the gun until two clicks.
     if (ours != g_ourDriveBy.end() && !(Passenger(ped) ? AimFromSeat(GetPad(0)) : DriverAiming(ped))) Field<int8_t>(task, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_nNextCommand", 0x0F)) = 7;
     bool done = g_origGangDriveBy(task, edx, ped);
+#ifdef _WIN64
+    if (patchInfo) Field<int32_t>(patchInfo, 0) = savedFire;
+#endif
     if (player && !done) gunInHand();  // taken away in the task's own step: the frame is drawn with it (#35)
     // Our driver leaning out: the aim camera (CCam::Process_AimWeapon) takes a driver's aim back to the car's nose once
     // its idle timer (0xB6EC48, ms) is past 2 s with the aim within 30 degrees of it, or past 5 s. The timer stops only
@@ -1320,6 +1338,84 @@ CVehicle* RemoteToy(const RemotePlayer& rp) {
     return nv && IsVehicleValid(nv->veh) ? nv->veh : nullptr;
 }
 
+#ifdef _WIN64
+using SimpleCarDriveProcessFn = bool(__fastcall*)(void*, void*, CPed*);
+SimpleCarDriveProcessFn g_origSimpleCarDriveProcess = nullptr;
+bool __fastcall HookSimpleCarDriveProcess(void* task, void* edx, CPed* ped) {
+    bool patched = false;
+    void* smg = nullptr;
+    int32_t oldType = 0, oldAmmo = 0;
+    uint8_t* cheat = nullptr;
+    uint8_t oldCheat = 0;
+    uint16_t oldMode = 0;
+    bool modePatched = false;
+    if (ped && Net().Online() && ped->IsPlayer()) {
+        if (DriverDriveBy(ped)) {
+            cheat = (uint8_t*)game::binding::Symbol("?m_aCheatsActive@CCheat@@1PAEA");
+            if (cheat) oldCheat = cheat[73], cheat[73] = 1, patched = true;  // DRIVEBY_CHEAT
+            CWeapon& slot = ped->Weapons()[4];  // WEAPONSLOT_TYPE_SMG
+            if (slot.type == 0 || slot.ammoTotal <= 0) {
+                smg = &slot;
+                oldType = slot.type;
+                oldAmmo = slot.ammoTotal;
+                if (slot.type == 0) slot.type = 29;  // any SMG type
+                if (slot.ammoTotal <= 0) slot.ammoTotal = 1;
+                patched = true;
+            }
+        } else if (ped->Vehicle() && ped->Vehicle()->Driver() != ped && PassengerDriveBy()) {
+            CWeapon& slot = ped->Weapons()[4];
+            if (slot.type == 0 || slot.ammoTotal <= 0) {
+                smg = &slot;
+                oldType = slot.type;
+                oldAmmo = slot.ammoTotal;
+                if (slot.type == 0) slot.type = 29;
+                if (slot.ammoTotal <= 0) slot.ammoTotal = 1;
+                patched = true;
+            }
+            oldMode = cam::Mode();
+            if (oldMode != 0x37) cam::Mode() = 0x37, modePatched = true;  // MODE_TWOPLAYER_IN_CAR_AND_SHOOTING
+        }
+    }
+    bool result = g_origSimpleCarDriveProcess(task, edx, ped);
+    if (modePatched) cam::Mode() = oldMode;
+    if (smg) {
+        CWeapon& slot = *(CWeapon*)smg;
+        slot.type = oldType;
+        slot.ammoTotal = oldAmmo;
+    }
+    if (cheat && patched) cheat[73] = oldCheat;
+    return result;
+}
+
+using ProcessAnimGroupsFn = void(__fastcall*)(void*);
+ProcessAnimGroupsFn g_origProcessAnimGroups = nullptr;
+void __fastcall HookProcessAnimGroups(void* ped) {
+    auto* p = (CPed*)ped;
+    const int32_t saved = p ? p->PedType() : 0;
+    if (p && UsesModelWalk(p)) p->PedType() = 1;  // PEDTYPE_PLAYER2: the model's own walk set
+    g_origProcessAnimGroups(ped);
+    if (p) p->PedType() = saved;
+}
+
+using DrawCrossHairsFn = void(__fastcall*)();
+DrawCrossHairsFn g_origDrawCrossHairs = nullptr;
+void __fastcall HookDrawCrossHairs() {
+    CPed* p = (CPed*)FindPlayerPed(-1);
+    int32_t saved = 0;
+    bool rocket = false;
+    if (p && cam::Mode() == 0x37) {
+        CWeapon& w = p->ActiveWeapon();
+        if (w.type == WEAPON_RLAUNCHER || w.type == WEAPON_RLAUNCHER_HS) {
+            saved = w.type;
+            w.type = 22;  // WEAPONTYPE_PISTOL: inside DrawCrossHairs' 3rd-person sight range
+            rocket = true;
+        }
+    }
+    g_origDrawCrossHairs();
+    if (rocket) ((CPed*)FindPlayerPed(-1))->ActiveWeapon().type = saved;
+}
+#endif
+
 // ------------------------------------------------------------------ module
 void Players::OnInstallHooks() {
     mem::HookFnShift<&HookPlayerProcessControl>(0x60EA90, &g_origProcessControl, "CPlayerPed::ProcessControl");
@@ -1332,6 +1428,23 @@ void Players::OnInstallHooks() {
 #else
     mem::RedirectCall(0x644A1A, (const void*)&PassengerDriveBy, &coopGame);
 #endif
+#ifdef _WIN64
+    {
+        uintptr_t fn = game::binding::Symbol("?ProcessPed@CTaskSimpleCarDrive@@UEAA_NPEAVCPed@@@Z");
+        if (fn) mem::Hook(fn, (void*)&HookSimpleCarDriveProcess, (void**)&g_origSimpleCarDriveProcess, "CTaskSimpleCarDrive::ProcessPed");
+        else LOGW("CTaskSimpleCarDrive::ProcessPed is missing from this build");
+        uintptr_t anim = game::binding::Symbol("?ProcessAnimGroups@CPlayerPed@@QEAAXXZ");
+        if (anim) mem::Hook(anim, (void*)&HookProcessAnimGroups, (void**)&g_origProcessAnimGroups, "CPlayerPed::ProcessAnimGroups");
+        else LOGW("CPlayerPed::ProcessAnimGroups is missing from this build");
+        uintptr_t cross = game::binding::Symbol("?DrawCrossHairs@CHud@@SAXXZ");
+        if (cross) mem::Hook(cross, (void*)&HookDrawCrossHairs, (void**)&g_origDrawCrossHairs, "CHud::DrawCrossHairs");
+        else LOGW("CHud::DrawCrossHairs is missing from this build");
+        if (!mem::RedirectCallInShift<&HookDriveByFire>("?FireGun@CTaskSimpleGangDriveBy@@QEAAXPEAVCPed@@@Z",
+                                                        "?Fire@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@1011@Z", 0,
+                                                        &g_origDriveByFire, "FireGun -> CWeapon::Fire"))
+            LOGW("CTaskSimpleGangDriveBy::FireGun -> CWeapon::Fire not redirected");
+    }
+#else
     mem::Nop(0x644A27, 28);  // the SMG slot holds a weapon with ammo (PassengerDriveBy checks the gun in hand)
     mem::Nop(0x644A69, 6);   // jne: the camera is MODE_TWOPLAYER_IN_CAR_AND_SHOOTING
     // the driver's: the cheat's flag read becomes DriverDriveBy, and its SMG slot test goes (DriverDriveBy keeps it for the cheat)
@@ -1373,6 +1486,7 @@ void Players::OnInstallHooks() {
     } else {
         LOGW("A skin's walk: unexpected bytes at 0x609A1F (another mod?), CJ's walk in any skin");
     }
+#endif
     mem::HookFnShift<&HookGangDriveByProcess>(0x62D3B0, &g_origGangDriveBy, "CTaskSimpleGangDriveBy::ProcessPed");
 #ifdef _WIN64
     if (!mem::RedirectCallInShift<&HookMouseCam>("?Process@CCam@@QEAAXXZ", "?Using3rdPersonMouseCam@CCam@@QEAA_NXZ", 0,

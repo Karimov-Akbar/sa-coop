@@ -241,3 +241,7 @@
 0x0071A0E0	?GetStringWidth@CFont@@SAMPEADEE@Z	# CFont::GetStringWidth
 0x0071A700	?PrintString@CFont@@SAXMMPEAD@Z	# CFont::PrintString
 0x0071A210	?RenderFontBuffer@CFont@@SAXXZ	# CFont::RenderFontBuffer
+0x005A5F70	?PutOnClothes@CClothesBuilder@@SAPEAURwTexture@@PEAU2@HIPEAH@Z	# CClothesBuilder::PutOnClothes (legacy GetTextureFromTxdAndLoadNextTxd)
+0x005A4220	?RequestTexture@CClothesBuilder@@SAHI@Z	# CClothesBuilder::RequestTexture (legacy RequestTxd)
+0x00710310	?someShittyCrash_afterCarBlownUp@@YA_NPEAVCStencilShadowObject@@AEBVCVector@@@Z	# CStencilShadows::RenderForObject
+0x00C0BBE8	?ms_apPedTypes@CPedType@@0PEAV1@EA	# CPedType::ms_apPedTypes pointer

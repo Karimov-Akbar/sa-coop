@@ -171,7 +171,13 @@ void __cdecl HookSprayTag(CEntity* tag, uint8_t alpha) {
 }
 
 // ---------------------------------------------------------------- pickups that appear in one game only
+#ifdef _WIN64
+// sa_modern takes CVector by pointer (RCX) and its remaining arguments in registers/stack as the MSVC x64 ABI lays them
+// out. The legacy 32-bit build passed the vector by value on the stack.
+using GenerateFn = int(__cdecl*)(const CVector*, uint32_t, uint8_t, uint32_t, uint32_t, bool, char*);
+#else
 using GenerateFn = int(__cdecl*)(float, float, float, uint32_t, int, uint32_t, uint32_t, int, char*);
+#endif
 GenerateFn g_origGenerate = nullptr;
 bool Announced(int type, int model) {
     if (g_applying || !flow::InSharedWorld() || !core::IsPlayerReady() || PlayerInFocus() != 0) return false;  // the remote
@@ -190,6 +196,26 @@ void SendCreate(uintptr_t p) {
     w.U8(Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "State", 0x1D)) & 2);  // empty
     Net().Send(proto::CH_RELIABLE, w);
 }
+#ifdef _WIN64
+int CallGenerate(float x, float y, float z, uint32_t model, uint8_t type, uint32_t ammo, uint32_t moneyPerDay, bool ping,
+                 char* message) {
+    CVector coors{x, y, z};
+    return g_origGenerate(&coors, model, type, ammo, moneyPerDay, ping, message);
+}
+int __cdecl HookGenerateNewOne(const CVector* coors, uint32_t model, uint8_t type, uint32_t ammo, uint32_t moneyPerDay,
+                               bool ping, char* message) {
+    int handle = g_origGenerate(coors, model, type, ammo, moneyPerDay, ping, message);
+    if (handle >= 0 && Announced(type & 0xFF, (int)model)) {
+        SendCreate(Pickup(handle & 0xFFFF));
+        g_announced.push_back(handle);
+    }
+    return handle;
+}
+#else
+int CallGenerate(float x, float y, float z, uint32_t model, uint8_t type, uint32_t ammo, uint32_t moneyPerDay, bool ping,
+                 char* message) {
+    return g_origGenerate(x, y, z, model, type, ammo, moneyPerDay, ping, message);
+}
 int __cdecl HookGenerateNewOne(float x, float y, float z, uint32_t model, int type, uint32_t ammo, uint32_t moneyPerDay,
                                int isEmpty, char* message) {
     int handle = g_origGenerate(x, y, z, model, type, ammo, moneyPerDay, isEmpty, message);
@@ -199,6 +225,7 @@ int __cdecl HookGenerateNewOne(float x, float y, float z, uint32_t model, int ty
     }
     return handle;
 }
+#endif
 
 // The host's courier script takes its package's pickup away (laid on the ground anew, or the courier's end): the
 // partners' copy goes as well. A mission's pickup stays there as before.
@@ -447,7 +474,7 @@ void HandleCreate(uint8_t from, Reader& r) {
         return;
     if (!IsModelLoaded(model)) RequestModel(model);
     g_applying = true;
-    g_origGenerate(pos[0] / 8.0f, pos[1] / 8.0f, pos[2] / 8.0f, (uint32_t)model, type, ammo, perDay, empty, nullptr);
+    CallGenerate(pos[0] / 8.0f, pos[1] / 8.0f, pos[2] / 8.0f, (uint32_t)model, type, ammo, perDay, empty, nullptr);
     g_applying = false;
     LOGD("Pickup (model %d, type %d) from player %d", model, type, from);
 }

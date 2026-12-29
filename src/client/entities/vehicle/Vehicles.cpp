@@ -151,6 +151,30 @@ void __cdecl HookSteerAICarWithPhysics(CVehicle* v) {
 
 // CHeli::HeliSearchLights (0xC1C990) has 4 places and CHeli::AddHeliSearchLight does not check: with the other game's
 // helicopters copied here a night chase can light more, and a 5th wrote over what follows the array
+#ifdef _WIN64
+// AddHeliSearchLight is inlined into CHeli::PreRender in sa_modern; wrap PreRender to cap the four search lights and
+// narrow a script's light once it is stored.
+using HeliPreRenderFn = void(__fastcall*)(void*);
+HeliPreRenderFn g_origHeliPreRender = nullptr;
+void __fastcall HookHeliPreRender(void* heli) {
+    uint32_t* count = (uint32_t*)game::binding::Symbol("?NumberOfSearchLights@CHeli@@2IA");
+    uint8_t* lights = (uint8_t*)game::binding::Symbol("?HeliSearchLights@CHeli@@2PAUHeliSearchLight@@A");
+    uint8_t* lightOn = heli ? &Field<uint8_t>(heli, GAME_FIELD_OFFSET("CHeli", "m_bSearchLightOn", 0xA11)) : nullptr;
+    uint32_t before = count ? *count : 0;
+    bool disabled = false;
+    if (count && lightOn && *count >= 4 && *lightOn) *lightOn = 0, disabled = true;
+    g_origHeliPreRender(heli);
+    if (disabled && lightOn) *lightOn = 1;
+    if (count && lights) {
+        for (uint32_t i = before; i < *count && i < 8; ++i) {
+            uint8_t* l = lights + (size_t)i * 0x4c;
+            if (std::fabs(Field<float>(l, 0x1c) - VehicleState::kScriptLight) < 0.001f)
+                Field<float>(l, 0x18) = std::min(Field<float>(l, 0x18), 5.0f);
+        }
+        if (*count > 4) *count = 4;
+    }
+}
+#else
 using AddSearchLightFn = void(__cdecl*)(const CVector&, const CVector&, float, float, uint32_t, uint8_t, uint8_t);
 AddSearchLightFn g_origAddSearchLight = nullptr;
 void __cdecl HookAddSearchLight(const CVector& from, const CVector& to, float radius, float power, uint32_t corona,
@@ -159,9 +183,23 @@ void __cdecl HookAddSearchLight(const CVector& from, const CVector& to, float ra
     if (std::fabs(power - VehicleState::kScriptLight) < 0.001f) radius = std::min(radius, 5.0f);
     if (Ref<uint32_t>(0xC1C96C) < 4) g_origAddSearchLight(from, to, radius, power, corona, clip, shadow);  // NumberOfSearchLights
 }
+#endif
 
 // The horn sounds for as long as the counter is up only in the player's own car (STATUS_PLAYER); in any other car the
 // audio plays a random honking pattern. A mirror honks while its owner's horn does, as the owner hears it.
+#ifdef _WIN64
+// GetHornState is inlined into UpdateParameters in sa_modern; override the horn state passed to the named PlayHornOrSiren.
+using PlayHornFn = void(__fastcall*)(void*, uint8_t, uint8_t, uint8_t, void*);
+PlayHornFn g_origPlayHorn = nullptr;
+void __fastcall HookPlayHorn(void* audio, uint8_t horn, uint8_t siren, uint8_t fast, void* params) {
+    if (!horn && Net().Online() && params) {
+        auto* v = Field<CVehicle*>(params, GAME_FIELD_OFFSET("cVehicleParams", "pVehicle", 0x10));
+        if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv) && nv->hasState &&
+            (nv->state.flags & VehicleState::F_HORN)) horn = 1;
+    }
+    g_origPlayHorn(audio, horn, siren, fast, params);
+}
+#else
 using HornStateFn = void(__fastcall*)(void*, void*, bool*, void*);
 HornStateFn g_origHornState = nullptr;
 void __fastcall HookGetHornState(void* audio, void* edx, bool* on, void* params) {
@@ -171,6 +209,7 @@ void __fastcall HookGetHornState(void* audio, void* edx, bool* on, void* params)
     if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv) && nv->hasState)
         *on = (nv->state.flags & VehicleState::F_HORN) != 0;
 }
+#endif
 
 // A mirror's status is the AI's (STATUS_PHYSICS), and for it CAutomobile::NitrousControl (0x6A3EA0) burns the nitro
 // by itself as soon as it is ready, with no pad asked: the copy of a car with a bottle burned it on its own, used its
@@ -202,8 +241,19 @@ static bool HasNitroBottle(CVehicle* v) {
 void Vehicles::OnInstallHooks() {
     mem::HookFnShift<&HookNitrousControl>(0x6A3EA0, &g_origNitrous, "CAutomobile::NitrousControl");
     mem::HookFn(0x437C20, &HookSteerAICarWithPhysics, &g_origSteerAI, "CCarCtrl::SteerAICarWithPhysics");
+#ifdef _WIN64
+    {
+        uintptr_t horn = game::binding::Symbol("?PlayHornOrSiren@CAEVehicleAudioEntity@@AEAAXEEEAEAVcVehicleParams@@@Z");
+        if (horn) mem::Hook(horn, (void*)&HookPlayHorn, (void**)&g_origPlayHorn, "CAEVehicleAudioEntity::PlayHornOrSiren");
+        else LOGW("CAEVehicleAudioEntity::PlayHornOrSiren is missing from this build");
+        uintptr_t heli = game::binding::Symbol("?PreRender@CHeli@@UEAAXXZ");
+        if (heli) mem::Hook(heli, (void*)&HookHeliPreRender, (void**)&g_origHeliPreRender, "CHeli::PreRender");
+        else LOGW("CHeli::PreRender is missing from this build");
+    }
+#else
     mem::HookFnShift<&HookGetHornState>(0x4F61E0, &g_origHornState, "CAEVehicleAudioEntity::GetHornState");
     mem::HookFn(0x6C45B0, &HookAddSearchLight, &g_origAddSearchLight, "CHeli::AddHeliSearchLight");
+#endif
     Net().SetHandler(proto::G_VEH_CREATE, [](uint8_t from, Reader& r) { Instance().HandleCreate(from, r); });
     Net().SetHandler(proto::G_VEH_REMOVE, [](uint8_t from, Reader& r) { Instance().HandleRemove(from, r); });
     Net().SetHandler(proto::G_VEH_SYNC, [](uint8_t from, Reader& r) { Instance().HandleSync(from, r); });

@@ -6114,6 +6114,34 @@ void HandleSide(uint8_t from, Reader& r) {
     }
 }
 
+// ---------------------------------------------------------------- command table wrappers (x64)
+#ifdef _WIN64
+using ScriptCommandHandler = int8_t(__fastcall*)(void*, int);
+ScriptCommandHandler g_origScriptCommandHandlers[27] = {};
+template <int N>
+int8_t __fastcall ScriptCommandHook(void* script, int command) {
+    return ScriptCommand(script, (void*)g_origScriptCommandHandlers[N], command);
+}
+ScriptCommandHandler const kScriptCommandHooks[27] = {
+    &ScriptCommandHook<0>,  &ScriptCommandHook<1>,  &ScriptCommandHook<2>,  &ScriptCommandHook<3>,
+    &ScriptCommandHook<4>,  &ScriptCommandHook<5>,  &ScriptCommandHook<6>,  &ScriptCommandHook<7>,
+    &ScriptCommandHook<8>,  &ScriptCommandHook<9>,  &ScriptCommandHook<10>, &ScriptCommandHook<11>,
+    &ScriptCommandHook<12>, &ScriptCommandHook<13>, &ScriptCommandHook<14>, &ScriptCommandHook<15>,
+    &ScriptCommandHook<16>, &ScriptCommandHook<17>, &ScriptCommandHook<18>, &ScriptCommandHook<19>,
+    &ScriptCommandHook<20>, &ScriptCommandHook<21>, &ScriptCommandHook<22>, &ScriptCommandHook<23>,
+    &ScriptCommandHook<24>, &ScriptCommandHook<25>, &ScriptCommandHook<26>};
+void InstallScriptCommandTable() {
+    uintptr_t table = game::binding::Symbol("?processCommandFuncs@?1??ProcessOneCommand@CRunningScript@@QEAACXZ@4PAP82@EAACH@ZA");
+    if (!table) return LOGW("Script commands: processCommandFuncs is missing from this build");
+    auto** entries = (void**)table;
+    for (int i = 0; i < 27; ++i) {
+        g_origScriptCommandHandlers[i] = (ScriptCommandHandler)entries[i];
+        entries[i] = (void*)kScriptCommandHooks[i];
+    }
+    LOGI("Script commands: 27 handler table entries wrapped");
+}
+#endif
+
 // ---------------------------------------------------------------- module
 void SendWait(bool waiting, bool goal = false) {
     Writer w(proto::G_MISSION_WAIT);
@@ -6186,7 +6214,11 @@ public:
         mem::HookFn(0x69F2B0, &HookBig, &g_origBig, "CMessages::AddBigMessage");
         mem::HookFn(0x69F370, &HookBigQ, &g_origBigQ, "CMessages::AddBigMessageQ");
         mem::HookFn(0x69E5F0, &HookBigNum, &g_origBigNum, "CMessages::AddBigMessageWithNumber");
+#ifdef _WIN64
+        LOGI("CMessages::AddBigMessageWithNumberQ is not emitted in sa_modern (no callers)");
+#else
         mem::HookFn(0x69E6E0, &HookBigQNum, &g_origBigQNum, "CMessages::AddBigMessageWithNumberQ");
+#endif
         mem::HookFn(0x69DCD0, &HookClear, &g_origClear, "CMessages::ClearMessages");
         mem::HookFn(0x69DD30, &HookClearSmall, &g_origClearSmall, "CMessages::ClearSmallMessagesOnly");
         mem::HookFn(0x485E00, &HookHighlight, &g_origHighlight, "CTheScripts::HighlightImportantArea");
@@ -6256,6 +6288,10 @@ public:
         // The scripts' commands: CRunningScript::Process reads each one and calls its handler itself (ProcessOneCommand,
         // 0x469EB0, has no caller in 1.0 US: a hook on it saw only this mod's own commands, never a mission's). Its call
         // (push ecx; mov ecx, esi; call edx; test al, al) goes through the stub; CLEO changes only the table's address.
+#ifdef _WIN64
+        InstallScriptCommandTable();
+        mem::HookFnShift<&HookScriptVariable>(0x464790, &g_origScriptVariable, "CRunningScript::GetPointerToScriptVariable");
+#else
         static const uint8_t kHandlerCall[] = {0x51, 0x8B, 0xCE, 0xFF, 0xD2, 0x84, 0xC0};
         if (mem::Check(0x469FF2, kHandlerCall, sizeof kHandlerCall)) {
             uint8_t call[sizeof kHandlerCall] = {0xE8, 0, 0, 0, 0, 0x90, 0x90};
@@ -6267,6 +6303,7 @@ public:
         } else {
             LOGW("Script commands: unexpected bytes at 0x469FF2 (another mod?), the mission's commands are not watched");
         }
+#endif
         Net().SetHandler(proto::G_FADE, &HandleScreen);
         Net().SetHandler(proto::G_ONSCREEN, &HandleOnscreen);
         Net().SetHandler(proto::G_MISSION_START, &HandleMissionStart);

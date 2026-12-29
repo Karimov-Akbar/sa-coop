@@ -810,6 +810,17 @@ void __fastcall HookKnockOffReport(void* ev, void* edx, CPed* p) {  // CEventKno
     if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pDraggingPed", 0x30)))) g_origKnockOffReport(ev, edx, p);
 }
 
+#ifdef _WIN64
+// StartAnim is inlined into ProcessPed in sa_modern; wrap ProcessPed for the same wanted suppression.
+using DiveProcFn = bool(__fastcall*)(void*, CPed*);
+DiveProcFn g_origDiveProc = nullptr;
+bool __fastcall HookEvasiveDiveProc(void* task, CPed* ped) {
+    if (!ByCopy(Field<CEntity*>(task, GAME_FIELD_OFFSET("CTaskSimpleEvasiveDive", "m_pTargetVehicle", 0x08))))
+        return g_origDiveProc(task, ped);
+    KeepWanted keep;
+    return g_origDiveProc(task, ped);
+}
+#else
 using DiveFn = void(__fastcall*)(void*, void*, CPed*);
 DiveFn g_origDive = nullptr;
 void __fastcall HookEvasiveDive(void* task, void* edx, CPed* ped) {  // the car it dives from (+0x08)
@@ -817,6 +828,7 @@ void __fastcall HookEvasiveDive(void* task, void* edx, CPed* ped) {  // the car 
     KeepWanted keep;  // RegisterCrime_Immediately: no event to drop
     g_origDive(task, edx, ped);
 }
+#endif
 
 class Damage : public Module {
 public:
@@ -837,7 +849,15 @@ public:
         mem::HookFnShift<&HookDamageReport>(0x4B3440, &g_origDamageReport, "CEventDamage::ReportCriminalEvent");
         mem::HookFnShift<&HookVehDamageReport>(0x4B50B0, &g_origVehDamageReport, "CEventVehicleDamage::ReportCriminalEvent");
         mem::HookFnShift<&HookKnockOffReport>(0x4B4E80, &g_origKnockOffReport, "CEventKnockOffBike::ReportCriminalEvent");
+#ifdef _WIN64
+        {
+            uintptr_t fn = game::binding::Symbol("?ProcessPed@CTaskSimpleEvasiveDive@@UEAA_NPEAVCPed@@@Z");
+            if (fn) mem::Hook(fn, (void*)&HookEvasiveDiveProc, (void**)&g_origDiveProc, "CTaskSimpleEvasiveDive::ProcessPed");
+            else LOGW("CTaskSimpleEvasiveDive::ProcessPed is missing from this build");
+        }
+#else
         mem::HookFnShift<&HookEvasiveDive>(0x655F20, &g_origDive, "CTaskSimpleEvasiveDive::StartAnim");
+#endif
         Net().SetHandler(proto::G_DAMAGE, &HandleDamage);
         Net().SetHandler(proto::G_STEALTH, &HandleStealth);
     }
