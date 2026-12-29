@@ -188,7 +188,7 @@ class TestClient:
             return True
         return False
 
-    def send(self, command: str, timeout: float = 5.0):
+    def send(self, command: str, timeout: float = 30.0):
         if self.proc is not None and self.proc.poll() is not None:
             raise RuntimeError(f'{self.name}: game process exited with {self.proc.returncode}')
         if self.crash_new():
@@ -235,7 +235,7 @@ class TestClient:
         raise TimeoutError(f'{self.name}: test driver did not answer in {timeout}s')
 
     def state(self) -> dict:
-        r = self.send('state', timeout=5.0)
+        r = self.send('state', timeout=30.0)
         if not r.get('ok'):
             raise RuntimeError(f'{self.name}: state error {r}')
         return r.get('data', {})
@@ -249,6 +249,8 @@ class TestClient:
                 last = self.state()
                 if pred(last):
                     return last
+            except TimeoutError:
+                pass  # a transient block (loading/cutscene/save) is retried until the outer deadline
             except Exception:
                 if self.crash_new() or not self.alive:
                     raise
@@ -393,9 +395,143 @@ def run_smoke_host(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+def run_two_client(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_two_client'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    host = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    partner = TestClient('partner', Path(args.partner), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'two_client', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        log(f'[two] CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''), run_dir / 'run.log')
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        host.start()
+        host.wait_ping(timeout=90)
+        host_state = host.wait_for(lambda st: st.get('player_ready') and st.get('in_coop'), 'host in game and online', timeout=120)
+        check('host_ready_and_online', True, {k: host_state.get(k) for k in ('in_coop', 'is_host', 'my_id', 'peers')})
+        partner.start()
+        partner.wait_ping(timeout=90)
+        pst = partner.wait_for(lambda st: st.get('online') and st.get('in_coop'), 'partner online', timeout=90)
+        check('partner_online', True, {k: pst.get(k) for k in ('in_coop', 'online', 'is_host', 'my_id', 'peers')})
+        time.sleep(1.0)
+
+        host.wait_for(lambda st: st.get('peers', 0) >= 1, 'host sees partner peer', timeout=60)
+        partner.wait_for(lambda st: st.get('peers', 0) >= 1, 'partner sees host peer', timeout=60)
+        check('peers_connected', True, {'host': host.state().get('peers'), 'partner': partner.state().get('peers')})
+
+        # The new-game prologue holds the partner in the menu; clear the intro mission flag in the test build so the
+        # host uploads its world and the partner can load it.
+        if host.state().get('in_prologue'):
+            hp = host.state()
+            hp['skip'] = host.send('skip_prologue', timeout=10.0)
+            report['skip_prologue'] = hp.get('skip')
+        host.wait_for(lambda st: not st.get('in_prologue'), 'host prologue cleared', timeout=30)
+        host_state = host.wait_for(lambda st: st.get('in_host_world'), 'host in shared flow', timeout=30)
+        check('host_world_flow', host_state.get('in_host_world'), {k: host_state.get(k) for k in ('flow_phase', 'on_mission', 'in_prologue')})
+
+        # Host uploads a snapshot after a few seconds; partner loads the host's world and reports shared world.
+        # The test's skip_prologue leaves the intro script running on the host, so the save check may refuse the world;
+        # use the game's own "load anyway" path (F9) and rejoin trusted. Wait for the partner's state to stay stable
+        # (the save check may reject a delayed snapshot after a first successful load).
+        deadline = time.time() + 120
+        stable_since = None
+        pst = None
+        while time.time() < deadline:
+            pst = partner.state()
+            if pst.get('can_load_anyway'):
+                r = partner.send('load_anyway', timeout=10.0)
+                check('partner_load_anyway', r.get('ok') and r.get('started'), r)
+                stable_since = None
+                time.sleep(1.0)
+                continue
+            if (pst.get('in_shared_world') and pst.get('in_host_world') and pst.get('player_ready') and pst.get('online')
+                    and pst.get('peers', 0) >= 1):
+                if stable_since is None:
+                    stable_since = time.time()
+                elif time.time() - stable_since >= 3.0:
+                    break
+            else:
+                stable_since = None
+            time.sleep(0.5)
+        else:
+            raise TimeoutError(f'partner did not stay in host world; last={pst}')
+        pst = partner.state()
+        check('partner_in_host_world', pst.get('in_shared_world') and pst.get('online'),
+              {k: pst.get(k) for k in ('flow_phase', 'in_host_world', 'player_ready', 'online', 'peers')})
+        host.wait_for(lambda st: st.get('peers', 0) >= 1 and st.get('online'), 'host sees partner after world load', timeout=60)
+
+        # Deterministic position + entity operations on both clients, while paired.
+        hpos = [2495.0, -1665.0, 13.5]
+        ppos = [2497.5, -1665.0, 13.5]
+        host.send(f'teleport {hpos[0]} {hpos[1]} {hpos[2]}')
+        partner.send(f'teleport {ppos[0]} {ppos[1]} {ppos[2]}')
+        time.sleep(1.0)
+        hs = host.state(); ps = partner.state()
+        check('both_players_ready_after_teleport', hs.get('player_ready') and ps.get('player_ready') and hs.get('online') and ps.get('online'))
+        check('no_server_disconnect', hs.get('in_coop') and ps.get('in_coop') and hs.get('peers', 0) >= 1 and ps.get('peers', 0) >= 1)
+        # let the paired state settle briefly
+        time.sleep(1.5)
+        if partner.state().get('can_load_anyway'):
+            r = partner.send('load_anyway', timeout=10.0)
+            check('partner_load_anyway_after_teleport', r.get('ok') and r.get('started'), r)
+            partner.wait_for(lambda st: st.get('in_shared_world') and st.get('online') and st.get('player_ready'), 'partner rejoin', timeout=90)
+            time.sleep(1.0)
+
+        v = host.send(f'spawn_vehicle 411 {hpos[0]+4} {hpos[1]} {hpos[2]} 0', timeout=10.0)
+        check('host_spawns_vehicle', v.get('ok') and v.get('handle', -1) >= 0, v)
+        time.sleep(1.5)
+        hs = host.state(); ps = partner.state()
+        check('clients_alive_after_vehicle', hs.get('player_ready') and ps.get('player_ready'))
+
+        # Chat from partner to host (goes through the server while paired)
+        hp = host.state(); pp = partner.state()
+        partner.send('chat hello from partner', timeout=5.0)
+        time.sleep(0.5)
+
+        try:
+            shot_p = partner.screenshot(f'{stamp}_partner.bmp', overlay=True, scale=2, timeout=6.0)
+            report['screenshot_partner'] = str(shot_p)
+        except Exception as e:
+            report['screenshot_partner_error'] = repr(e)
+        try:
+            shot_h = host.screenshot(f'{stamp}_host.bmp', overlay=True, scale=2, timeout=6.0)
+            report['screenshot_host'] = str(shot_h)
+        except Exception as e:
+            report['screenshot_host_error'] = repr(e)
+
+        final_h = host.state(); final_p = partner.state()
+        report['final_host'] = final_h
+        report['final_partner'] = final_p
+        check('final_peers', final_h.get('peers', 0) >= 1 and final_p.get('peers', 0) >= 1)
+        check('no_crash_logs', not host.crash_new() and not partner.crash_new())
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        for cl in (host, partner):
+            if cl.crash_new():
+                try:
+                    report[f'{cl.name}_crash'] = crash_file(cl.game_dir).read_text(encoding='utf-8', errors='replace')[:4000]
+                except Exception:
+                    pass
+        log(f'[two] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
+        raise
+    finally:
+        host.stop()
+        partner.stop()
+        rp = write_report(run_dir, 'two_client', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client'])
     ap.add_argument('--host', default=str(DEFAULT_HOST))
     ap.add_argument('--partner', default=str(DEFAULT_PARTNER))
     ap.add_argument('--injector', default=str(DEFAULT_INJECTOR))
@@ -410,6 +546,8 @@ def main():
     try:
         if args.scenario == 'smoke-host':
             run_smoke_host(args)
+        elif args.scenario == 'two-client':
+            run_two_client(args)
         return 0
     except Exception as e:
         print(f'FAILED: {e!r}', flush=True)

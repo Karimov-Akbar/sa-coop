@@ -15,6 +15,7 @@
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
 #include "entities/player/Players.h"
+#include "entities/session/Flow.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/config/Config.h"
 #include "shared/game/Game.h"
@@ -199,6 +200,12 @@ std::string StateJson() {
       << ",\"renderer_failed\":" << (gfx.Failed() ? "true" : "false")
       << ",\"screen_w\":" << (int)gfx.Width()
       << ",\"screen_h\":" << (int)gfx.Height()
+      << ",\"flow_phase\":" << (int)flow::GetPhase()
+      << ",\"in_host_world\":" << (flow::InHostWorld() ? "true" : "false")
+      << ",\"in_shared_world\":" << (flow::InSharedWorld() ? "true" : "false")
+      << ",\"host_world_loading\":" << (flow::HostWorldLoading() ? "true" : "false")
+      << ",\"is_follower\":" << (flow::IsFollower() ? "true" : "false")
+      << ",\"can_load_anyway\":" << (flow::CanLoadAnyway() ? "true" : "false")
       << ",\"ped_handle\":" << pedHandle
       << ",\"x\":" << x << ",\"y\":" << y << ",\"z\":" << z
       << ",\"health\":" << health << ",\"armour\":" << armour << ",\"heading\":" << heading
@@ -231,7 +238,30 @@ std::string Exec(const std::string& raw) {
 
     if (cmd == "ping") return "{\"ok\":true,\"pong\":true}";
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help new_game load_save pad_reset pad_set pad_clear teleport give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped spawn_object screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help new_game load_save skip_prologue pad_reset pad_set pad_clear teleport give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped spawn_object screenshot chat quit\"}";
+    if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
+        int cleared = 0;
+        uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
+        void* sc = scriptsPtr ? *reinterpret_cast<void**>(scriptsPtr) : nullptr;
+        for (int guard = 0; sc && guard < 512; ++guard) {
+            const char* label = game::ScriptLabel(sc);
+            if (label && _strnicmp(label, "intro", 5) == 0) {
+                game::Field<uint8_t>(sc, GAME_FIELD_OFFSET("CRunningScript", "ThisMustBeTheOnlyMissionRunning", 0xDC)) = 0;
+                ++cleared;
+            }
+            void* next = game::ScriptNext(sc);
+            if (next == sc) break;
+            sc = next;
+        }
+        game::Ref<int32_t>(0xA476AC) = 0;  // CTheScripts::OnAMissionFlag
+        LOGI("testbot: skipped prologue (cleared %d intro script flag(s))", cleared);
+        return std::string("{\"ok\":true,\"cleared\":") + std::to_string(cleared) + "}";
+    }
+    if (cmd == "load_anyway") {  // test only: repeat the join trusting the host's world (F9 "load anyway")
+        bool can = flow::CanLoadAnyway();
+        if (can) flow::LoadAnyway();
+        return std::string("{\"ok\":true,\"started\":") + (can ? "true" : "false") + "}";
+    }
     if (cmd == "new_game") { bool r = StartNewGame(); return std::string("{\"ok\":true,\"result\":") + (r ? "true" : "false") + "}"; }
     if (cmd == "load_save") {
         std::string slot;
@@ -357,9 +387,10 @@ void TestBotFrame() {
     ++g_frames;
     if (GetFileAttributesW(g_cmd.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     std::string req;
-    bool ok = ReadFileAll(g_cmd, req);
+    if (!ReadFileAll(g_cmd, req)) return;  // leave it for the next frame (a transient sharing violation)
+    if (req.empty()) return;
     DeleteFileW(g_cmd.c_str());
-    if (!ok) return;
+    AppendLog(std::to_string(g_frames) + " begin " + Trim(req).substr(0, 120));
     std::string resp;
     try { resp = Exec(req); }
     catch (...) { resp = ErrorJson("exception in command"); }
