@@ -157,7 +157,7 @@ bool Cmd::Run() {
     memset(g_script, 0, sizeof(g_script));
     CallMethod<kRunningScriptInit>(reinterpret_cast<void*>(g_script));
     memcpy(g_script + GAME_FIELD_OFFSET("CRunningScript", "ScriptName", 0x08), "coop", 5);
-    Field<uint8_t>(g_script, GAME_FIELD_OFFSET("CRunningScript", "IsThisAMissionScript", 0xDC)) = g_asMission ? 1 : 0;
+    Field<uint8_t>(g_script, GAME_FIELD_OFFSET("CRunningScript", "IsThisAMissionScript", 0xC6)) = g_asMission ? 1 : 0;
 #ifndef _WIN64
     g_script[kOffUseMissionCleanup] = 0;
 #endif
