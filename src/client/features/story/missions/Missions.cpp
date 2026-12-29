@@ -7205,6 +7205,8 @@ extern "C" bool CoopTestScriptArrayGuard() {
     memcpy(slot, saved.data(), saved.size());
     return ok;
 }
+#elif defined(COOP_TESTBOT)
+extern "C" void* CoopStartScriptProbe() { return nullptr; }
 #endif
 
 }  // namespace coop
