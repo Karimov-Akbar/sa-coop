@@ -91,9 +91,10 @@ std::wstring ExeVersion(const std::wstring& file) {
     return std::wstring(text, wcsnlen(text, len));
 }
 
-Check Inspect(const std::wstring& dir) {
+Check Inspect(const std::wstring& given) {
     Check c;
-    if (dir.empty()) return c;
+    if (given.empty()) return c;
+    const std::wstring dir = WithSlash(given);
     c.files = FileExists(dir + L"models\\gta3.img");
     for (const wchar_t* name : {L"gta_sa.exe", L"gta-sa.exe"})
         if (FileExists(dir + name)) {

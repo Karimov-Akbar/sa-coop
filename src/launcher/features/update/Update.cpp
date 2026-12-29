@@ -353,6 +353,25 @@ void Cancel() { g_cancel = true; }
 
 void HoldAuto() { g_autoHeld = true; }
 
+bool ApplyForTest(const std::wstring& dir, const std::string& url, uint64_t zipSize, const std::string& version,
+                  std::string& error) {
+    std::wstring target = dir;
+    if (!target.empty() && target.back() != L'\\' && target.back() != L'/') target += L'\\';
+    release::Release rel;
+    rel.version = version;
+    rel.zipUrl = url;
+    rel.zipSize = zipSize;
+    g_cancel = false;
+    g_working = false;
+    Change([version](Status& s) { s = Status{}; s.phase = Phase::Working; s.latest = version; });
+    Work(target, rel, true);
+    task::RunPosted();
+    Status s = Get();
+    if (s.phase == Phase::Done) return true;
+    error = WideToUtf8(s.error);
+    return false;
+}
+
 void Tidy() {
     std::vector<std::wstring> dirs{paths::Exe()};
     if (const std::wstring& dir = game::CurrentDir(); !dir.empty()) dirs.push_back(dir), dirs.push_back(game::CoopDir(dir));

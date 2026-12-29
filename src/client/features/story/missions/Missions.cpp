@@ -7149,6 +7149,34 @@ bool AtMissionMarker() {
 }
 
 #if defined(COOP_TESTBOT) && defined(_WIN64)
+extern "C" void* CoopStartScriptProbe() {
+    using StartNewScriptFn = void* (*)(uint8_t*);
+    static const StartNewScriptFn start = reinterpret_cast<StartNewScriptFn>(
+        game::binding::Symbol("?StartNewScript@CTheScripts@@SAPEAVCRunningScript@@PEAE@Z"));
+    if (!start) return nullptr;
+    std::vector<uint8_t> code;
+    auto i32 = [&](uint8_t type, int32_t v) {
+        code.push_back(type);
+        for (int i = 0; i < 4; ++i) code.push_back((uint8_t)((uint32_t)v >> (8 * i)));
+    };
+    auto flt = [&](float v) { int32_t bits; memcpy(&bits, &v, 4); i32(6, bits); };
+    auto localVar = [&](uint16_t idx) { code.push_back(3); code.push_back((uint8_t)idx); code.push_back((uint8_t)(idx >> 8)); };
+    code.push_back(0x01); code.push_back(0x00); i32(1, 300);          // WAIT 300
+    code.push_back(0xA5); code.push_back(0x00); i32(1, 541);         // CREATE_CAR 541 at 2505,-1660,13.5 -> local 0
+    flt(2505.0f); flt(-1660.0f); flt(13.5f); localVar(0);
+    code.push_back(0x01); code.push_back(0x00); i32(1, 700);          // WAIT 700
+    code.push_back(0xA6); code.push_back(0x00); localVar(0);         // DELETE_CAR local 0
+    code.push_back(0x01); code.push_back(0x00); i32(1, 300);          // WAIT 300
+    code.push_back(0x4E); code.push_back(0x00);                       // TERMINATE_THIS_SCRIPT
+    static std::vector<uint8_t> storage;
+    storage = std::move(code);
+    void* script = start(storage.data());
+    if (!script) return nullptr;
+    game::Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "IsThisAMissionScript", 0xC6)) = 1;
+    memcpy(game::Field<char[8]>(script, GAME_FIELD_OFFSET("CRunningScript", "ScriptName", 0x08)), "cooptest", 8);
+    return script;
+}
+
 extern "C" bool CoopTestScriptArrayGuard() {
     const uintptr_t scriptsArray = game::ResolveKey(kScriptsArray);
     if (!scriptsArray) return false;

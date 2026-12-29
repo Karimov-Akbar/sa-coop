@@ -120,6 +120,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         WriteFileBytes(out, text.data(), text.size(), false);
         return err.empty() ? 0 : 1;
     }
+    // Test hook: --update-test <url> <zip-size> <version> <dir> [out.txt] runs one archive through the normal update
+    // path (download ranges, CRC, file writes, obsolete manifest cleanup, loader rules) and writes "ok" or the error.
+    if (argc >= 6 && wcscmp(argv[1], L"--update-test") == 0) {
+        std::string error;
+        const uint64_t size = _wcstoui64(argv[3], nullptr, 10);
+        bool ok = update::ApplyForTest(argv[5], WideToUtf8(argv[2]), size, WideToUtf8(argv[4]), error);
+        std::string text = ok ? "ok\n" : "error: " + error + "\n";
+        std::wstring out = argc >= 7 ? argv[6] : paths::Data() + L"update-test.txt";
+        WriteFileBytes(out, text.data(), text.size(), false);
+        return ok ? 0 : 1;
+    }
     bool shot = argc > 1 && wcscmp(argv[1], L"--shot") == 0;
     i18n::Use(i18n::OfSystem(GetUserDefaultUILanguage()));  // until a game folder says its own
 

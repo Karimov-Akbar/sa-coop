@@ -1214,6 +1214,66 @@ def run_cross_target(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+def run_mission_playthrough(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_mission_playthrough'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'mission_playthrough', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        c.start(); c.wait_ping(timeout=90)
+        c.wait_for(lambda s: s.get('player_ready'), 'player ready', timeout=120)
+        clear_prologue(c)
+        home = [2495.0, -1665.0, 13.5]
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        r = c.send('start_script_probe')
+        check('mission_script_started', r.get('ok') and r.get('started'), r)
+        st = c.wait_for(lambda s: s.get('probe_script_active'), 'probe script active', timeout=5)
+        check('mission_script_in_active_list', st.get('probe_script_active'))
+        deadline = time.time() + 8
+        spawned = {'count': 0}
+        while time.time() < deadline:
+            spawned = c.send('find_vehicle 541 2505 -1660 15')
+            if spawned.get('count', 0) >= 1:
+                break
+            time.sleep(0.25)
+        check('mission_script_spawned_car', spawned.get('count', 0) >= 1, spawned)
+        deadline = time.time() + 8
+        gone = None
+        while time.time() < deadline:
+            st = c.state()
+            if not st.get('probe_script_active'):
+                gone = st
+                break
+            time.sleep(0.25)
+        check('mission_script_terminated', gone is not None and not gone.get('probe_script_active'))
+        time.sleep(0.3)
+        after = c.send('find_vehicle 541 2505 -1660 15')
+        check('mission_script_deleted_car', after.get('count', 0) == 0, after)
+        check('mission_playthrough_no_crash', c.alive and not c.crash_new())
+        report['final_state'] = c.state()
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        raise
+    finally:
+        report['coverage'] = c.coverage()
+        c.stop()
+        rp = write_report(run_dir, 'mission_playthrough', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def run_cutscene_skin(args):
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     run_dir = RUNS_DIR / f'{stamp}_cutscene_skin'
@@ -1656,7 +1716,7 @@ def collect_coverage(cov_dir: Path, dll: Path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'cutscene-skin', 'fuzz-host', 'legacy-smoke', 'legacy-features', 'suite'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'cutscene-skin', 'mission-playthrough', 'fuzz-host', 'legacy-smoke', 'legacy-features', 'suite'])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--steps', type=int, default=25)
     ap.add_argument('--strict', action='store_true')
@@ -1699,6 +1759,8 @@ def main():
             run_save_load(args)
         elif args.scenario == 'cutscene-skin':
             run_cutscene_skin(args)
+        elif args.scenario == 'mission-playthrough':
+            run_mission_playthrough(args)
         elif args.scenario == 'fuzz-host':
             run_fuzz_host(args)
         elif args.scenario == 'legacy-smoke':
@@ -1706,7 +1768,7 @@ def main():
         elif args.scenario == 'legacy-features':
             run_legacy_features(args)
         elif args.scenario == 'suite':
-            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'cutscene-skin'):
+            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'cutscene-skin', 'mission-playthrough'):
                 print(f'=== scenario {name} ===', flush=True)
                 if name == 'smoke-host': run_smoke_host(args)
                 elif name == 'feature-host': run_feature_host(args)
@@ -1716,6 +1778,7 @@ def main():
                 elif name == 'cross-target': run_cross_target(args)
                 elif name == 'save-load': run_save_load(args)
                 elif name == 'cutscene-skin': run_cutscene_skin(args)
+                elif name == 'mission-playthrough': run_mission_playthrough(args)
             for seed in (args.seed, args.seed + 1):
                 print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
                 args.seed = seed

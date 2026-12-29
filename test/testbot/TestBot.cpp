@@ -29,6 +29,7 @@
 #ifdef _WIN64
 extern "C" bool CoopTestScriptArrayGuard();
 #endif
+extern "C" void* CoopStartScriptProbe();
 #ifdef COOP_COVERAGE
 extern "C" int __llvm_profile_write_file(void);
 #endif
@@ -58,6 +59,8 @@ std::wstring g_dir;
 std::wstring g_cmd, g_res, g_resTmp, g_log;
 uint64_t g_frames = 0;
 uint64_t g_overlays = 0;
+void* g_probeScript = nullptr;
+std::vector<uint8_t> g_probeCode;
 bool g_padActive = false;
 int16_t g_padValues[sizeof(kPadFields) / sizeof(kPadFields[0])] = {};
 bool g_init = false;
@@ -271,6 +274,13 @@ std::string AudioProbeJson() {
 }
 #endif
 
+bool ProbeScriptActive() {
+    if (!g_probeScript) return false;
+    for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::ScriptNext(s))
+        if (s == g_probeScript) return true;
+    return false;
+}
+
 std::string StateJson() {
     game::CPlayerPed* p = game::FindPlayerPed(0);
     game::CVehicle* veh = nullptr;
@@ -338,6 +348,7 @@ std::string StateJson() {
       << ",\"restarting\":" << (IsRestarting() ? "true" : "false")
       << ",\"in_prologue\":" << (InPrologue() ? "true" : "false")
       << ",\"on_mission\":" << (IsOnMission() ? "true" : "false")
+      << ",\"probe_script_active\":" << (ProbeScriptActive() ? "true" : "false")
       << ",\"in_coop\":" << (IsInCoopSession() ? "true" : "false")
       << ",\"online\":" << (online ? "true" : "false")
       << ",\"is_host\":" << (Net().IsHost() ? "true" : "false")
@@ -425,6 +436,11 @@ std::string Exec(const std::string& raw) {
         bool set = model > 0 && p && Players::SetModel(p, model);
         return std::string("{\"ok\":true,\"skin\":\"") + JsonEscape(Cfg().skin) + "\",\"set\":" + (set ? "true" : "false") + "}";
     }
+    if (cmd == "start_script_probe") {
+        void* script = CoopStartScriptProbe();
+        g_probeScript = script;
+        return std::string("{\"ok\":true,\"started\":") + (script ? "true" : "false") + "}";
+    }
     if (cmd == "load_cutscene") {
         auto a = positional();
         if (a.empty()) return ErrorJson("load_cutscene needs name");
@@ -441,7 +457,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard set_skin load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);

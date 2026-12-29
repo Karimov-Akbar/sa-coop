@@ -31,5 +31,8 @@ void HoldAuto();
 void Tidy();
 Status Get();
 bool Working();
+// Test hook (--update-test): applies one archive URL synchronously through the same install/update path.
+bool ApplyForTest(const std::wstring& dir, const std::string& url, uint64_t zipSize, const std::string& version,
+                  std::string& error);
 
 }  // namespace coop::launcher::update
