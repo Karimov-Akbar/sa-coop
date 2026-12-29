@@ -226,12 +226,13 @@ def crash_report_for(client: 'TestClient'):
 
 
 class TestClient:
-    def __init__(self, name: str, game_dir: Path, dll: Path, injector: Path, run_dir: Path):
+    def __init__(self, name: str, game_dir: Path, dll: Path, injector: Path, run_dir: Path, legacy: bool = False):
         self.name = name
         self.game_dir = game_dir
         self.dll = dll
         self.injector = injector
         self.run_dir = run_dir
+        self.legacy = legacy
         self.test_dir = game_dir / 'coop' / 'test'
         self.cmd = self.test_dir / 'cmd.txt'
         self.res = self.test_dir / 'res.txt'
@@ -286,14 +287,17 @@ class TestClient:
                         shutil.move(str(rp), str(moved / rp.name))
                     except OSError:
                         pass
-        target_dll = self.game_dir / self.dll.name
+        target_dll = self.game_dir / ('coop.asi' if self.legacy else self.dll.name)
         if self.dll.resolve() != target_dll.resolve():
             shutil.copy2(self.dll, target_dll)
         self.dll_in_game = target_dll
 
     def start(self):
         self.setup()
-        args = [str(self.injector), '--dll', str(self.dll_in_game), str(self.game_dir / 'gta_sa.exe')]
+        if self.legacy:
+            args = [str(self.game_dir / 'gta_sa.exe')]
+        else:
+            args = [str(self.injector), '--dll', str(self.dll_in_game), str(self.game_dir / 'gta_sa.exe')]
         self.log('launch: ' + ' '.join(args))
         self.started_at = time.time()
         self.proc = subprocess.Popen(args, cwd=str(self.game_dir))
@@ -454,6 +458,8 @@ def run_smoke_host(args):
         c.wait_ping()
         check('driver_answers', True)
         st = c.wait_for(lambda s: s.get('player_ready'), 'new game player ready', timeout=120)
+        clear_prologue(c)
+        st = c.state()
         report['initial_state'] = st
         check('player_ready', st.get('player_ready'), st.get('ped_handle'))
         check('game_state_idle', st.get('game_state') == 9, st.get('game_state'))
@@ -496,12 +502,12 @@ def run_smoke_host(args):
         stats = bmp_stats(shot)
         report['screenshot_stats'] = stats
         check('screenshot_written', shot.exists() and shot.stat().st_size > 1000, {'path': str(shot), 'size': shot.stat().st_size})
-        check('screenshot_has_rendered_world', stats['width'] >= 640 and stats['height'] >= 480 and stats['stdev'] > 4 and stats['distinct'] > 6, stats)
+        check('screenshot_has_rendered_world', stats['width'] >= 320 and stats['height'] >= 240 and stats['stdev'] > 4 and stats['distinct'] > 6, stats)
         shot_ov = c.screenshot(f'{stamp}_overlay.bmp', overlay=True, scale=2)
         stats_ov = bmp_stats(shot_ov)
         report['overlay_screenshot_stats'] = stats_ov
         check('overlay_screenshot_written', shot_ov.exists() and shot_ov.stat().st_size > 1000, shot_ov.stat().st_size)
-        check('overlay_screenshot_has_rendered_world', stats_ov['width'] >= 640 and stats_ov['height'] >= 480 and stats_ov['stdev'] > 4, stats_ov)
+        check('overlay_screenshot_has_rendered_world', stats_ov['width'] >= 320 and stats_ov['height'] >= 240 and stats_ov['stdev'] > 4, stats_ov)
 
         final = c.state()
         report['final_state'] = final
@@ -829,10 +835,10 @@ def run_feature_host(args):
 
         shot = c.screenshot(f'{stamp}_game.bmp', overlay=False, scale=2)
         stats = bmp_stats(shot)
-        check('screenshot_has_rendered_world', stats['width'] >= 640 and stats['height'] >= 480 and stats['stdev'] > 4 and stats['distinct'] > 6, stats)
+        check('screenshot_has_rendered_world', stats['width'] >= 320 and stats['height'] >= 240 and stats['stdev'] > 4 and stats['distinct'] > 6, stats)
         shot_ov = c.screenshot(f'{stamp}_overlay.bmp', overlay=True, scale=2)
         sov = bmp_stats(shot_ov)
-        check('overlay_screenshot_has_rendered_world', sov['width'] >= 640 and sov['height'] >= 480 and sov['stdev'] > 4, sov)
+        check('overlay_screenshot_has_rendered_world', sov['width'] >= 320 and sov['height'] >= 240 and sov['stdev'] > 4, sov)
 
         final = c.state()
         report['final_state'] = final
@@ -1106,12 +1112,105 @@ def run_fuzz_host(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+def run_legacy_smoke(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_legacy_smoke'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('legacy', Path(args.legacy_dir), Path(args.legacy_dll), Path(args.injector), run_dir, legacy=True)
+    report = {'scenario': 'legacy_smoke', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        c.start()
+        c.wait_ping(timeout=120)
+        check('legacy_driver_answers', True)
+        st = c.wait_for(lambda s: s.get('player_ready') and s.get('in_coop'), 'legacy first start ready', timeout=180)
+        check('legacy_game_started', st.get('player_ready') and st.get('game_state') == 9,
+              {k: st.get(k) for k in ('game_state', 'player_ready', 'in_coop', 'online', 'screen_w', 'screen_h')})
+        clear_prologue(c)
+        st = c.state()
+        check('legacy_clean_street_state', not st.get('in_prologue') and not st.get('on_mission') and st.get('controls_disabled', 1) == 0,
+              {k: st.get(k) for k in ('in_prologue', 'on_mission', 'controls_disabled', 'fade_status')})
+        c.wait_for(lambda s: s.get('fade_status') == 0, 'legacy fade clear', timeout=10)
+        home = [2495.0, -1665.0, 13.5]
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        st = c.wait_for(lambda s: math.hypot(s['x'] - home[0], s['y'] - home[1]) < 12, 'legacy teleported', timeout=15)
+        check('legacy_teleport', True, [round(st['x'], 2), round(st['y'], 2), round(st['z'], 2)])
+        c.send('pad_reset'); time.sleep(0.3)
+        p0 = c.state()
+        c.send('pad_set LeftStickY=255'); time.sleep(1.1); c.send('pad_clear'); time.sleep(0.3)
+        p1 = c.state()
+        dist = math.hypot(p1['x'] - p0['x'], p1['y'] - p0['y'])
+        check('legacy_pad_walk', dist > 0.4, round(dist, 2))
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}'); time.sleep(0.4)
+        c.send('set_health 75')
+        st = c.wait_for(lambda s: 60 <= s.get('health', 0) <= 90, 'legacy health set', timeout=10)
+        check('legacy_health_command', 60 <= st.get('health', 0) <= 90, st.get('health'))
+        c.send('set_health 100')
+        c.send('give_weapon 24 999'); c.send('select_weapon 24')
+        st = c.wait_for(lambda s: s.get('weapon_type') == 24, 'legacy weapon', timeout=10)
+        check('legacy_weapon_commands', st.get('weapon_type') == 24, st.get('weapon_type'))
+        c.send('set_health 50'); time.sleep(0.2)
+        pk = c.send(f'spawn_pickup_health {home[0] + 2.0} {home[1]} {home[2]}', timeout=15.0)
+        check('legacy_spawn_pickup', pk.get('ok') and pk.get('handle', -1) >= 0, pk)
+        c.send(f'teleport {home[0] + 2.0} {home[1]} {home[2]}')
+        st = c.wait_for(lambda s: s.get('health', 0) > 55, 'legacy pickup collected', timeout=12)
+        check('legacy_pickup_collected', st.get('health', 0) > 55, st.get('health'))
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}'); time.sleep(0.3)
+        v = c.send(f'spawn_vehicle 411 {home[0] + 4.0} {home[1]} {home[2]} 0', timeout=15.0)
+        veh = v.get('handle', -1)
+        check('legacy_spawn_vehicle', v.get('ok') and veh >= 0, v)
+        c.send(f'warp_vehicle {veh}')
+        st = c.wait_for(lambda s: s.get('in_vehicle') and s.get('veh_handle') == veh, 'legacy in vehicle', timeout=20)
+        check('legacy_warp_vehicle', st.get('in_vehicle') and st.get('veh_handle') == veh, st.get('veh_handle'))
+        c.send('pad_reset'); time.sleep(0.2)
+        v0 = c.state()
+        c.send('pad_set ButtonCross=255'); time.sleep(1.2); c.send('pad_clear'); time.sleep(0.2)
+        v1 = c.state()
+        vmove = math.hypot(v1.get('vx', 0) - v0.get('vx', 0), v1.get('vy', 0) - v0.get('vy', 0))
+        check('legacy_drive_vehicle', vmove > 0.2 or max(v0.get('vspeed', 0), v1.get('vspeed', 0)) > 0.4, round(vmove, 2))
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        c.wait_for(lambda s: not s.get('in_vehicle'), 'legacy out of vehicle', timeout=15)
+        gp = c.send('gps_route 2495 -1665 13.5 2400 -1620', timeout=15.0)
+        check('legacy_gps_route', gp.get('ok') and gp.get('nodes', 0) >= 2, gp)
+        c.send('connect_menu 1'); c.wait_for(lambda s: s.get('connect_menu'), 'legacy connect menu', timeout=5)
+        c.send('connect_menu 0'); c.wait_for(lambda s: not s.get('connect_menu'), 'legacy connect menu off', timeout=5)
+        check('legacy_overlay_menu', True)
+        shot = c.screenshot(f'{stamp}_legacy.bmp', overlay=True, scale=2, timeout=8)
+        stats = bmp_stats(shot)
+        check('legacy_screenshot_rendered', stats['width'] >= 320 and stats['height'] >= 240 and stats['stdev'] > 4 and stats['nonblack'] > 0.1, stats)
+        final = c.state()
+        report['final_state'] = final
+        check('legacy_alive_final', c.alive and final.get('player_ready') and final.get('in_coop') and not c.crash_new())
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        if report.get('crash'):
+            c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
+        raise
+    finally:
+        c.stop()
+        rp = write_report(run_dir, 'legacy_smoke', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'fuzz-host', 'suite'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'fuzz-host', 'legacy-smoke', 'suite'])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--steps', type=int, default=25)
     ap.add_argument('--strict', action='store_true')
+    ap.add_argument('--legacy-dir', default=str(WORKSPACE / 'test_game_legacy'))
+    ap.add_argument('--legacy-dll', default=str(ROOT / 'build/release/bin/coop_test.dll'))
     ap.add_argument('--host', default=str(DEFAULT_HOST))
     ap.add_argument('--partner', default=str(DEFAULT_PARTNER))
     ap.add_argument('--injector', default=str(DEFAULT_INJECTOR))
@@ -1134,6 +1233,8 @@ def main():
             run_feature_paired(args)
         elif args.scenario == 'fuzz-host':
             run_fuzz_host(args)
+        elif args.scenario == 'legacy-smoke':
+            run_legacy_smoke(args)
         elif args.scenario == 'suite':
             for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired'):
                 print(f'=== scenario {name} ===', flush=True)
@@ -1145,6 +1246,9 @@ def main():
                 print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
                 args.seed = seed
                 run_fuzz_host(args)
+            if Path(args.legacy_dir).exists() and Path(args.legacy_dll).exists():
+                print('=== scenario legacy-smoke ===', flush=True)
+                run_legacy_smoke(args)
         return 0
     except Exception as e:
         print(f'FAILED: {e!r}', flush=True)

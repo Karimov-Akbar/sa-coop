@@ -106,6 +106,10 @@ def targets(extra=()):
     client64_test = dict(client64, name="client64_test", out="coop64_test.dll",
                          sources=client64["sources"] + glob("test/testbot", "**/*.cpp"),
                          defines=list(client64.get("defines", [])) + ["-DCOOP_TESTBOT"])
+    # Test-only legacy 32-bit client with the same in-process driver, for 1.0 US regression.
+    client_test = dict(client, name="client_test", out="coop_test.dll",
+                       sources=client["sources"] + glob("test/testbot", "**/*.cpp"),
+                       defines=list(client.get("defines", [])) + ["-DCOOP_TESTBOT"])
     server = {
         "name": "server", "kind": "exe", "out": "coop-server.exe",
         "sources": glob("src/server", "**/*.cpp"),
@@ -148,7 +152,7 @@ def targets(extra=()):
                  "-lwevtapi"],
         "ldflags": ["-municode", DLLS_FROM_SYSTEM32],
     }
-    return {"client": client, "client64": client64, "client64_test": client64_test, "server": server,
+    return {"client": client, "client_test": client_test, "client64": client64, "client64_test": client64_test, "server": server,
             "loader": loader, "launcher": launcher, "injector64": injector64}
 
 
@@ -373,7 +377,7 @@ def main():
         return 1
     extra = [str(p.resolve()) for d in args.extra for p in sorted(Path(d).glob("**/*.cpp"))]
     all_t = targets(extra)
-    defaults = [k for k in all_t.keys() if k != "client64_test"]
+    defaults = [k for k in all_t.keys() if k not in ("client64_test", "client_test")]
     want = [w for w in args.what if w != "dist"] or defaults
     compdb = []
     ok = True

@@ -314,9 +314,15 @@ std::string Exec(const std::string& raw) {
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
         void* sc = scriptsPtr ? *reinterpret_cast<void**>(scriptsPtr) : nullptr;
-        using Process0To99Fn = int8_t(__fastcall*)(void*, int);
-        static const Process0To99Fn process0To99 = reinterpret_cast<Process0To99Fn>(
+        using Process0To99Fn = int8_t(__thiscall*)(void*, int);
+        Process0To99Fn process0To99 = nullptr;
+#ifdef _WIN64
+        process0To99 = reinterpret_cast<Process0To99Fn>(
             game::binding::Symbol("?ProcessCommands0To99@CRunningScript@@QEAACH@Z"));
+#else
+        if (void* handler = game::Ref<void*>(0x8A6168))  // the legacy processCommandFuncs table's first handler
+            process0To99 = reinterpret_cast<Process0To99Fn>(handler);
+#endif
         for (int guard = 0; sc && guard < 512; ++guard) {
             const char* label = game::ScriptLabel(sc);
             void* next = game::ScriptNext(sc);
@@ -335,18 +341,23 @@ std::string Exec(const std::string& raw) {
         game::script::Cmd(0x04BB).I(0).Run();  // SET_AREA_VISIBLE 0
         if (game::CPlayerPed* me = game::FindPlayerPed(0)) {
             game::script::Cmd(0x0860).I(game::GetPedRef(me)).I(0).Run();  // SET_CHAR_AREA_VISIBLE 0
-            game::Field<uint8_t>(me, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x43)) = 0;
+            game::Field<uint8_t>(me, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x2F)) = 0;
         }
         game::Ref<int32_t>(0xB72914) = 0;  // CGame::currArea
         game::script::Cmd(0x01B4).I(0).I(1).Run();  // SET_PLAYER_CONTROL on
         if (auto* pad = game::GetPad(0)) pad->DisablePlayerControls = 0;  // the intro left cutscene/script control bits
         // The intro script fades the screen to black; ending it early leaves DARK_SCREEN and the game skips drawing
         // the scene and HUD. Start a zero-length fade in so the camera clears the fade on the next processed frame.
+#ifdef _WIN64
         {
             using FadeFn = void(__fastcall*)(void*, float, int16_t);
             static const FadeFn fade = reinterpret_cast<FadeFn>(game::binding::Symbol("?Fade@CCamera@@QEAAXMF@Z"));
             if (fade && game::addr::TheCamera) fade((void*)game::addr::TheCamera, 0.0f, 1);  // FADE_IN
         }
+#else
+        // legacy CCamera::Fade: two stack arguments (time float, dir int); the HOODLUM shim reads dir as a 16-bit word
+        if (game::addr::TheCamera) game::CallMethod<0x50AC20>((void*)game::addr::TheCamera, 0.0f, (int)1);
+#endif
         LOGI("testbot: skipped prologue (cleared %d intro script flag(s))", cleared);
         return std::string("{\"ok\":true,\"cleared\":") + std::to_string(cleared) + "}";
     }
@@ -395,7 +406,7 @@ std::string Exec(const std::string& raw) {
         if (p->InVehicle()) game::script::Cmd(0x0362).I(ph).F(x).F(y).F(z).Run();  // WARP_CHAR_FROM_CAR_TO_COORD
         else game::script::Cmd(0x00A1).I(ph).F(x).F(y).F(z - 1.0f).Run();          // SET_CHAR_COORDINATES (feet)
         int area = a.size() > 3 ? Iarg(a[3]) : 0;  // teleport out of an interior unless requested (a network state area)
-        game::Field<uint8_t>(p, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x43)) = (uint8_t)area;
+        game::Field<uint8_t>(p, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x2F)) = (uint8_t)area;
         game::Ref<int32_t>(0xB72914) = area;  // CGame::currArea: PlayerArea reports it while the entity's own is 0
         return "{\"ok\":true}";
     }

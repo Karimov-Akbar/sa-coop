@@ -1381,6 +1381,57 @@ void __cdecl HookPoolsInit() {
 
 }  // namespace
 
+#ifdef _WIN64
+// sa_modern reads its display mode from GTA San Andreas User Files\sa.ini (WindowMode/Resolution), not from the
+// legacy video-mode list. Keep SA:COOP's windowed/size configuration effective there so the window and its size are
+// what coop.ini asks for (and both clients can stay windowed while one is unfocused).
+void ApplyModernDisplayConfig(const std::wstring& userDir) {
+    auto& cfg = Cfg();
+    if (!cfg.windowed || userDir.empty()) return;
+    std::wstring dir = userDir;
+    if (dir.back() != L'\\' && dir.back() != L'/') dir += L'\\';
+    std::wstring path = dir + L"GTA San Andreas User Files\\sa.ini";
+    std::vector<uint8_t> bytes;
+    std::string text;
+    bool exists = FileExists(path) && ReadFileBytes(path, bytes);
+    if (exists) text.assign(bytes.begin(), bytes.end());
+    auto setKey = [&](const std::string& key, const std::string& val) {
+        size_t sec = text.find("[Display]");
+        if (sec == std::string::npos) {
+            if (!text.empty() && text.back() != '\n') text += "\n";
+            text += "[Display]\n" + key + "=" + val + "\n";
+            return;
+        }
+        size_t cur = text.find('\n', sec);
+        cur = cur == std::string::npos ? text.size() : cur + 1;
+        while (cur < text.size()) {
+            size_t end = text.find('\n', cur);
+            size_t len = (end == std::string::npos ? text.size() : end) - cur;
+            std::string line = text.substr(cur, len);
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty() && line[0] == '[') break;
+            if (line.rfind(key + "=", 0) == 0) {
+                std::string nl = key + "=" + val;
+                if (len && text[cur + len - 1] == '\r') nl += "\r";
+                text.replace(cur, len, nl);
+                return;
+            }
+            if (end == std::string::npos) { cur = text.size(); break; }
+            cur = end + 1;
+        }
+        if (text.empty() || text.back() != '\n') text += "\n";
+        text.insert(cur, key + "=" + val + "\n");
+    };
+    // sa_modern only accepts resolutions its display lists; the legacy windowed hook sizes the window/device to
+    // cfg.width x cfg.height afterwards, so only the window mode belongs in sa.ini.
+    setKey("WindowMode", "windowed");
+    if (!WriteFileBytes(path, text.data(), text.size()))
+        LOGW("Windowed mode: could not update %s", WideToUtf8(path).c_str());
+    else
+        LOGI("Windowed mode: sa.ini WindowMode set to windowed (window %dx%d handled by the windowed hook)", cfg.width, cfg.height);
+}
+#endif
+
 bool GameMouseEnabled() { return !ui::In().MouseCaptured(); }
 
 void ApplyWindowPlacement() {
@@ -1643,6 +1694,9 @@ void Apply() {
         if (userDir.size() > 1 && userDir[1] != L':' && userDir[0] != L'\\') userDir = cfg.coopDir + userDir;
         SetUserDir(userDir);
     }
+#ifdef _WIN64
+    ApplyModernDisplayConfig(userDir);
+#endif
 }
 
 }  // namespace coop::patches

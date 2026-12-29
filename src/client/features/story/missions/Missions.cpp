@@ -233,7 +233,13 @@ void HealInheritedFlag() {
     }
 }
 
-void Fade(float seconds, int16_t dir) { CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, (float)dir); }  // dir: 0 out, 1 in
+void Fade(float seconds, int16_t dir) {  // dir: 0 out, 1 in
+#ifdef _WIN64
+    CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, dir);  // sa_modern: Fade(float, Int16)
+#else
+    CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, (float)dir);
+#endif
+}
 float FadeAlpha() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC)); }
 bool Fading() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bFading", 0x51)) != 0; }
 int16_t FadeDirection() { return Ref<int16_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_iFadingDirection", 0xC30)); }

@@ -283,11 +283,7 @@ static void __fastcall HookNitrousControl(CVehicle* v, void* edx, int8_t boost) 
 #ifdef _WIN64
                 StopNitroCompat(v);
 #else
-        #ifdef _WIN64
-        StopNitroCompat(v);
-#else
-        CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
-#endif
+                CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
 #endif
             }
             return;
@@ -713,7 +709,11 @@ void Vehicles::Release(NetVehicle& nv) {
     // ours now: with the nitro flag and no bottle its own NitrousControl would show flames that never go out
     if (nv.nosForced && IsVehicleValid(v) && !HasNitroBottle(v)) {
         Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) &= ~0x80000u;
+#ifdef _WIN64
+        StopNitroCompat(v);
+#else
         CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+#endif
     }
     nv.nosForced = false;
     if (nv.crashProofHere && IsVehicleValid(v)) v->PhysicalFlags() &= ~CPhysical::PF_COLLISION_PROOF;

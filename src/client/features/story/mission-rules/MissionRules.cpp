@@ -300,6 +300,15 @@ uintptr_t RopeOf(CEntity* holder) {
 void LetGo(uintptr_t rope) {  // CRope::ReleasePickedUpObject: it turns its hook's collision back on unchecked
     if (Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318)) && Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchHookObject", 0x314))) CallMethod<0x556030>((void*)rope);
 }
+void PickUpObjectCompat(uintptr_t rope, CEntity* obj) {  // CRope::PickUpObject: inlined in sa_modern
+    void*& carried = Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318));
+    if (carried == obj) return;
+    if (carried) LetGo(rope);
+    carried = obj;
+    CallMethod<0x571B70>(obj, (CEntity**)&carried);  // CEntity::RegisterReference
+    if (void* hook = Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchHookObject", 0x314)))
+        Field<uint32_t>(hook, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) &= ~1u;  // hook's collision off
+}
 NetVehicle* Holder(int32_t key) {
     NetVehicle* nv = (key & kRopeVehicle) ? Vehicles::Instance().Find((uint16_t)(key & 0xFFFF)) : nullptr;
     return nv && Vehicles::Alive(*nv) ? nv : nullptr;
@@ -428,7 +437,11 @@ void ApplyRopes() {
                 bool may = ours && (Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bWinchCanPickMeUp", 0x05)) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
                            !(Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60);
                 if (may) {
+#ifdef _WIN64
+                    PickUpObjectCompat(rope, (CEntity*)ours);
+#else
                     CallMethod<0x5569C0>((void*)rope, (CEntity*)ours);  // CRope::PickUpObject
+#endif
                     ours->PhysicalFlags() |= CPhysical::PF_CARRIED_BY_ROPE;  // as CRope::Update's own pick up marks it
                     want.hung = true;
                     carried = ours;
