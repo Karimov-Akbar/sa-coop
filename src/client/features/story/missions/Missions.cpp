@@ -824,7 +824,7 @@ void HostSendPolicy(bool force, bool clearWanted = false, uint8_t stars = 0xFF);
 // FrontEndMenuManager.m_bShowSubtitles. Off, PRINT and PRINT_NOW drop a "~z~" line (the mission's dialogue) before
 // CMessages sees it, and the partner got no line of the host's mission at all. They run with it on, the lines go to the
 // partner and stay off the host's screen (HookMsg).
-uint8_t& ShowSubtitles() { return Ref<uint8_t>(0xBA678C); }
+uint8_t& ShowSubtitles() { return Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsShowSubtitles", 0x44)); }
 bool g_forwardOnly = false;
 // host: its story mission took the camera (POINT_CAMERA_AT_*, ATTACH_CAMERA_*, SET_CAMERA_BEHIND/IN_FRONT_OF_CHAR),
 // until the camera looks at the player again. Doors, stunt jumps and RC toys take it too, but not by a mission's command.
@@ -2257,8 +2257,10 @@ void NoteModelWait(void* script) {
     LOGW("%.8s has waited 15 s for model %d (state %d, its txd %d state %d): streaming %u of %u KB, %d asked for (%u first), "
          "channels %d %d%s",
          ScriptLabel(script), model, ModelLoadState(model), txd, ModelLoadState(txd), Ref<uint32_t>(0x8E4CB4) / 1024,
-         Ref<uint32_t>(0x8A5A80) / 1024, Ref<int32_t>(0x8E4CB8), Ref<uint32_t>(0x8E4BA0), Ref<int32_t>(0x8E4A60 + 0x80),
-         Ref<int32_t>(0x8E4A60 + 0x98 + 0x80), Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
+         Ref<uint32_t>(0x8A5A80) / 1024, Ref<int32_t>(0x8E4CB8), Ref<uint32_t>(0x8E4BA0),
+         Ref<int32_t>(game::ResolveKey(0x8E4A60) + GAME_FIELD_OFFSET("CStreaming::StreamChannel", "status", 0x80)),
+         Ref<int32_t>(game::ResolveKey(0x8E4A60) + GAME_CLASS_SIZE("CStreaming::StreamChannel", 0x98) + GAME_FIELD_OFFSET("CStreaming::StreamChannel", "status", 0x80)),
+         Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
 }
 
 // A command's handler that is not code: the opcode read took it past the end of the table (opcode / 100), so the
@@ -2783,7 +2785,7 @@ void __cdecl HookScriptClearArea(CVector* at, float radius, uint8_t flag) {  // 
 void* PlayerWanted() { return Call<0x56E230, void*>(-1); }  // FindPlayerWanted
 // STAT_CITY_UNLOCKED (CStats::StatTypesInt[181 - 120]): the cities of the story so far. The forbidden territories give 4
 // stars past it (CGameLogic::SetPlayerWantedLevelForForbiddenTerritories), and "The Green Sabre" raises it at its end
-int32_t& CityStat() { return Ref<int32_t>(0xB79000 + (181 - 120) * 4); }
+int32_t& CityStat() { return game::StatsInt()[181 - 120]; }
 uint8_t g_sentMax = 0xFF, g_sentBackOff = 0xFF, g_sentCity = 0xFF, g_sentMilitary = 0xFF;
 float g_sentMult = -1.0f;
 // CCullZones::bMilitaryZonesDisabled (SET_DISABLE_MILITARY_ZONES): off, CCullZones::Update gives 5 stars inside Area 69.

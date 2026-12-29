@@ -683,6 +683,38 @@ std::vector<std::string> GarageNames();  // CGarages::aGarages, in the game's or
 // Bytes of the loaded main.scm's global variables (its first GOTO's target), 0 before one is loaded. Past them is its
 // code: an offset from the network or a world goes no further.
 inline int32_t* ScriptParams() { return reinterpret_cast<int32_t*>(ResolveKey(0xA43C78)); }  // CTheScripts::ScriptParams
+inline int32_t* StatsInt() { return reinterpret_cast<int32_t*>(ResolveKey(0xB79000)); }    // CStats::StatTypesInt
+inline float* StatsFloat() { return reinterpret_cast<float*>(ResolveKey(0xB79380)); }      // CStats::StatTypesFloat
+// The legacy stats block laid StatTypesInt (223 ints), StatTypesFloat (82 floats at 0x380) and the counters after them
+// (0x4C8..0x538) contiguously. sa_modern keeps the two arrays apart; these helpers keep the legacy block layout for
+// profiles and the wire, while reading/writing the real arrays.
+inline void ReadStatsBlock(void* out, size_t n) {
+#ifdef _WIN64
+    memset(out, 0, n);
+    const size_t ints = n < 0x37C ? n : 0x37C;
+    if (ints) memcpy(out, StatsInt(), ints);
+    if (n > 0x380) {
+        size_t floats = n - 0x380;
+        if (floats > 0x148) floats = 0x148;
+        memcpy(reinterpret_cast<uint8_t*>(out) + 0x380, StatsFloat(), floats);
+    }
+#else
+    memcpy(out, reinterpret_cast<void*>(0xB79000), n);
+#endif
+}
+inline void WriteStatsBlock(const void* in, size_t n) {
+#ifdef _WIN64
+    const size_t ints = n < 0x37C ? n : 0x37C;
+    if (ints) memcpy(StatsInt(), in, ints);
+    if (n > 0x380) {
+        size_t floats = n - 0x380;
+        if (floats > 0x148) floats = 0x148;
+        memcpy(StatsFloat(), reinterpret_cast<const uint8_t*>(in) + 0x380, floats);
+    }
+#else
+    memcpy(reinterpret_cast<void*>(0xB79000), in, n);
+#endif
+}
 uint32_t ScriptVariables();
 // A person's skinned clump rigged as CJ's models are: bones 301 and 302 at the upper arms, the helpers
 // CPed::ShoulderBoneRotation turns (the game does it to CJ's models alone). Others have them on the chest.

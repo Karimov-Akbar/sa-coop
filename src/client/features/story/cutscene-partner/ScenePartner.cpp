@@ -162,7 +162,7 @@ CVector Transform(CEntity* e, const CVector& v, bool point) {  // model space ->
     return point ? r + e->Placement().pos : r;
 }
 
-CEntity* CutsceneObject(int i) { return Ref<CEntity*>(kCutsceneObjects + (uintptr_t)i * 4); }
+CEntity* CutsceneObject(int i) { return reinterpret_cast<CEntity**>(game::ResolveKey(kCutsceneObjects))[i]; }
 int NumCutsceneObjects() { return std::clamp(Ref<int32_t>(kNumCutsceneObjects), 0, 50); }
 // "csplay": model 1, or the model of the skin our player wears, playing CJ's animation (features/skins)
 CEntity* CutsceneCj() {
@@ -526,6 +526,15 @@ struct Actor {  // another person of the scene near CJ
 // CCam::Process_FlyBy 0x5B25F0 does) and the people walk their animations' root tracks, so both are known up to the
 // next cut: the spot must suit the whole shot, not only its first frame (cameras pan, people walk about).
 constexpr uintptr_t kPathFov = 0xB6F988, kPathRoll = 0xB6F98C, kPathPos = 0xB6F990, kPathTarget = 0xB6F994;
+const float* PathSpline(int idx) {
+#ifdef _WIN64
+    uintptr_t at = addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_arrPathArray", 0x960) + (uintptr_t)idx * GAME_CLASS_SIZE("CCamPathSplines", 4);
+    return Ref<const float*>(at);
+#else
+    static const uintptr_t legacy[4] = {kPathFov, kPathRoll, kPathPos, kPathTarget};
+    return Ref<const float*>(legacy[idx]);
+#endif
+}
 constexpr uintptr_t kClumpOffset = 0xB5F878;  // RpAnimBlend plugin offset: the CAnimBlendClumpData of a clump
 constexpr uint16_t kModeFlyBy = 17;
 constexpr float kCutKeys = 32.0f;  // keys closer than this (ms) are a cut: the camera jumps over them (0x8D0F80)
@@ -534,7 +543,7 @@ struct Spline {  // n keys of `stride` floats from d[1]: time (s), value(s), in 
     const float* d = nullptr;
     int n = 0, dims = 0, stride = 0;
     bool Load(uintptr_t at, int dimensions) {
-        d = Ref<const float*>(at);
+        d = PathSpline(at == kPathFov ? 0 : at == kPathRoll ? 1 : at == kPathPos ? 2 : 3);
         dims = dimensions;
         stride = 1 + dims * 3;
         n = d ? (int)d[0] : 0;
@@ -2637,7 +2646,7 @@ void Analyse() {
     Scene sc;
     g_live = BuildScene(sc);
     if (!g_live || !ViewIsCurrent(sc)) return;
-    const char* name = (const char*)kCutsceneName;
+    const char* name = (const char*)game::ResolveKey(kCutsceneName);
     if (strncmp(name, g_cutscene, 8) != 0) {  // another cutscene: its own look for the partner
         strncpy(g_cutscene, name, 8);
         g_seed = 2166136261u;
@@ -2746,7 +2755,7 @@ void Follow() {
 // Before the first drawn frame (Analyse needs one) and the host's word (the partner's game): where the scene's way has him,
 // from the frame the scene starts. He came in a moment after the picture, in plain view (06.11).
 bool EarlySpot(Spot& out) {
-    const char* name = (const char*)kCutsceneName;
+    const char* name = (const char*)game::ResolveKey(kCutsceneName);
     const Places* own = PlacesOf(name);
     if ((own && (own->hidden || !own->spots.empty())) || !MocapWalkCount() || MocapCount() < 2) return false;
     const Way* way = WayOf(name);
@@ -2791,7 +2800,7 @@ const SceneAct kSceneActs[] = {
     {"W2_ALT", 0.0f, 1e6f, "COP_AMBIENT", "Coplook_loop", true},  // CJ and Woozie at the game: he watches, his arms crossed
 };
 const SceneAct* SceneActAt(float t) {
-    const char* name = (const char*)kCutsceneName;
+    const char* name = (const char*)game::ResolveKey(kCutsceneName);
     for (const SceneAct& a : kSceneActs)
         if (!strncmp(name, a.scene, 8) && t >= a.from && t < a.to) return &a;
     return nullptr;
@@ -2895,10 +2904,10 @@ void HoldWalk(CPed* ped, Held& h, const Spot& s, bool start) {
 void HoldWay(CPed* ped, Held& h, const Spot& s, bool start) {
     CEntity* cj = CutsceneCj();
     Track tr;
-    const Way* way = WayOf((const char*)kCutsceneName, s.rank);
+    const Way* way = WayOf((const char*)game::ResolveKey(kCutsceneName), s.rank);
     CVector aside{};
     if (!way && s.rank) {  // none of its own: the first one's, a step off
-        way = WayOf((const char*)kCutsceneName);
+        way = WayOf((const char*)game::ResolveKey(kCutsceneName));
         if (way) aside = CVector{std::cos(way->front().heading), std::sin(way->front().heading), 0.0f} * (s.rank == 1 ? 0.9f : -0.9f);
     }
     Walker w;

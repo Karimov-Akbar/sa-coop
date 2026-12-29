@@ -54,7 +54,8 @@ bool CutsceneOn() { return Ref<uint8_t>(0xB5F851) != 0; }  // CCutsceneMgr::ms_r
 // bank does not tilt the view) at the eyes over his place, and the mouse or the right stick turn the look about the
 // aircraft as the game's first-person aims turn (CCam::Process_Rocket, 0x511B50).
 constexpr uint16_t kModeAttachCam = 47;
-constexpr uintptr_t kCamLookAt = 0xB6F96C, kCamAttached = 0xB6F984;  // CCamera::m_vecAttachedCamLookAt, m_pAttachedEntity
+inline uintptr_t kCamLookAt() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_vecAttachedCamLookAt", 0x944); }  // CCamera::m_vecAttachedCamLookAt
+inline uintptr_t kCamAttached() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "pAttachedEntity", 0x95C); }  // CCamera::pAttachedEntity
 struct Cabin {
     bool on = false;
     float yaw = 0, pitch = 0;  // about the aircraft, 0 ahead; yaw to the right, pitch up
@@ -104,7 +105,7 @@ void ViewOff(CVehicle* v) {
 
 void CabinLook(CPlayerPed* me, CVehicle* v) {
     // another took the camera (a cutscene, a scene of the host's mission): it stays that one's
-    if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached) != v) return;
+    if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached()) != v) return;
     const float fov = 70.0f / 80.0f;  // MODE_ATTACHCAM's own field of view (Process_AttachedCam)
     float mx = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY);  // CPad::NewMouseControllerState: this frame's move
     if (mx != 0.0f || my != 0.0f) {
@@ -119,7 +120,7 @@ void CabinLook(CPlayerPed* me, CVehicle* v) {
     g_cabin.yaw = std::remainder(g_cabin.yaw, 6.2831853f);
     g_cabin.pitch = std::clamp(g_cabin.pitch, -1.3f, 1.3f);
     float c = std::cos(g_cabin.pitch);
-    Ref<CVector>(kCamLookAt) = g_cabin.eyes + CVector{std::sin(g_cabin.yaw) * c, std::cos(g_cabin.yaw) * c, std::sin(g_cabin.pitch)} * 5.0f;
+    Ref<CVector>(kCamLookAt()) = g_cabin.eyes + CVector{std::sin(g_cabin.yaw) * c, std::cos(g_cabin.yaw) * c, std::sin(g_cabin.pitch)} * 5.0f;
 }
 
 bool FreeSeat(CVehicle* v) {
@@ -306,7 +307,7 @@ void ApplyView(CPlayerPed* me, CVehicle* v, int vehicle) {
     if (!g_ride.air) AimOverShoulder(me, true);
     uint16_t mode = cam::Mode();
     bool behind = mode == kModeCamOnAString && Ref<CEntity*>(kCamTarget()) == (CEntity*)v;
-    bool cabin = mode == kModeAttachCam && Ref<CVehicle*>(kCamAttached) == v;
+    bool cabin = mode == kModeAttachCam && Ref<CVehicle*>(kCamAttached()) == v;
     bool own = mode == kModeHeliCannon || mode == kModeAimAttached;  // the game's camera of one tied on: nobody else's over it now
     if (g_view == View::Behind) {
         if ((own || cabin) && NowMs() - g_behindMs > 1000) {  // asked once a second at most: a cinematic camera refuses it

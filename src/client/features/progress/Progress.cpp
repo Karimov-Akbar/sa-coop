@@ -108,7 +108,7 @@ uint32_t GameOfSlot(int slot) {
     return wcstoul(v, nullptr, 16);
 }
 void NoteSavedGame() {
-    int slot = SlotOfSave((const char*)0xC16DB8);  // CGenericGameStorage::ms_SaveFileName
+    int slot = SlotOfSave((const char*)game::ResolveKey(0xC16DB8));  // CGenericGameStorage::ms_SaveFileNameJustSaved
     std::wstring path = GamesPath();
     if (!slot || path.empty()) return;
     wchar_t v[16];
@@ -176,7 +176,7 @@ bool WearOwnLook(bool body) {
         LOGI("The look found (%s) is the world's CJ: not taken as ours", newest.empty() ? "kept" : WideToUtf8(newest).c_str());
         return false;
     }
-    if (body) Ref<float>(0xB793D4) = desc->fatStat, Ref<float>(0xB793DC) = desc->muscleStat;  // CStats: fat, muscle
+    if (body) game::StatsFloat()[21] = desc->fatStat, game::StatsFloat()[23] = desc->muscleStat;  // CStats: fat, muscle
     memcpy(me->ClothesDesc(), look.data(), kClothesSize);
     RebuildPlayer(me, false);  // fat and muscle from the stats
     LOGI("Own look put on (%s): torso %08X, head %08X", newest.empty() ? "the game played before" : WideToUtf8(newest).c_str(),
@@ -388,7 +388,7 @@ void TakeDone(const DoneFlag& d, int32_t value) {
     case RW_PIMP: Ref<uint8_t>(game::ResolveKey(0x969130) + 90) = 1; break;     // the pimp's cheat
     case RW_ASSET: AssetPickups(); break;
     case RW_STAMINA: {
-        float& stamina = Ref<float>(kStatsBlock + kFloatStats + 22 * 4);
+        float& stamina = game::StatsFloat()[22];
         stamina = std::max(stamina, 1000.0f);
         break;
     }
@@ -483,7 +483,7 @@ uint8_t RuleOf(uint16_t id) {
     return 0;
 }
 uint32_t& StatBits(uint16_t id) {  // ids 0..81 are floats (StatTypesFloat), 120..342 ints
-    return Ref<uint32_t>(id < 82 ? kStatsBlock + kFloatStats + id * 4u : kStatsBlock + (id - 120u) * 4u);
+    return id < 82 ? *reinterpret_cast<uint32_t*>(&game::StatsFloat()[id]) : *reinterpret_cast<uint32_t*>(&game::StatsInt()[id - 120]);
 }
 double StatNum(uint16_t id, uint32_t bits) {
     if (id >= 82) return (double)(int32_t)bits;
@@ -701,7 +701,7 @@ std::vector<uint8_t> CaptureProfile() {
     w.U32(kProfileMagic);
     w.U16(kProfileVersion);
     w.I32(info.money);
-    w.Bytes((void*)kStatsBlock, kStatsSize);
+    { uint8_t stats[kStatsSize]; game::ReadStatsBlock(stats, sizeof stats); w.Bytes(stats, sizeof stats); }
     uint8_t clothes[kClothesSize];
     memcpy(clothes, me->ClothesDesc(), kClothesSize);
     MissionClothesUnder(clothes);  // a mask the host's mission put on is not the player's own
@@ -822,12 +822,12 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     int h = GetPedRef(me);
     info.money = info.displayMoney = money;
     int32_t world[kStatsSize / 4];
-    memcpy(world, (void*)kStatsBlock, kStatsSize);
-    memcpy((void*)kStatsBlock, stats.data(), kStatsSize);
+    game::ReadStatsBlock(world, sizeof world);
+    game::WriteStatsBlock(stats.data(), kStatsSize);
     for (const auto& range : kWorldStats)
-        for (int id = range[0]; id <= range[1]; ++id) Ref<int32_t>(kStatsBlock + (uintptr_t)(id - 120) * 4) = world[id - 120];
+        for (int id = range[0]; id <= range[1]; ++id) game::StatsInt()[id - 120] = world[id - 120];
     for (int id = 0; id < kWorldFloatStats; ++id)
-        Ref<int32_t>(kStatsBlock + kFloatStats + (uintptr_t)id * 4) = world[kFloatStats / 4 + id];  // the floats' bits
+        memcpy(&game::StatsFloat()[id], &world[kFloatStats / 4 + id], 4);  // the floats' bits
     memcpy(me->ClothesDesc(), clothes.data(), kClothesSize);
     RebuildPlayer(me, false);  // body from the profile's fat/muscle stats
     GiveWeapons(h, slots);
@@ -890,7 +890,7 @@ bool ShowsRespectUpgrade() {
     uint32_t n = Ref<uint32_t>(0xC1B340 + 4), lo = 0, hi = n;
     while (keys && lo < hi) {
         uint32_t mid = (lo + hi) / 2;
-        if (keys[mid].hash == 0x3B797709u) return !strncmp((const char*)0xBAA7A0, keys[mid].text, 40);  // CHud::m_pHelpMessage
+        if (keys[mid].hash == 0x3B797709u) return !strncmp((const char*)game::ResolveKey(0xBAA7A0), keys[mid].text, 40);  // CHud::m_pHelpMessage
         if (keys[mid].hash < 0x3B797709u) lo = mid + 1;
         else hi = mid;
     }
@@ -903,7 +903,7 @@ void PartnerSaved();
 bool __cdecl HookMenuSave(int file) {
     bool ok = g_origMenuSave(file);
     if (ok && (!Net().Online() || Net().IsHost())) NoteSavedGame();  // a partner's save is the host's game
-    if (ok && (!Net().Online() || Net().IsHost())) g_saveMark = SaveMark(SlotOfSave((const char*)0xC16DB8));  // ms_SaveFileName
+    if (ok && (!Net().Online() || Net().IsHost())) g_saveMark = SaveMark(SlotOfSave((const char*)game::ResolveKey(0xC16DB8)));  // ms_SaveFileNameJustSaved
     if (ok && Net().Online() && Net().IsHost()) {
         Writer saved(proto::G_HOST_SAVED);
         saved.U32(g_saveMark);
@@ -1138,7 +1138,7 @@ public:
         if (now - m_lastLookMs >= 1000) {
             m_lastLookMs = now;
             StatTick(Net().IsHost() ? flow::InSharedWorld() && !Net().Peers().empty() : hostWorld && m_applied);
-            std::vector<uint8_t> stats((uint8_t*)kStatsBlock, (uint8_t*)kStatsBlock + kStatsSize);
+            std::vector<uint8_t> stats(kStatsSize); game::ReadStatsBlock(stats.data(), stats.size());
             if ((stats != m_sentStats && now - m_statsSentMs > 3000) || now - m_statsSentMs > 10000) {
                 Writer w(proto::G_PLAYER_STATS);
                 w.Bytes(stats.data(), stats.size());

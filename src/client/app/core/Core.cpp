@@ -663,7 +663,7 @@ bool OnKeyDown(int vk, bool repeat) {
 std::wstring SlotPath(int slot) {
     char name[MAX_PATH + 32] = {};
     if (g_origGenerateGameFilename) g_origGenerateGameFilename(nullptr, nullptr, slot - 1, name);
-    else snprintf(name, sizeof name, "%s%d.b", (const char*)0xC16F18, slot);  // not hooked yet: DefaultPCSaveFileName
+    else snprintf(name, sizeof name, "%s%d.b", (const char*)game::ResolveKey(0xC16F18), slot);  // not hooked yet: DefaultPCSaveFileName
     int n = MultiByteToWideChar(CP_ACP, 0, name, -1, nullptr, 0);
     std::wstring w(n, L'\0');
     MultiByteToWideChar(CP_ACP, 0, name, -1, w.data(), n);

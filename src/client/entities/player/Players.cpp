@@ -85,10 +85,10 @@ constexpr uintptr_t kShowUpdateStats = 0x8CDE56;
 // CWeaponEffects gCrossHair[0] (the engine picks it by the ped type)
 inline uintptr_t kCamWeaponMode() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "PlayerWeaponMode", 0x830); }
 inline uintptr_t kCamAimingCoors() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_cvecAimingTargetCoors", 0x854); }
-constexpr uintptr_t kCrossHair = 0xC8A838;
+constexpr uintptr_t kCrossHair = 0xC8A838;  // gCrossHair (CWeaponEffects)
 // Goggles it puts on switch the screen's night or thermal vision (CPed::AddGogglesModel points the ped's
 // m_pGogglesState, +0x500, at CPostEffects::m_bNightVision / m_bInfraredVision): the screen is this game's player's
-constexpr uintptr_t kVision = 0xC402B8;
+constexpr uintptr_t kVision = 0xC402B8;  // CPostEffects::m_bNightVision / m_bInfraredVision
 // its sniper shots shake the camera (CamShakeNoPos: TheCamera +0x12C force, +0x5C start) and every gun the pads
 inline uintptr_t kCamShake() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fCamShakeForce", 0x12C); }
 inline uintptr_t kCamShakeStart() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_uiCamShakeStart", 0x5C); }
@@ -115,7 +115,7 @@ struct LocalContext {
 };
 
 void SaveLocal(LocalContext& c) {
-    memcpy(c.stats, (void*)kStatsBlock, kStatsKeptSize);
+    game::ReadStatsBlock(c.stats, kStatsKeptSize);
     c.showUpdateStats = Ref<uint8_t>(kShowUpdateStats);
     memcpy(c.pads, GetPad(0), sizeof c.pads);
     c.focus = PlayerInFocus();
@@ -123,8 +123,8 @@ void SaveLocal(LocalContext& c) {
     c.camMode = cam::Mode();
     memcpy(c.weaponMode, (void*)kCamWeaponMode(), sizeof c.weaponMode);
     memcpy(c.aimingCoors, (void*)kCamAimingCoors(), sizeof c.aimingCoors);
-    memcpy(c.crossHair, (void*)kCrossHair, sizeof c.crossHair);
-    memcpy(c.vision, (void*)kVision, sizeof c.vision);
+    memcpy(c.crossHair, (void*)game::ResolveKey(kCrossHair), sizeof c.crossHair);
+    memcpy(c.vision, (void*)game::ResolveKey(kVision), sizeof c.vision);
     c.shake = Ref<float>(kCamShake());
     c.shakeStart = Ref<uint32_t>(kCamShakeStart());
     c.myHealth = PlayerInfo(0)->Ped() ? PlayerInfo(0)->Ped()->Health() : 0.0f;
@@ -141,7 +141,7 @@ void SaveLocal(LocalContext& c) {
 }
 
 void RestoreLocal(const LocalContext& c) {
-    memcpy((void*)kStatsBlock, c.stats, kStatsKeptSize);
+    game::WriteStatsBlock(c.stats, kStatsKeptSize);
     Ref<uint8_t>(kShowUpdateStats) = c.showUpdateStats;
     memcpy(GetPad(0), c.pads, sizeof c.pads);
     PlayerInFocus() = c.focus;
@@ -149,8 +149,8 @@ void RestoreLocal(const LocalContext& c) {
     cam::Mode() = c.camMode;
     memcpy((void*)kCamWeaponMode(), c.weaponMode, sizeof c.weaponMode);
     memcpy((void*)kCamAimingCoors(), c.aimingCoors, sizeof c.aimingCoors);
-    memcpy((void*)kCrossHair, c.crossHair, sizeof c.crossHair);
-    memcpy((void*)kVision, c.vision, sizeof c.vision);
+    memcpy((void*)game::ResolveKey(kCrossHair), c.crossHair, sizeof c.crossHair);
+    memcpy((void*)game::ResolveKey(kVision), c.vision, sizeof c.vision);
     Ref<float>(kCamShake()) = c.shake;
     Ref<uint32_t>(kCamShakeStart()) = c.shakeStart;
     if (PlayerInfo(0)->Ped()) PlayerInfo(0)->Ped()->Health() = c.myHealth;
@@ -169,7 +169,7 @@ void RestoreLocal(const LocalContext& c) {
 bool EnteringCar(CPed* ped);
 
 void ApplyRemote(RemotePlayer& rp) {
-    if (rp.stats.size() == kStatsBlockSize) memcpy((void*)kStatsBlock, rp.stats.data(), kStatsBlockSize);  // its skills, stamina...
+    if (rp.stats.size() == kStatsBlockSize) game::WriteStatsBlock(rp.stats.data(), kStatsBlockSize);  // its skills, stamina...
     Ref<uint8_t>(kShowUpdateStats) = 0;
     CPad* p0 = GetPad(0);
     CPad* p1 = GetPad(1);
@@ -836,7 +836,7 @@ void DrawWeaponIcon(int weapon, float x, float y, float w, float h, uint8_t alph
 void DrawWantedStars(int level, float right, float midY, uint8_t alpha) {
     if (level <= 0) return;
     float scaleX = ScreenWidth() / 640.0f * 0.605f * 0.6f, scaleY = ScreenHeight() / 448.0f * 1.21f * 0.6f;
-    CRGBA gold = Ref<CRGBA>(0xBAB22C + 6 * 4);  // CHudColours HudColour: HUD_COLOUR_GOLD
+    CRGBA gold = Field<CRGBA>((const void*)game::ResolveKey(0xBAB22C), 6 * GAME_CLASS_SIZE("CRGBA", 4));  // CHudColours HudColour: HUD_COLOUR_GOLD
     gold.a = alpha;
     Call<0x7195C0>(false, false);          // CFont::SetBackground
     Call<0x719380>(scaleX, scaleY);        // CFont::SetScale
@@ -858,13 +858,14 @@ void __cdecl HookHudDraw() {
     // F7 (03.11): the radar, money, health, weapon, stars and the car's name go the way the game's HUD switch and its
     // scripts hide them. The call itself runs: the shops' menus (CMenuSystem::Process), help boxes and mission texts.
     if (core::InterfaceHidden()) {
-        bool& hudOn = Ref<bool>(0xBA6769);      // FrontEndMenuManager.m_bHudOn
+        uint8_t& hudOnByte = Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsDisplayHud", 0x21));  // FrontEndMenuManager.m_bHudOn
+        bool hudOn = hudOnByte != 0;
         bool& noRadar = Ref<bool>(0xBAA3FB);    // CHud::bScriptDontDisplayRadar
         bool& noCarName = Ref<bool>(0xBAA3F9);  // CHud::bScriptDontDisplayVehicleName
         bool a = hudOn, b = noRadar, c = noCarName;
-        hudOn = false, noRadar = true, noCarName = true;
+        hudOnByte = 0, noRadar = true, noCarName = true;
         g_origHudDraw();
-        hudOn = a, noRadar = b, noCarName = c;
+        hudOnByte = a ? 1 : 0, noRadar = b, noCarName = c;
         return;
     }
     g_origHudDraw();
@@ -916,7 +917,7 @@ void DrawArrows() {
     if (!Arrows() || !Net().Online() || !me) return;
     // SCREEN_STRETCH_X(5), RsGlobal.maximumWidth: smaller than CJ's own arrow (8), which it looked bigger than (27.10)
     uint32_t size = (uint32_t)(game::ScreenWidth() / 640.0f * 5.0f);
-    bool topDown = Ref<uint16_t>(0xB6F1A8 + Ref<uint8_t>(0xB6F081) * 0x238u) == 1;  // TheCamera's active cam: MODE_TOPDOWN
+    bool topDown = game::cam::Mode() == 1;  // TheCamera's active cam: MODE_TOPDOWN
     for (auto& [id, rp] : Players::Instance().All()) {
         if (!rp.blip || !rp.ped || !IsPedValid(rp.ped) || rp.ped->AreaCode() != PlayerArea(me)) continue;
         CRGBA colour = MarkRgba(rp);
@@ -932,7 +933,13 @@ void DrawArrows() {
         float heading = std::atan2(-m->forward.x, m->forward.y);  // CPlaceable::GetHeading
         float angle = topDown ? heading + 3.14159265f : heading - (Ref<float>(0xBA8310) + 3.14159265f);  // m_fRadarOrientation
         // CRadar::RadarBlipSprites[RADAR_SPRITE_CENTRE]
-        Call<0x584850>((void*)0xBAA258, screen.x, screen.y, angle, size, size, colour);  // CRadar::DrawRotatingRadarSprite
+        #ifdef _WIN64
+        void* sprite = (void*)((uint8_t*)game::binding::Symbol("?RadarBlipSprites@CRadar@@2PAVCSprite2d@@A") +
+                               2 * GAME_CLASS_SIZE("CSprite2d", 4));  // RADAR_SPRITE_CENTRE
+#else
+        void* sprite = (void*)0xBAA258;
+#endif
+        Call<0x584850>(sprite, screen.x, screen.y, angle, size, size, &colour);  // CRadar::DrawRotatingRadarSprite
     }
 }
 
