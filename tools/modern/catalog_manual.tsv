@@ -369,3 +369,7 @@
 0x00BB7CB0	g_procObjMan	# g_procObjMan
 0x00BC4020	CCutsceneMgr::ms_cutsceneAssociations	# CCutsceneMgr::ms_cutsceneAssociations
 0x00A9AE00	g_fx	# g_fx
+0x00C1B340	TheText	# CText TheText
+0x0096F050	ThePaths	# CPathFind ThePaths
+0x00C38014	?NumTrackNodes@@3PAHA	# NumTrackNodes
+0x00C38024	?pTrackNodes@@3PAPEAVCTrainNode@@A	# pTrackNodes

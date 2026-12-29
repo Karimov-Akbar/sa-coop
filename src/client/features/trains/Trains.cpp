@@ -98,8 +98,8 @@ bool IsEngine(CVehicle* v) { return IsVehicleValid(v) && v->IsTrain() && (Flags(
 // made there went onto the other track, where the owner's rail distance is another place ("Catalyst": the partner saw
 // only the tarp). The nearest node of the owner's own track keeps it there.
 int NearestNode(int track, const CVector& p) {
-    int n = Ref<int32_t>(0xC38014 + (uintptr_t)track * 4);               // NumTrackNodes
-    auto* nodes = Ref<const uint8_t*>(0xC38024 + (uintptr_t)track * 4);  // pTrackNodes: x, y, z in 1/8 m, 10 bytes each
+    int n = Ref<int32_t>(game::ResolveKey(0xC38014) + (uintptr_t)track * 4);               // NumTrackNodes
+    auto* nodes = Ref<const uint8_t*>(game::ResolveKey(0xC38024) + (uintptr_t)track * sizeof(void*));  // pTrackNodes: x, y, z in 1/8 m, 10 bytes each
     int best = -1;
     float bestD = 1e30f;
     for (int i = 0; nodes && i < n; ++i) {

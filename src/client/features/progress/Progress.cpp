@@ -886,8 +886,8 @@ bool ShowsRespectUpgrade() {
         const char* text;
         uint32_t hash;
     };
-    const auto* keys = Ref<Key*>(0xC1B340);   // TheText's main table: sorted by hash
-    uint32_t n = Ref<uint32_t>(0xC1B340 + 4), lo = 0, hi = n;
+    const auto* keys = Field<Key*>((const void*)game::ResolveKey(0xC1B340), GAME_FIELD_OFFSET("CKeyArray", "pBuffer", 0x00));   // TheText's main table: sorted by hash
+    uint32_t n = Field<uint32_t>((const void*)game::ResolveKey(0xC1B340), GAME_FIELD_OFFSET("CKeyArray", "Count", 0x04)), lo = 0, hi = n;
     while (keys && lo < hi) {
         uint32_t mid = (lo + hi) / 2;
         if (keys[mid].hash == 0x3B797709u) return !strncmp((const char*)game::ResolveKey(0xBAA7A0), keys[mid].text, 40);  // CHud::m_pHelpMessage

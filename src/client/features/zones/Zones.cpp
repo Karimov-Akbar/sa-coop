@@ -155,7 +155,7 @@ std::string ZoneName(int zone) {  // the district's name as the map shows it (CT
         if (Ref<int16_t>(z + GAME_FIELD_OFFSET("CZone", "ZoneInfoIndex", 0x1C)) != zone) continue;
         char label[9] = {};
         memcpy(label, (const char*)z + GAME_FIELD_OFFSET("CZone", "TextLabel", 0x08), 8);  // m_szTextKey
-        const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, label);  // CText::Get
+        const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), label);  // CText::Get
         if (!text) return std::string();
         std::string s;
         for (const char* c = text; *c; ++c)

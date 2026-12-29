@@ -1914,7 +1914,7 @@ void HandleHint(uint8_t from, Reader& r) {
     bool on = r.U8() != 0;
     std::string key = r.Str(8);
     if (!r.Ok() || from != Net().HostId() || Net().IsHost() || !core::IsPlayerReady() || key.empty()) return;
-    const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, key.c_str());  // CText::Get (TheText)
+    const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), key.c_str());  // CText::Get (TheText)
     if (on && text && *text) Cmd(0x03E5).S8(key.c_str()).Run();  // PRINT_HELP: sent again while it holds
     else if (!on) Cmd(0x03E6).Run();                    // CLEAR_HELP
 }
@@ -3584,9 +3584,12 @@ struct GxtKeys {
 
 std::string MissionTable() { return std::string((const char*)game::ResolveKey(kTheText) + GAME_FIELD_OFFSET("CText", "LoadedMissionTextName", 0x24), strnlen((const char*)game::ResolveKey(kTheText) + GAME_FIELD_OFFSET("CText", "LoadedMissionTextName", 0x24), 8)); }
 
+uintptr_t GxtKeysAt(bool mission) {
+    return game::ResolveKey(kTheText) + (mission ? GAME_FIELD_OFFSET("CText", "MissionTextKeyArray", 0x10) : GAME_FIELD_OFFSET("CText", "KeyArray", 0x00));
+}
 uint32_t GxtHashOf(const char* text, bool& mission) {
     for (int m = 0; m < 2; ++m) {
-        const GxtKeys& keys = Ref<GxtKeys>(kTheText + m * 0x10);
+        const GxtKeys& keys = Ref<GxtKeys>(GxtKeysAt(m != 0));
         for (uint32_t i = 0; i < keys.size; ++i)
             if (keys.data[i].text == text) {
                 mission = m == 1;
@@ -3605,7 +3608,7 @@ void UseMissionTable(const std::string& table) {
     if (table.empty() || table == MissionTable() || table == missing) return;
     char name[9] = {};
     memcpy(name, table.data(), std::min<size_t>(table.size(), 8));
-    CallMethod<0x69FBF0>((void*)kTheText, (const char*)name);  // CText::LoadMissionText
+    CallMethod<0x69FBF0>((void*)game::ResolveKey(kTheText), (const char*)name);  // CText::LoadMissionText
     missing = MissionTable() == table ? std::string() : table;
     LOGD("The host's mission text table %s %s", name, missing.empty() ? "loaded" : "is not in this game");
 }
@@ -3613,7 +3616,7 @@ void UseMissionTable(const std::string& table) {
 const char* GxtLocal(uint32_t hash, const std::string& table) {
     if (!hash) return nullptr;
     UseMissionTable(table);
-    const GxtKeys& keys = Ref<GxtKeys>(kTheText + (table.empty() ? 0 : 0x10));
+    const GxtKeys& keys = Ref<GxtKeys>(GxtKeysAt(!table.empty()));
     uint32_t lo = 0, hi = keys.size;  // sorted by hash, as CKeyArray::BinarySearch expects
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2, h = keys.data[mid].hash;
@@ -3755,8 +3758,8 @@ void __cdecl HookMsgQNum(const char* t, uint32_t time, uint16_t flag, int a, int
 // The host's own WASTED and BUSTED (CPlayerInfo::KillPlayer, CGameLogic) are not the mission's: the partner's HUD keeps
 // that style's text until its own player respawns (CHud::ResetWastedText), so it stayed on the partner's screen.
 bool HostDeathText(const char* t) {
-    return t && (t == CallMethod<0x6A0050, const char*>((void*)kTheText, "DEAD") ||  // CText::Get
-                 t == CallMethod<0x6A0050, const char*>((void*)kTheText, "BUSTED"));
+    return t && (t == CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(kTheText), "DEAD") ||  // CText::Get
+                 t == CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(kTheText), "BUSTED"));
 }
 // The story mission's title as its big text at the start showed it, by its key (save::MissionTitleOfHash): what the
 // player's status in Discord names (09.12)

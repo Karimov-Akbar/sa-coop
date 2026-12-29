@@ -499,7 +499,7 @@ void WinchHint() {
     CVehicle* v = me && me->InVehicle() ? me->Vehicle() : nullptr;
     if (!v || v->Driver() != me || v == told || !(Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60) || !HostMissionRecent(0)) return;
     told = v;
-    const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, "WINCH_V");  // CText::Get
+    const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), "WINCH_V");  // CText::Get
     if (text && *text) Cmd(0x03E5).S8("WINCH_V").Run();  // PRINT_HELP
 }
 

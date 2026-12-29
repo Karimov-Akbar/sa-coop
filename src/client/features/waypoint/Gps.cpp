@@ -37,20 +37,25 @@ uint64_t g_searchMs = 0, g_radarMs = 0;
 
 // A limit adjuster that moves ThePaths (and its layout, perhaps) moves the game's references to it as well: then there is
 // no route rather than reads of the wrong memory. LOAD_PATH_NODES_IN_AREA's "mov ecx, offset ThePaths" at 0x491483.
+uintptr_t PathsBase() { return game::ResolveKey(kPaths); }
 bool PathsInPlace() {
+#ifdef _WIN64
+    return true;
+#else
     static const bool ok = [] {
         bool same = Ref<uint8_t>(0x491483) == 0xB9 && Ref<uint32_t>(0x491484) == kPaths;
         if (!same) LOGW("GPS: ThePaths is not at 0096F050 (a limit adjuster moved it?), no route on the radar");
         return same;
     }();
     return ok;
+#endif
 }
 
-uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(kPaths + GAME_FIELD_OFFSET("CPathFind", "pNodes", 0x804) + area * sizeof(void*)); }  // CPathFind::m_pPathNodes
+uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "pNodes", 0x804) + area * sizeof(void*)); }  // CPathFind::m_pPathNodes
 // a node of a loaded area (CPathNode, 0x1C bytes), or null
 const uint8_t* Node(uint32_t a) {
     uint32_t area = a & 0xFFFF, id = a >> 16;
-    if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "NumNodes", 0xFA4) + area * 4)) return nullptr;  // m_anNumNodes
+    if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "NumNodes", 0xFA4) + area * 4)) return nullptr;  // m_anNumNodes
     return AreaNodes(area) + id * 0x1C;
 }
 CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsX", 0x08)) / 8.0f, Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsY", 0x0A)) / 8.0f}; }
@@ -63,7 +68,7 @@ uint32_t Nearest(CVector2D p, uint8_t fill) {
     float bestD = 1e30f;
     for (uint32_t area = 0; area < 64; ++area) {
         const uint8_t* nodes = AreaNodes(area);
-        uint32_t n = nodes ? Ref<uint32_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "NumNodesCarNodes", 0x10C4) + area * 4) : 0;  // m_anNumVehicleNodes: they come first
+        uint32_t n = nodes ? Ref<uint32_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "NumNodesCarNodes", 0x10C4) + area * 4) : 0;  // m_anNumVehicleNodes: they come first
         for (uint32_t i = 0; i < n; ++i) {
             const uint8_t* node = nodes + i * 0x1C;
             if (node[0x17] != fill || (node[0x18] & 0x80)) continue;  // m_nFloodFill, m_bWaterNode
@@ -82,7 +87,7 @@ void Search(const CVector& from, CVector2D to) {
     g_route.clear();
     uint32_t start = kNoNode, last = kNoNode;
     // CPathFind::FindNodeClosestToCoors(car nodes, any distance): the height helps here (a bridge over a road)
-    CallMethod<0x44F460>((void*)kPaths, &start, from.x, from.y, from.z, 0, 999999.0f, 0, 0, 0, 0, 0);
+    CallMethod<0x44F460>((void*)PathsBase(), &start, from.x, from.y, from.z, 0, 999999.0f, 0, 0, 0, 0, 0);
     const uint8_t* s = Node(start);
     float reach = -1;
     for (float t = 1.0f; s && t > 0.1f && reach < 0; t *= 0.5f) {
@@ -95,7 +100,7 @@ void Search(const CVector& from, CVector2D to) {
         float distance = 0.0f;
         // CPathFind::DoPathSearch(car nodes, origin and its node, target, out nodes, out count, room, out distance, max
         // distance, the target's node, max depth, keep to the lane, a node to avoid, water links, boats)
-        CallMethod<0x4515D0>((void*)kPaths, 0, from.x, from.y, from.z, start, p.x, p.y, 0.0f, g_found, &count, kMaxNodes,
+        CallMethod<0x4515D0>((void*)PathsBase(), 0, from.x, from.y, from.z, start, p.x, p.y, 0.0f, g_found, &count, kMaxNodes,
                              &distance, 999999.0f, &end, 999999.0f, 0, kNoNode, 0, 0);
         for (int i = 0; i < count && i < kMaxNodes; ++i) {
             const uint8_t* n = Node(g_found[i]);
@@ -116,10 +121,10 @@ void Search(const CVector& from, CVector2D to) {
 // them loaded: the game keeps only those within 350 m of the player. Scripts use the same single request, and a script's
 // is never overwritten: it lasts until its RELEASE_PATH_NODES or the mission's cleanup.
 bool OurRequest() {  // m_loadAreaRequestPending and its rectangle
-    return g_requested && Ref<uint8_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !memcmp(&Ref<float>(kPaths + GAME_FIELD_OFFSET("CPathFind", "RequestMinX", 0x3C70)), g_rect, sizeof g_rect);
+    return g_requested && Ref<uint8_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !memcmp(&Ref<float>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "RequestMinX", 0x3C70)), g_rect, sizeof g_rect);
 }
 void Request(const CVector& from, CVector2D to) {
-    if (Ref<uint8_t>(kPaths + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !OurRequest()) {
+    if (Ref<uint8_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !OurRequest()) {
         g_requested = false;
         return;
     }
@@ -129,10 +134,10 @@ void Request(const CVector& from, CVector2D to) {
     g_rect[2] = std::max(std::min(from.y, to.y), from.y - kAhead) - kMargin;
     g_rect[3] = std::min(std::max(from.y, to.y), from.y + kAhead) + kMargin;
     g_requested = true;
-    CallMethod<0x450D70>((void*)kPaths, g_rect[0], g_rect[1], g_rect[2], g_rect[3]);  // MakeRequestForNodesToBeLoaded
+    CallMethod<0x450D70>((void*)PathsBase(), g_rect[0], g_rect[1], g_rect[2], g_rect[3]);  // MakeRequestForNodesToBeLoaded
 }
 void Drop() {
-    if (OurRequest()) CallMethod<0x44DD00>((void*)kPaths);  // CPathFind::ReleaseRequestedNodes
+    if (OurRequest()) CallMethod<0x44DD00>((void*)PathsBase());  // CPathFind::ReleaseRequestedNodes
     g_requested = g_targetOn = false;
     g_route.clear();
     g_reach = -1;

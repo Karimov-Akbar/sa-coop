@@ -451,7 +451,7 @@ void CrateHint(CPlayerPed* me, bool holding) {
         if (!Alive(no) || !(no.flags & OBJ_LIFTABLE) || (no.flags & OBJ_HELD_HOST)) continue;
         CVector d = no.obj->GetPosition() - me->GetPosition();
         if (std::fabs(d.x) > 1.5f || std::fabs(d.y) > 1.5f || std::fabs(d.z) > 1.5f) continue;
-        const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, "GUNS118");  // CText::Get: its table is here
+        const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), "GUNS118");  // CText::Get: its table is here
         if (text && *text) Cmd(0x03E5).S8("GUNS118").Run();  // PRINT_HELP
         g_crateHintShown = true;
         return;

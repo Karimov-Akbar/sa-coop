@@ -405,7 +405,7 @@ bool g_meterShown = false;
 bool g_ownerWoke = false;  // owner: its residents' waking told
 
 bool HasText(const char* key) {
-    const char* t = CallMethod<0x6A0050, const char*>((void*)0xC1B340, key);  // CText::Get (TheText): the BURGLAR table
+    const char* t = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), key);  // CText::Get (TheText): the BURGLAR table
     return t && *t;
 }
 void Print(const char* key, int ms) {
