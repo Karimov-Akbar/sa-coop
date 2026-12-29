@@ -429,6 +429,27 @@ python tools/i18n_check.py     # checks that every text of the game has its Engl
 GitHub Actions builds every push and keeps the archive in the build artifacts. A tag like `v0.2.0` publishes a
 release with `SA-COOP.zip` and the launcher `SA-COOP.exe` attached.
 
+### Modern x86-64 target (sa_modern v0.4.0)
+
+The same source tree also builds a 64-bit client for the sa_modern v0.4.0 Windows x86-64 release. It identifies the
+game by `gta_sa.symbols.txt`, uses the build's PDB layout file (`coop\layouts\<sha256>.txt`) and supplemental
+symbols (`coop\symbols\<sha256>.txt`) instead of 1.0 US addresses and offsets, and stays inert when the files or
+hash do not match.
+
+```
+python tools/build.py client      # 32-bit coop.dll (original 1.0 US path)
+python tools/build.py client64    # 64-bit coop64.dll (sa_modern x86-64 path)
+python tools/build.py server      # coop-server.exe
+python tools/build.py injector64  # SA-COOP-x64.exe launcher/injector
+python tools/fsd_check.py
+python tools/i18n_check.py
+```
+
+`SA-COOP-x64.exe --no-wait --dll <path>\coop64.dll <path>\gta_sa.exe` starts the game suspended, injects the
+64-bit library and resumes it. The release packaging ships `coop64.dll`, `SA-COOP-x64.exe`, the layout and symbol
+files for the supported build. Layout and symbol files are generated inside this fork from the files released with
+sa_modern; the sa_modern repository is not modified.
+
 ## Project layout
 
 The sources follow Feature-Sliced Design. Each of the four programs is a separate application with the layers
