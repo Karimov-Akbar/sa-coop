@@ -1207,8 +1207,10 @@ int ActivePrimaryTaskType(CPed* ped, void** taskOut) {
     if (taskOut) *taskOut = nullptr;
     void* intel = ped ? ped->Intelligence() : nullptr;
     if (!intel) return -1;
+    uint8_t* tm = game::TaskManagerOf(intel);
+    const int tasksOff = GAME_FIELD_OFFSET("CTaskManager", "m_tasks", 0x00);
     for (int i = 0; i < 5; ++i) {
-        void* task = Field<void*>(intel, 0x04 + i * 4);  // CTaskManager::m_aPrimaryTasks
+        void* task = Field<void*>(tm, tasksOff + i * (int)sizeof(void*));  // CTaskManager::m_tasks: 5 primary slots
         if (!task) continue;
         if (taskOut) *taskOut = task;
         return CallVirtual<4, int>(task);  // CTask::GetTaskType
@@ -1438,7 +1440,7 @@ void Players::OnInstallHooks() {
 #ifdef _WIN64
     {
         uintptr_t fn = game::binding::Symbol("?ProcessPed@CTaskSimpleCarDrive@@UEAA_NPEAVCPed@@@Z");
-        if (fn) mem::Hook(fn, (void*)&HookSimpleCarDriveProcess, (void**)&g_origSimpleCarDriveProcess, "CTaskSimpleCarDrive::ProcessPed");
+        if (fn) mem::HookResolvedFnShift<&HookSimpleCarDriveProcess>(fn, &g_origSimpleCarDriveProcess, "CTaskSimpleCarDrive::ProcessPed");
         else LOGW("CTaskSimpleCarDrive::ProcessPed is missing from this build");
         uintptr_t anim = game::binding::Symbol("?ProcessAnimGroups@CPlayerPed@@QEAAXXZ");
         if (anim) mem::Hook(anim, (void*)&HookProcessAnimGroups, (void**)&g_origProcessAnimGroups, "CPlayerPed::ProcessAnimGroups");

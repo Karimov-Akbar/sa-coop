@@ -32,7 +32,7 @@ constexpr uint32_t kFireProof = 1u << 19;     // CPhysical::physicalFlags.bFireP
 enum : uint8_t { FIRE_START = 1, FIRE_STOP = 2, FIRE_OUT = 3 };  // OUT: a copy was put out, to the owner
 enum : uint8_t { ON_SPOT = 0, ON_VEHICLE = 1, ON_PED = 2, ON_PLAYER = 3 };
 
-uintptr_t Fire(int i) { return kFireManager + (uintptr_t)i * 0x28; }
+uintptr_t Fire(int i) { return game::ResolveKey(kFireManager) + (uintptr_t)i * GAME_CLASS_SIZE("CFire", 0x28); }
 bool Active(uintptr_t f) { return Ref<uint8_t>(f) & 1; }
 CEntity* Target(uintptr_t f) { return Ref<CEntity*>(f + GAME_FIELD_OFFSET("CFire", "m_pEntityOnFire", 0x10)); }
 
@@ -171,7 +171,7 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
     uintptr_t fire = 0;
     if (kind == ON_SPOT) {
         // CFireManager::StartFire(CVector, size, unused, creator, lifetime, generations, unused): no spreading
-        fire = CallMethod<0x539F00, uintptr_t>((void*)kFireManager, pos.x, pos.y, pos.z, strength, (uint8_t)1,
+        fire = CallMethod<0x539F00, uintptr_t>((void*)game::ResolveKey(kFireManager), pos.x, pos.y, pos.z, strength, (uint8_t)1,
                                                 (CEntity*)nullptr, (uint32_t)600000, (int8_t)0, (uint8_t)1);
         if (fire && strength > 1.0f) {  // it lights every fire at strength 1 (CFire::Start): a mission's big fire too
             Ref<float>(fire + GAME_FIELD_OFFSET("CFire", "m_Strength", 0x1C)) = strength;
@@ -190,13 +190,13 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
             // 1, 0, 1). An ordinary fire on a car burns 3-4 s (StartFire ignores the lifetime for a car), and marked as a
             // script's afterwards it still stood unseen here (28.10, twice): the job's car stood whole.
             CVector at = e->GetPosition();
-            CallMethod<0x53A270, int32_t>((void*)kFireManager, &at, e, 0.8f, (uint8_t)1, (int8_t)0, (int32_t)1);
+            CallMethod<0x53A270, int32_t>((void*)game::ResolveKey(kFireManager), &at, e, 0.8f, (uint8_t)1, (int8_t)0, (int32_t)1);
         } else {
             auto* p = (CPhysical*)e;
             uint32_t flags = p->PhysicalFlags();
             p->PhysicalFlags() = flags & ~kFireProof;
             // CFireManager::StartFire(target, creator, size, unused, lifetime, generations)
-            CallMethod<0x53A050, void*>((void*)kFireManager, e, (CEntity*)nullptr, 0.8f, (uint8_t)1, (uint32_t)600000, (int8_t)0);
+            CallMethod<0x53A050, void*>((void*)game::ResolveKey(kFireManager), e, (CEntity*)nullptr, 0.8f, (uint8_t)1, (uint32_t)600000, (int8_t)0);
             p->PhysicalFlags() = flags;
         }
         fire = Field<uintptr_t>(e, e->IsPed() ? 0x730 : 0x490);  // CPed::m_pFire, CVehicle::m_pFire

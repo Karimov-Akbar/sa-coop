@@ -354,14 +354,11 @@ def main():
                 legacy_markers['legacy_redirect'] += 1
             if re.search(r'\bmem::(?:Write|Nop|Jump|Ret|Check)\s*\(', line):
                 legacy_markers['legacy_patch'] += 1
-            # collect numeric keys in calls for unresolved-catalog report (only 32-bit-range keys >= 0x400000)
-            for m in re.finditer(r'\b(?:Call|CallMethod|CallStd|ResolveKey)\s*(?:<[^>]*>)?\s*\([^)]*?0x([0-9A-Fa-f]{4,8})', line):
+            # Every 1.0 US-range hex literal in active code must have a catalog binding: a missing key becomes 0 at
+            # runtime through ResolveKey/Call/CallMethod/Ref. (The inventory range is 0x400000..0xCD0000.)
+            for m in re.finditer(r'\b0x([0-9A-Fa-f]{4,8})\b', line):
                 key = int(m.group(1), 16)
-                if 0x400000 <= key <= 0xFFFFFFFF:
-                    call_keys['unresolved'].append((key, f'{rel}:{no}')) if key not in by_key else None
-            for m in re.finditer(r'\b(?:mem::)?(?:Hook|HookFn|HookFnShift)\s*(?:<[^>]*>)?\s*\(\s*0x([0-9A-Fa-f]+)', line):
-                key = int(m.group(1), 16)
-                if key not in by_key:
+                if 0x400000 <= key <= 0xCD0000 and key not in by_key:
                     call_keys['unresolved'].append((key, f'{rel}:{no}'))
 
     errors.extend(field_errors)

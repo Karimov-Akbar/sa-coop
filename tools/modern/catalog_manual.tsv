@@ -378,3 +378,44 @@
 0x00B71AE0	?ms_rootDirName@CFileMgr@@0PADA	# CFileMgr::ms_rootDirName
 0x004E9800	?IsVehicleRadioActive@CAudioEngine@@QEAAEXZ	# CAudioEngine::IsVehicleRadioActive
 0x00C891A8	?gaProjectileInfo@@3PAVCProjectileInfo@@A	# gaProjectileInfo
+0x00B71F80	?gFireManager@@3VCFireManager@@A	# gFireManager
+0x00601110	?GetTaskJetPack@CPedIntelligence@@QEBAPEAVCTaskSimpleJetPack@@XZ	# x64 mapped from comment/API
+0x00446F90	?UpdateRwMatrix@CEntity@@QEAAXXZ	# x64 mapped from comment/API
+0x00450D70	?MakeRequestForNodesToBeLoaded@CPathFind@@QEAAXMMMM@Z	# x64 mapped from comment/API
+0x004D34F0	?RpAnimBlendClumpUpdateAnimations@@YAXPEAURpClump@@M_N@Z	# x64 mapped from comment/API
+0x004D60E0	?RpAnimBlendCreateAnimationForHierarchy@@YAPEAURtAnimAnimation@@PEAURpHAnimHierarchy@@@Z	# x64 mapped from comment/API
+0x004D6400	?RpAnimBlendClumpFindBone@@YAPEAUAnimBlendFrameData@@PEAURpClump@@I@Z	# x64 mapped from comment/API
+0x004D6720	?RpAnimBlendClumpInit@@YAXPEAURpClump@@@Z	# x64 mapped from comment/API
+0x004D6760	?RpAnimBlendClumpIsInitialized@@YA_NPEAURpClump@@@Z	# x64 mapped from comment/API
+0x004D6870	?RpAnimBlendClumpGetAssociation@@YAPEAVCAnimBlendAssociation@@PEAURpClump@@I@Z	# x64 mapped from comment/API
+0x004E3CD0	?GetVoice@CAEPedSpeechAudioEntity@@SAFPEADF@Z	# x64 mapped from comment/API
+0x004E3FB0	?StopCurrentSpeech@CAEPedSpeechAudioEntity@@QEAAXXZ	# x64 mapped from comment/API
+0x004E4A20	?SetNextPlayTime@CAEPedSpeechAudioEntity@@QEAAXF@Z	# x64 mapped from comment/API
+0x004EFCD0	?CancelSoundsOwnedByAudioEntity@CAESoundManager@@QEAAXPEAVCAEAudioEntity@@E@Z	# x64 mapped from comment/API
+0x004FA630	?PlayTrainBrakeSound@CAEVehicleAudioEntity@@AEAAXFMM@Z	# x64 mapped from comment/API
+0x006181A0	?IsLooking@IKChainManager_c@@QEAAEPEAVCPed@@@Z	# x64 mapped from comment/API
+0x00618280	?AbortLookAt@IKChainManager_c@@QEAAXPEAVCPed@@H@Z	# x64 mapped from comment/API
+0x00618970	?LookAt@IKChainManager_c@@QEAAXPEBDPEAVCPed@@PEAVCEntity@@HHPEAURwV3d@@EMHHE@Z	# x64 mapped from comment/API
+0x0061A5A0	??2CTask@@SAPEAX_K@Z	# x64 mapped from comment/API
+0x006DF3D0	?GetSpecialColModel@CVehicle@@QEAA_NXZ	# x64 mapped from comment/API
+0x00718600	?AsciiToGxtChar@@YAXPEBDPEAD@Z	# x64 mapped from comment/API
+0x0071BC40	?WindowRespondsToCollision@CGlass@@SAXPEAVCEntity@@MVCVector@@1_N@Z	# x64 mapped from comment/API
+0x00734820	?GetFirstAtomic@@YAPEAURpAtomic@@PEAURpClump@@@Z	# x64 mapped from comment/API
+0x00734B10	?GetAnimHierarchyFromClump@@YAPEAURpHAnimHierarchy@@PEAURpClump@@@Z	# x64 mapped from comment/API
+0x00734E50	?RwTexDictionaryFindHashNamedTexture@@YAPEAURwTexture@@PEAURwTexDictionary@@I@Z	# x64 mapped from comment/API
+0x00735840	?AddAnExtraDirectionalLight@@YAXPEAURpWorld@@MMMMMM@Z	# x64 mapped from comment/API
+0x007359E0	?RemoveExtraDirectionalLights@@YAXPEAURpWorld@@@Z	# x64 mapped from comment/API
+0x00735C40	?ReSetAmbientAndDirectionalColours@@YAXXZ	# x64 mapped from comment/API
+0x00735D50	?SetAmbientColours@@YAXPEAURwRGBAReal@@@Z	# x64 mapped from comment/API
+0x00735D70	?SetDirectionalColours@@YAXPEAURwRGBAReal@@@Z	# x64 mapped from comment/API
+0x0073AF00	?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z	# x64 mapped from comment/API
+0x007EE4B0	RwCameraDestroy	# x64 mapped from comment/API
+0x007FB020	RwRasterDestroy	# x64 mapped from comment/API
+0x00804EF0	_rwObjectHasFrameSetFrame	# x64 mapped from comment/API
+0x008CD5D0	?MI_PICKUP_BRIBE@@3GA	# x64 mapped from comment/API
+0x0053FEE0	?GetHorn@CPad@@QEAAEXZ	# x64 mapped
+0x00540610	?CycleWeaponLeftJustDown@CPad@@QEAA_NXZ	# x64 mapped
+0x00540640	?CycleWeaponRightJustDown@CPad@@QEAA_NXZ	# x64 mapped
+0x00540BD0	?LookAroundLeftRight@CPad@@QEAAFXZ	# x64 mapped
+0x00540CC0	?LookAroundUpDown@CPad@@QEAAFXZ	# x64 mapped
+0x0053A270	?StartScriptFire@CFireManager@@QEAAHAEBVCVector@@PEAVCEntity@@MECH@Z	# x64 mapped
