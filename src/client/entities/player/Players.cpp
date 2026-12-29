@@ -2586,7 +2586,7 @@ void Players::GroupRides(CPlayerPed* me) {
     if (car != m_rideCar) m_rideSinceMs = now;
     m_rideCar = car;
     void* pd = ride && now - m_rideSinceMs >= 3000 ? me->PlayerData() : nullptr;
-    if (!pd || (Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_bGroupNeverFollow", 0x34)) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
+    if (!pd || (Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_GroupNeverFollow", 0x34)) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
     uint32_t id = Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_PlayerGroup", 0x38));                        // CPlayerPedData::m_nPlayerGroup
     if (id >= 8 || !Ref<uint8_t>(0xC098E0 + id)) return;             // CPedGroups::ms_activeGroups
     uintptr_t group = 0xC09920 + id * 0x2D4;                         // CPedGroups::ms_groups
