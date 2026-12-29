@@ -82,6 +82,19 @@ constexpr int BLIP_CAR = 1, BLIP_CHAR = 2, BLIP_OBJECT = 3, BLIP_COORD = 4;
 
 bool CutsceneRunning() { return Ref<uint8_t>(kCutsceneRunning) != 0; }
 uintptr_t Trace(int i) { return game::ResolveKey(kRadarTraces) + (uintptr_t)i * GAME_CLASS_SIZE("sRadarTrace", 0x28); }
+#ifdef _WIN64
+// ClearActualBlip is inlined into CRadar::ClearBlip in sa_modern; apply the field changes the engine makes.
+void ClearActualBlipCompat(int idx) {
+    if (idx < 0 || idx >= 175) return;  // NUM_RADAR_TRACES
+    void* t = reinterpret_cast<void*>(Trace(idx));
+    Field<float>(t, GAME_FIELD_OFFSET("sRadarTrace", "fBlipMarkerScale", 0x18)) = 1.0f;
+    Field<int16_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) = 1;
+    Field<void*>(t, GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)) = nullptr;
+    Field<int8_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24)) = 0;
+    Field<uint8_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "bBright", 0x25)) = 1;  // bBright=1, others 0, appearance normal
+    Field<uint8_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) = 0;  // neither, BlipType unused
+}
+#endif
 // a blip handle is its trace's counter << 16 | index; the engine frees an entity's blip with the entity
 bool BlipAlive(int handle) {
     int i = handle & 0xFFFF;
@@ -133,7 +146,11 @@ bool __cdecl HookRadarSave() {
 // the session's end beside a phone host: its blips here go, our own traces are ours again
 void PutBackOwnTraces() {
     for (int h : g_madeHere)
+#ifdef _WIN64
+        if (BlipAlive(h)) ClearActualBlipCompat(h & 0xFFFF);  // CRadar::ClearActualBlip
+#else
         if (BlipAlive(h)) Call<0x587C10>(h & 0xFFFF);  // CRadar::ClearActualBlip
+#endif
     for (auto& [i, o] : g_ownTraces)
         if (OwnTraceLives(i, o)) memcpy((void*)Trace(i), o.bytes, sizeof(o.bytes));
     if (!g_madeHere.empty() || !g_ownTraces.empty())
@@ -2297,6 +2314,7 @@ void* __fastcall HookScriptVariable(void* script, void* edx, int type) {
 // as Process calls it: the opcode read, the instruction pointer past it, the NOT flag set.
 using CommandHandlerFn = int8_t(__thiscall*)(void*, int);
 bool StartOfOwnStory(void* script, uint16_t op);  // below, with the start points
+int8_t RunProcessCommands0To99(void* script);  // below, after the x64 handler table wrappers
 
 int8_t ScriptCommand(void* script, void* handler, int command) {
     if (!HandlerIsCode(handler)) {  // the game would crash: the script ends as its own TERMINATE_THIS_SCRIPT ends it
@@ -2305,7 +2323,11 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
              ScriptLabel(script), Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) ? "streamed" : "main.scm",
              ScriptMissionFlag(script) ? ", a mission" : "", command & 0xFFFF, (unsigned)(uintptr_t)ip,
              ScriptOffset(script, ip), (unsigned)(uintptr_t)handler);
+#ifdef _WIN64
+        return RunProcessCommands0To99(script);
+#else
         return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);  // the table's first: ProcessCommands0To99
+#endif
     }
     if (LocateOfNobody(script, (uint16_t)command) || PassengerOfEmptySeat(script, (uint16_t)command) ||
         AnimOfNoObject(script, (uint16_t)command) || PassengerJobButton(script, (uint16_t)command) ||
@@ -2358,7 +2380,11 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         LOGW("Script %.8s (%s%s) reads command %04X at %08X (%+d from its start) with no variable where it needs one: ended",
              ScriptLabel(script), Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) ? "streamed" : "main.scm",
              ScriptMissionFlag(script) ? ", a mission" : "", op, (unsigned)(uintptr_t)ip, ScriptOffset(script, ip));
+#ifdef _WIN64
+        return RunProcessCommands0To99(script);
+#else
         return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);  // TERMINATE_THIS_SCRIPT, as for a handler that is not code
+#endif
     }
     if (story) rules::AfterCommand(op, ip);
     // DONT_REMOVE_OBJECT takes the object off the mission's list, the same frame it was made: the cabins of "Deconstruction",
@@ -2656,6 +2682,21 @@ std::vector<IplEdit> g_iplEdits;  // host: this mission's, for a partner that jo
 using IplFn = void(__cdecl*)(int);
 IplFn g_origIpl[3] = {};
 
+#ifdef _WIN64
+// CIplStore::GetIplName is inlined in sa_modern; read the pool slot's IplDef::name through the layouts.
+const char* GetIplNameCompat(int slot) {
+    uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);
+    if (!pool) return nullptr;
+    int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x10));
+    if (slot < 0 || slot >= size) return nullptr;
+    uint8_t* flags = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x08));
+    uint8_t* defs = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aStorage", 0x00));
+    if (!flags || !defs || (flags[slot] & 0x80)) return nullptr;
+    return reinterpret_cast<const char*>(defs + (size_t)slot * GAME_CLASS_SIZE("IplDef", 0x34) +
+                                        GAME_FIELD_OFFSET("IplDef", "name", 0x10));
+}
+#endif
+
 void SendIpl(const IplEdit& e) {
     Writer w(proto::G_IPL);
     w.U8(e.op);
@@ -2667,7 +2708,11 @@ template <int Op>
 void __cdecl HookScriptIpl(int slot) {
     g_origIpl[Op](slot);
     if (!Net().Online() || !Net().IsHost() || !Replicating() || !StoryMission(g_currentScript)) return;
+#ifdef _WIN64
+    const char* name = GetIplNameCompat(slot);
+#else
     const char* name = Call<0x404A60, const char*>(slot);  // CIplStore::GetIplName
+#endif
     if (!name || !*name) return;
     g_iplEdits.push_back({(uint8_t)Op, name});
     SendIpl(g_iplEdits.back());
@@ -3193,7 +3238,11 @@ void TakeHostContacts() {
                 Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) &= ~3;  // no blip, no yellow cylinder (CRadar::DrawCoordBlip, Draw3dMarkers)
                 continue;
             }
+#ifdef _WIN64
+            ClearActualBlipCompat(i);  // CRadar::ClearActualBlip
+#else
             Call<0x587C10>(i);  // CRadar::ClearActualBlip
+#endif
             LOGI("Mission start point (sprite %d) at %.0f,%.0f gone: the host's game has it no more", mine.sprite, mine.pos.x, mine.pos.y);
             continue;
         }
@@ -4945,7 +4994,11 @@ void ClearTruckLeftovers() {
         for (const auto& d : kTruckDrops)
             if (std::fabs(p.x - d[0]) < 1.0f && std::fabs(p.y - d[1]) < 1.0f) {
                 LOGI("A trucking drop's blip left in the loaded world at %.0f,%.0f: removed", p.x, p.y);
+#ifdef _WIN64
+                ClearActualBlipCompat(i);  // CRadar::ClearActualBlip
+#else
                 Call<0x587C10>(i);  // CRadar::ClearActualBlip
+#endif
                 break;
             }
     }
@@ -6125,6 +6178,10 @@ void HandleSide(uint8_t from, Reader& r) {
 #ifdef _WIN64
 using ScriptCommandHandler = int8_t(__fastcall*)(void*, int);
 ScriptCommandHandler g_origScriptCommandHandlers[27] = {};
+int8_t RunProcessCommands0To99(void* script) {
+    if (!g_origScriptCommandHandlers[0]) return 0;
+    return g_origScriptCommandHandlers[0](script, 0x004E);
+}
 template <int N>
 int8_t __fastcall ScriptCommandHook(void* script, int command) {
     return ScriptCommand(script, (void*)g_origScriptCommandHandlers[N], command);
@@ -6146,6 +6203,11 @@ void InstallScriptCommandTable() {
         entries[i] = (void*)kScriptCommandHooks[i];
     }
     LOGI("Script commands: 27 handler table entries wrapped");
+}
+#endif
+#ifndef _WIN64
+int8_t RunProcessCommands0To99(void* script) {
+    return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);
 }
 #endif
 

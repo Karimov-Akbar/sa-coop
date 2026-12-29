@@ -273,7 +273,25 @@ int __cdecl HookGetVacantSlot() {
         for (auto& [op, n] : byOpcode) s += Format(" %04X:%d", op & 0xFFFF, n);
         LOGW("All 128 scripted task records are taken (%d by mirrored peds), by opcode:%s", mirrors, s.c_str());
     }
+#ifdef _WIN64
+    {   // CPedScriptedTaskRecordData::Flush is inlined; flush the first record's references/fields as it does
+        uintptr_t r = TaskRecords();
+        CPed* ped = Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x18));
+        if (ped) {
+            using CleanFn = void(__fastcall*)(void*, void*);
+            static const CleanFn clean = reinterpret_cast<CleanFn>(
+                game::binding::Symbol("?CleanUpOldReference@CEntity@@QEAAXPEAPEAV1@@Z"));
+            if (clean) clean(ped, (void*)(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x18)));
+        }
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pEvent", 0x08)) = nullptr;
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pTask", 0x10)) = nullptr;
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x18)) = nullptr;
+        Ref<int32_t>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_iStage", 0x20)) = 3;  // VACANT_STAGE
+        Ref<int32_t>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_iCommandType", 0x00)) = -1;
+    }
+#else
     CallMethod<0x608350>((void*)TaskRecords());  // CPedScriptedTaskRecordData::Flush
+#endif
     return 0;
 }
 
@@ -1149,7 +1167,7 @@ static bool GoDownRope(NetPed& np, const CVector& target) {
         Field<float>(task, GAME_FIELD_OFFSET("CTaskComplexUseSwatRope", "m_fPositionAlongRope", 0x10)) = std::min(0.999f, (np.ropeTop - target.z) / kRopeLength);
         return true;
     }
-    if (!(task = Call<0x61A5A0, void*>(0x1C))) return false;                  // CTask::operator new
+    if (!(task = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskComplexUseSwatRope", 0x1C)))) return false;  // CTask::operator new
     Cmd(0x0792).I(np.handle).Run();                                            // CLEAR_CHAR_TASKS_IMMEDIATELY: a fall it began
     CallMethod<0x659410>(task, (uint32_t)np.netId);                            // CTaskComplexUseSwatRope: the rope's id
     CallMethod<0x681AF0>(game::TaskManagerOf(ped->Intelligence()), task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY

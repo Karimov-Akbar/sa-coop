@@ -1648,7 +1648,7 @@ void Players::HandleKnockOff(uint8_t from, Reader& r) {
     if (!me || !v || nv->owner != from || !me->InVehicle() || me->Vehicle() != v || v->Driver() == me || !me->Intelligence() ||
         !sane(move) || !sane(impact) || !(intensity >= 0.0f && intensity < 1.0e6f) || !(force >= 0.0f && force < 1.0e5f) || !known || side > 3)
         return;
-    alignas(4) uint8_t ev[0x40];
+    alignas(8) uint8_t ev[GAME_CLASS_SIZE("CEventKnockOffBike", 0x50)];
     CVector m{move.x, move.y, move.z}, i{impact.x, impact.y, impact.z};
     // CEventKnockOffBike(vehicle, move speed, impact velocity, intensity, force, type, side, time, by, driver, forced)
     CallMethod<0x4AFCF0>(ev, v, &m, &i, intensity, force, type, side, 0, (CPed*)nullptr, false, true);
@@ -2673,7 +2673,7 @@ static bool SwimToSeat(CPlayerPed* me, CVehicle* v, int seat) {
     void* mind = me->Intelligence();
     void* swim = mind ? CallMethod<0x601070, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskSwim
     if (!swim || (door != 8 && door != 10)) return false;              // CAR_DOOR_RF, CAR_DOOR_LF
-    void* task = Call<0x61A5A0, void*>(0x50);                          // CTask::operator new
+    void* task = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskComplexEnterCarAsPassenger", 0x50));  // CTask::operator new
     if (!task) return false;
     CallMethod<0x640340>(task, v, door, false);  // CTaskComplexEnterCarAsPassenger: its door as the seat, as the script's
     CVector at;
@@ -2930,7 +2930,16 @@ void Players::PutAwayStuckPhone(CPlayerPed* me) {
     if (Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "WeaponModelInHand", 0x740)) != kCellphone || Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)) == 55 || !me->Intelligence() ||  // m_nSavedWeapon
         CallMethod<0x681740, void*>(game::TaskManagerOf(me->Intelligence()), 1600))  // FindActiveTaskByType: the phone task
         return;
+#ifdef _WIN64
+    {  // sa_modern's RemovePhoneModel has no this uses; pass it the ped as the method does
+        using RemovePhoneFn = void(__fastcall*)(void*, CPed*);
+        static const RemovePhoneFn removePhone = reinterpret_cast<RemovePhoneFn>(
+            game::binding::Symbol("?RemovePhoneModel@CTaskComplexUseMobilePhone@@QEAAXPEAVCPed@@@Z"));
+        if (removePhone) removePhone(nullptr, (CPed*)me);
+    }
+#else
     CallStd<0x6348F0>((CPed*)me);  // CPed__removeCellphone: the model off, the saved gun back
+#endif
     LOGI("The phone stayed in hand after a call: put away");
 }
 

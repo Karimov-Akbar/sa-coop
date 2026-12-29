@@ -207,8 +207,37 @@ void __fastcall HookStoreBeforeSave(void* garage, void* edx, void* stored, int m
 }
 
 using RestoreFn = bool(__fastcall*)(void*, void*, void*);
+#ifdef _WIN64
+// CGarage::RestoreCarsForThisHideOut is inlined in sa_modern; restore the stored records with the emitted CStoredCar method.
+bool __fastcall RestoreCarsCompat(void*, void*, void* stored) {
+    using RestoreCarFn = void*(__fastcall*)(void*);
+    static const RestoreCarFn restoreCar = reinterpret_cast<RestoreCarFn>(
+        game::binding::Symbol("?RestoreCar@CStoredCar@@QEAAPEAVCVehicle@@XZ"));
+    static const auto worldAdd = reinterpret_cast<void(__cdecl*)(void*)>(
+        game::binding::Symbol("?Add@CWorld@@SAXPEAVCEntity@@@Z"));
+    if (!stored || !restoreCar || !worldAdd) return false;
+    int stride = GAME_CLASS_SIZE("CStoredCar", 0x40);
+    bool all = true;
+    for (int c = 0; c < 4; ++c) {
+        auto* rec = (uint8_t*)stored + (size_t)c * stride;
+        int model = Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12));
+        if (!model) continue;
+        void* veh = restoreCar(rec);
+        if (veh) {
+            int flagsOff = GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x560);
+            Field<uint8_t>(veh, flagsOff + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bImpounded", 5)) &= ~0x20u;
+            worldAdd(veh);
+            Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)) = 0;
+        }
+        if (Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12))) all = false;
+    }
+    return all;
+}
+RestoreFn g_origRestore = &RestoreCarsCompat;
+#else
 // the game's own until redirected: a site another mod changed is left alone, and this is still called
 RestoreFn g_origRestore = (RestoreFn)0x448550;
+#endif
 bool __fastcall HookRestore(void* garage, void* edx, void* stored) {  // CGarage::RestoreCarsForThisHideOut
     if (!Partner()) {  // every car kept here comes out, the partners' too (shared garages)
         bool done = g_origRestore(garage, edx, stored);

@@ -479,7 +479,7 @@ void SendStealth() {
 // The victim's part (CTaskSimpleStealthKill: KILL_KNIFE_PED_DAMAGE, then KILL_KNIFE_PED_DIE and the attacker's knife in
 // the damage it adds itself) in the physical response slot, as the game's event handler gives it
 void GiveVictimsPart(CPed* victim, CPed* attacker, int group) {
-    if (void* task = Call<0x61A5A0, void*>(0x20)) {          // CTask::operator new
+    if (void* task = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskSimpleStealthKill", 0x20))) {  // CTask::operator new
         CallMethod<0x6225F0>(task, false, attacker, group);   // CTaskSimpleStealthKill
         CallMethod<0x681AF0>(game::TaskManagerOf(victim->Intelligence()), task, 0, false);  // CTaskManager::SetTask
     }

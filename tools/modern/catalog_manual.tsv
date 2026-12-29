@@ -475,3 +475,11 @@
 0x0050C140	?SetWideScreenOn@CCamera@@QEAAXXZ	# x64 mapped
 0x0050C150	?SetWideScreenOff@CCamera@@QEAAXXZ	# x64 mapped
 0x00691230	?SetRequest@CTaskComplexFacial@@QEAAXHHHH@Z	# CTaskComplexFacial::SetRequest
+0x0044F460	?FindNodeClosestToCoors@CPathFind@@QEAA?AVCNodeAddress@@VCVector@@EM_N1111@Z	# CPathFind::FindNodeClosestToCoors
+0x004515D0	?DoPathSearch@CPathFind@@QEAAXEVCVector@@VCNodeAddress@@0PEAV3@PEAFHPEAMM2M_N155@Z	# CPathFind::DoPathSearch
+0x0049CEC0	?SetAlpha@CTagManager@@SAXPEAVCEntity@@E@Z	# CTagManager::SetAlpha
+0x004AFCF0	??0CEventKnockOffBike@@QEAA@PEAVCVehicle@@AEBVCVector@@1MMW4eWeaponType@@CHPEAVCPed@@_N4@Z	# CEventKnockOffBike ctor
+0x004C89B0	?GetMaximumNumberOfPassengersFromNumberOfDoors@CVehicleModelInfo@@SAHH@Z	# CVehicleModelInfo::GetMaximumNumberOfPassengersFromNumberOfDoors
+0x006FC580	?RegisterCorona@CCoronas@@SAX_KPEAVCEntity@@EEEEAEBVCVector@@MMEEEEEM_NM3M333@Z	# CCoronas::RegisterCorona
+0x00820C90	RwD3D9RasterIsCompressed	# RwD3D9RasterIsCompressed
+0x00556030	?ReleasePickedUpObject@CRope@@QEAAXXZ	# CRope::ReleasePickedUpObject

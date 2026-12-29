@@ -151,14 +151,69 @@ void __fastcall HookMenuStopRadio(void* audio, void* edx, void* settings, bool d
     g_origMenuStopRadio(audio, edx, settings, duringPause);
 }
 
+#ifdef _WIN64
+// CAERadioTrackManager::CheckForStationRetuneDuringPause is inlined in sa_modern; apply the pause-mode retune steps
+// through the layout fields and the emitted radio methods.
+void CheckForStationRetuneDuringPauseCompat(void* radio) {
+    using IsRadioOnFn = uint8_t(__fastcall*)(void*);
+    using StartRadioFn = void(__fastcall*)(void*, int8_t, int8_t, float, uint8_t);
+    using StopRadioFn = void(__fastcall*)(void*, void*, uint8_t);
+    using EventFn = void(__fastcall*)(void*, int, float, float);
+    static const IsRadioOnFn isRadioOn = reinterpret_cast<IsRadioOnFn>(game::binding::Symbol("?IsRadioOn@CAERadioTrackManager@@QEAAEXZ"));
+    static const StartRadioFn startRadio = reinterpret_cast<StartRadioFn>(game::binding::Symbol("?StartRadio@CAERadioTrackManager@@QEAAXCCME@Z"));
+    static const StopRadioFn stopRadio = reinterpret_cast<StopRadioFn>(game::binding::Symbol("?StopRadio@CAERadioTrackManager@@QEAAXPEAUtVehicleAudioSettings@@E@Z"));
+    static const EventFn reportEvent = reinterpret_cast<EventFn>(game::binding::Symbol("?ReportFrontendAudioEvent@CAudioEngine@@QEAAXHMM@Z"));
+    static const uint32_t* pauseMs = reinterpret_cast<const uint32_t*>(game::binding::Symbol("CTimer::m_snTimeInMillisecondsPauseMode"));
+    static void* const audio = reinterpret_cast<void*>(game::binding::Symbol("AudioEngine"));
+    if (!radio || !startRadio || !stopRadio || !isRadioOn) return;
+    auto* r = static_cast<uint8_t*>(radio);
+    int active = GAME_FIELD_OFFSET("CAERadioTrackManager", "m_ActiveSettings", 196);
+    int stationOff = active + GAME_FIELD_OFFSET("tRadioSettings", "StationID", 37);
+    int bassSetOff = active + GAME_FIELD_OFFSET("tRadioSettings", "BassSetting", 38);
+    int bassFactorOff = active + GAME_FIELD_OFFSET("tRadioSettings", "BassFactor", 40);
+    int8_t& station = game::Field<int8_t>(r, stationOff);
+    int8_t& bassSetting = game::Field<int8_t>(r, bassSetOff);
+    float& bassFactor = game::Field<float>(r, bassFactorOff);
+    int8_t& retune = game::Field<int8_t>(r, GAME_FIELD_OFFSET("CAERadioTrackManager", "m_nRetuneStationID", 120));
+    uint32_t& retuneTime = game::Field<uint32_t>(r, GAME_FIELD_OFFSET("CAERadioTrackManager", "m_nRetuneTimeMs", 92));
+    if (station == 0 && isRadioOn(radio)) return;  // RS_POLICE_BAND
+    auto event = [&](int id) { if (reportEvent && audio) reportEvent(audio, id, 0.0f, 1.0f); };
+    if (retune == 0) {  // RS_OFF
+        event(38);  // AUDIO_EVENT_FRONTEND_RADIO_CLICK_OFF
+        event(35);  // AUDIO_EVENT_FRONTEND_RADIO_RETUNE_STOP
+        startRadio(radio, 13, bassSetting, bassFactor, 0);  // RS_OFF
+        retune = -1;
+    } else if (retune >= 0) {
+        if (station == 13) {
+            event(37);  // AUDIO_EVENT_FRONTEND_RADIO_CLICK_ON
+            station = -1;
+        } else {
+            stopRadio(radio, nullptr, 1);
+        }
+        event(34);  // AUDIO_EVENT_FRONTEND_RADIO_RETUNE_START
+        uint32_t now = pauseMs ? *pauseMs : 0;
+        if (now - retuneTime > 700) {
+            startRadio(radio, retune, bassSetting, bassFactor, 0);
+            retune = -1;
+        }
+    }
+}
+#endif
+
 // With no_pause_menu the game runs on under the menu, and the radio retunes only as by the car's wheel
 // (CheckForStationRetune): a station picked on the menu's audio page, the radio off too, never came. Under the open menu
 // it is applied as on a pause.
 using RetuneFn = void(__fastcall*)(void*, void*);
 RetuneFn g_origRetune = nullptr;
 void __fastcall HookCheckForStationRetune(void* radio, void* edx) {
-    if (Cfg().noPauseMenu && core::IsInCoopSession() && game::MenuActive())  // FrontEndMenuManager.m_bMenuActive
-        return game::CallMethod<0x4EB890>(radio);  // CAERadioTrackManager::CheckForStationRetuneDuringPause
+    if (Cfg().noPauseMenu && core::IsInCoopSession() && game::MenuActive()) {  // FrontEndMenuManager.m_bMenuActive
+#ifdef _WIN64
+        CheckForStationRetuneDuringPauseCompat(radio);
+#else
+        game::CallMethod<0x4EB890>(radio);  // CAERadioTrackManager::CheckForStationRetuneDuringPause
+#endif
+        return;
+    }
     g_origRetune(radio, edx);
 }
 
@@ -1553,7 +1608,11 @@ void Apply() {
     mem::HookFnShift<&HookBrainStart>(0x46B270, &g_origBrainStart, "CScriptsForBrains::StartNewStreamedScriptBrain");
     mem::HookFnShift<&HookAddUpgrade>(0x6DFA20, &g_origAddUpgrade, "CVehicle::AddUpgrade");
     mem::HookFnShift<&HookDoorOffsets>(0x6E3D10, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
+#ifdef _WIN64
+    LOGI("Script array-bounds guard skipped: CRunningScript::ReadArrayInformation is inlined in sa_modern");
+#else
     mem::HookFn(0x463CF0, (ReadArrayFn)(void*)&CoopReadArrayStub, &g_origReadArray, "CRunningScript::ReadArrayInformation");
+#endif
 #ifndef _WIN64
     mem::HookFn(0x54FF90, &HookGetPed, &g_origGetPed, "CPools::GetPed");
     mem::HookFn(0x54FFF0, &HookGetVehicle, &g_origGetVehicle, "CPools::GetVehicle");

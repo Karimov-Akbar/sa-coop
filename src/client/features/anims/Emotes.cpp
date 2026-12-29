@@ -499,7 +499,7 @@ bool Hold(CPlayerPed* me, const Prop& p, int model, const char* anim, const char
     Cmd(0x0382).I(h).I(0).Run();   // SET_OBJECT_COLLISION
     o->AreaCode() = me->AreaCode();
     MarkModelNotNeeded(model);
-    void* t = Call<0x61A5A0, void*>(0x3C);  // CTask::operator new
+    void* t = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskSimpleHoldEntity", 0x3C));  // CTask::operator new
     if (!t) {
         Cmd(0x0108).I(h).Run();  // DELETE_OBJECT
         return false;

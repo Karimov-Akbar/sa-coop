@@ -42,6 +42,57 @@ bool Aircraft(CVehicle* v) {
     return type == VEHICLE_TYPE_HELI || type == VEHICLE_TYPE_PLANE || type == VEHICLE_TYPE_FHELI || type == VEHICLE_TYPE_FPLANE;
 }
 
+#ifdef _WIN64
+// CAutomobile::StopNitroEffect is inlined in sa_modern; kill both nitro effect systems and clear their pointers.
+void StopNitroCompat(CVehicle* v) {
+    using KillFn = void(__fastcall*)(void*);
+    static const KillFn kill = reinterpret_cast<KillFn>(game::binding::Symbol("?Kill@FxSystem_c@@QEAAXXZ"));
+    if (!v) return;
+    void*& a = Field<void*>(v, GAME_FIELD_OFFSET("CAutomobile", "m_pFxSysNitro1", 2952));
+    void*& b = Field<void*>(v, GAME_FIELD_OFFSET("CAutomobile", "m_pFxSysNitro2", 2960));
+    if (a) { if (kill) kill(a); a = nullptr; }
+    if (b) { if (kill) kill(b); b = nullptr; }
+}
+
+// free function IsValidModForVehicle is inlined in sa_modern; mirror its checks through the PDB layouts.
+bool IsValidModForVehicleCompat(uint32_t modelId, CVehicle* v) {
+    using NumWheelsFn = int(__cdecl*)(int);
+    using WheelFn = int(__cdecl*)(int, int);
+    static const uintptr_t infos = game::binding::Symbol("?ms_modelInfoPtrs@CModelInfo@@0PAPEAVCBaseModelInfo@@A");
+    static const NumWheelsFn numWheels = reinterpret_cast<NumWheelsFn>(
+        game::binding::Symbol("?GetNumWheelUpgrades@CVehicleModelInfo@@SAHH@Z"));
+    static const WheelFn wheel = reinterpret_cast<WheelFn>(
+        game::binding::Symbol("?GetWheelUpgrade@CVehicleModelInfo@@SAHHH@Z"));
+    if (!infos || !v) return false;
+    int vmiIndex = Field<uint16_t>(v, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x2E));
+    void* vehicleInfo = Ref<void*>(infos + (uintptr_t)vmiIndex * sizeof(void*));
+    void* modelInfo = Ref<void*>(infos + (uintptr_t)modelId * sizeof(void*));
+    if (!vehicleInfo || !modelInfo) return false;
+    uint16_t flags = Field<uint16_t>(modelInfo, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x16));
+    bool replacement = (flags & 0x100) != 0;
+    int upgradeId = (flags & 0x7C00) >> 10;
+    if (replacement && upgradeId == 2) {  // CAR_WHEEL_RF
+        if (!numWheels || !wheel) return false;
+        int cls = Field<uint8_t>(vehicleInfo, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_wheelUpgradeClass", 0x67));
+        for (int i = 0, n = numWheels(cls); i < n; ++i)
+            if ((uint32_t)wheel(cls, i) == modelId) return true;
+    } else if (!replacement && upgradeId == 17) {  // VEH_UPGRADE_STEREO
+        int audio = GAME_FIELD_OFFSET("CVehicle", "m_VehicleAudioEntity", 400) +
+                    GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_VehicleAudioSetting", 148);
+        int radioType = Field<uint8_t>(v, audio + GAME_FIELD_OFFSET("tVehicleAudioSettings", "RadioType", 27));
+        int bass = Field<uint8_t>(v, audio + GAME_FIELD_OFFSET("tVehicleAudioSettings", "BassSetting", 6));
+        bool upgraded = Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x560) +
+                                             GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bUpgradedStereo", 6)) & 0x10;
+        return radioType == 0 && (bass != 1 || upgraded);
+    } else {
+        for (int i = 0; i < 18; ++i)  // VEH_UPGRADE_MAX
+            if ((uint32_t)Field<int16_t>(vehicleInfo, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_upgradeModels", 0x546) + i * 2) == modelId)
+                return true;
+    }
+    return false;
+}
+#endif
+
 void SetVehicleCreatedBy(CVehicle* v, uint8_t by) { CallMethod<0x6D5D70>(v, (int)by); }  // keeps CCarCtrl counters right
 
 // A script of this game holds the car: its mission's list (CTheScripts::MissionCleanUp, 75 x {type, handle}, 1 a car)
@@ -225,7 +276,15 @@ static void __fastcall HookNitrousControl(CVehicle* v, void* edx, int8_t boost) 
                 float gas = v->GasPedal();  // its owner's (ApplyMirror): the flames as NitrousControl sizes them
                 CallMethod<0x6A3BD0>(v, gas <= 0.0f ? 0.5f : std::fabs(gas) / 2.0f + 0.5f);  // CAutomobile::DoNitroEffect
             } else {
-                CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+#ifdef _WIN64
+                StopNitroCompat(v);
+#else
+        #ifdef _WIN64
+        StopNitroCompat(v);
+#else
+        CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+#endif
+#endif
             }
             return;
         }
@@ -384,7 +443,11 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
     for (int16_t want : nv.look.upgrades) {
         if (want < 0 || in((const int16_t*)v->Upgrades(), want)) continue;
         // a part of a mod this game lacks crashes the streamer; IsValidModForVehicle: what a mod shop here offers it
+#ifdef _WIN64
+        if (!IsValidModel(want) || !IsValidModForVehicleCompat(want, v)) continue;
+#else
         if (!IsValidModel(want) || !Call<0x49B010, bool>(want, v)) continue;
+#endif
         Cmd(0x06E9).I(want).Run();                          // REQUEST_VEHICLE_MOD
         if (!Cmd(0x06EA).I(want).Run()) continue;           // HAS_VEHICLE_MOD_LOADED: try again next time
         int dummy = 0;

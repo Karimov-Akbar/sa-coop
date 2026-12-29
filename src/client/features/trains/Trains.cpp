@@ -342,7 +342,12 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     uint8_t& status = Field<uint8_t>(train, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36));  // CEntity::m_nStatus in the high 5 bits: STATUS_PLAYER is 0
     uint8_t was = status;
     status &= 7;
+#ifdef _WIN64
+    if (uintptr_t fn = game::ResolveKey(0x500AB0))  // ProcessPlayerTrainBrakes (inlined in sa_modern; no symbol)
+        reinterpret_cast<void(__fastcall*)(void*, void*)>(fn)(audio, vp);
+#else
     CallMethod<0x500AB0>(audio, vp);  // ProcessPlayerTrainBrakes
+#endif
     status = was;
     *pad = keep;
 }

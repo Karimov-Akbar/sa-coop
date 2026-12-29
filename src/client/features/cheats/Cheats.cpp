@@ -44,6 +44,17 @@ bool WorldCheat(int id) {
 }
 bool OneShot(int id) { return (id >= 6 && id <= 10) || id == 12 || id == 13 || id == 26 || id == 57 || id == 58; }
 bool Active(int id) { return Ref<uint8_t>(game::ResolveKey(kCheatsActive) + id) != 0; }
+#ifdef _WIN64
+// CCheat::ApplyCheat is inlined into the typed-cheat path in sa_modern; run the same function table/toggle.
+void ApplyCheatCompat(int id) {
+    static const uintptr_t active = game::binding::Symbol("CCheat::m_aCheatsActive");
+    static const uintptr_t funcs = game::binding::Symbol("CCheat::m_aCheatFunctions");
+    if (!active || !funcs || id < 0 || id >= kCheats) return;
+    void* fn = Ref<void*>(funcs + (uintptr_t)id * sizeof(void*));
+    if (fn) reinterpret_cast<void(__cdecl*)()>(fn)();
+    else Ref<uint8_t>(active + (uintptr_t)id) ^= 1;
+}
+#endif
 
 // the cheat the game just matched: its own search over the typed string (CCheat::AddToCheatString), the newest keys
 // first and the longest run first
@@ -170,7 +181,11 @@ public:
             CPlayerPed* me = FindPlayerPed(0);
             CPedClothesDesc look = *me->ClothesDesc();
             int melee = me->Weapons()[1].type, current = me->ActiveWeapon().type;  // the hand weapon's slot
+#ifdef _WIN64
+            if (OneShot(id) || Active(id) != on) ApplyCheatCompat(id);  // CCheat::ApplyCheat
+#else
             if (OneShot(id) || Active(id) != on) Call<0x438370>(id);  // CCheat::ApplyCheat
+#endif
             if (id == kMayhem && on) g_mayhem = true;                 // off again may come in the same frame
             // A theme dresses whoever applies it (the beach party, the gimp suit, the funhouse, country) and the ninja one
             // arms him with a katana: the theme is the world's, the look and the katana the typing player's (issue #43)

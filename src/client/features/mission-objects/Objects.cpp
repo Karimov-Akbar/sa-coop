@@ -102,16 +102,28 @@ void GiveTask(CPed* ped, void* task) {
 }
 void TakeUp(CPed* ped, CObject* o) {
     void* intel = ped ? ped->Intelligence() : nullptr;
-    void* task = intel ? Call<0x61A5A0, void*>(0x34) : nullptr;  // CTask::operator new
+    void* task = intel ? Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskComplexGoPickUpEntity", 0x34)) : nullptr;  // CTask::operator new
     if (!task) return;
     CallMethod<0x6919C0>(task, (CEntity*)o, 81);  // CTaskComplexGoPickUpEntity(entity, ANIM_GROUP_CARRY)
     GiveTask(ped, task);
 }
 void PutDown(CPed* ped) {
     void* intel = ped ? ped->Intelligence() : nullptr;
-    void* task = intel ? Call<0x61A5A0, void*>(0x40) : nullptr;  // CTask::operator new
+    void* task = intel ? Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskSimplePutDownEntity", 0x40)) : nullptr;  // CTask::operator new
     if (!task) return;
+#ifdef _WIN64
+    {   // The default ctor was inlined; construct the base, then mark it as the PutDown task (vtable, default time).
+        using BaseCtor = void(__fastcall*)(void*, void*, const void*, uint8_t, uint8_t, int, int, bool);
+        static const BaseCtor base = reinterpret_cast<BaseCtor>(game::binding::Symbol(
+            "??0CTaskSimpleHoldEntity@@QEAA@PEAVCEntity@@PEBVCVector@@EEW4AnimationId@@W4AssocGroupId@@_N@Z"));
+        static void* const vtbl = (void*)game::binding::Symbol("??_7CTaskSimplePutDownEntity@@6B@");
+        if (base) base(task, nullptr, nullptr, 6, 1, 191, 0, false);  // PED_HANDR, 1, ANIM_STD_NUM, ANIM_STD_PED, false
+        if (vtbl) Field<void*>(task, 0) = vtbl;
+        Field<float>(task, GAME_FIELD_OFFSET("CTaskSimplePutDownEntity", "m_fTimeToDrop", 88)) = 0.6f;
+    }
+#else
     CallMethod<0x691990>(task);  // CTaskSimplePutDownEntity()
+#endif
     GiveTask(ped, task);
 }
 bool PuttingDown(CPed* ped) {  // TASK_SIMPLE_PUTDOWN_ENTITY

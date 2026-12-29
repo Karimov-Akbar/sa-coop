@@ -147,10 +147,29 @@ void KeepPartnerTags() {
     LOGI("The mission's wipe left %d tag(s) the partner had sprayed", kept);
 }
 
+#ifdef _WIN64
+// CPickups::AddToCollectedPickupsArray is inlined in sa_modern; reproduce its four fields/steps directly.
+void AddToCollectedPickupsCompat(int index) {
+    static const uintptr_t collected = game::binding::Symbol("CPickups::aPickUpsCollected");
+    static const uintptr_t indexPtr = game::binding::Symbol("CPickups::CollectedPickUpIndex");
+    if (!collected || !indexPtr || index < 0 || index >= kNumPickups) return;
+    int32_t ref = Ref<int16_t>(Pickup(index) + GAME_FIELD_OFFSET("CPickup", "ReferenceIndex", 0x1A));
+    int32_t unique = index | (ref << 16);
+    uint16_t& at = Ref<uint16_t>(indexPtr);
+    Ref<int32_t>(collected + (uintptr_t)at * 4) = unique;
+    at = (uint16_t)(at + 1);
+    if (at >= 50) at = 0;  // NUMCOLLECTEDPICKUPS
+}
+#endif
+
 // a tag painted here (CWorld::SprayPaintWorld's call of CTagManager::SetAlpha)
 using SetAlphaFn = void(__cdecl*)(CEntity*, uint8_t);
 // the game's own until redirected: a site another mod changed is left alone, and this is still called
+#ifdef _WIN64
+SetAlphaFn g_origSetAlpha = nullptr;  // installed by RedirectCallIn below
+#else
 SetAlphaFn g_origSetAlpha = (SetAlphaFn)0x49CEC0;
+#endif
 int TagIndex(CEntity* e) {
     int n = std::min(Ref<int32_t>(kNumTags), 150);
     for (int i = 0; i < n; ++i)
@@ -160,7 +179,7 @@ int TagIndex(CEntity* e) {
 void __cdecl HookSprayTag(CEntity* tag, uint8_t alpha) {
     int i = TagIndex(tag);
     uint8_t was = i >= 0 ? Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) : 0;
-    g_origSetAlpha(tag, alpha);
+    if (g_origSetAlpha) g_origSetAlpha(tag, alpha);
     if (!flow::InSharedWorld() || g_applying || !tag || was > 228 || alpha <= 228) return;  // counts as sprayed above 228
     CVector pos = tag->GetPosition();
     if (!Net().IsHost() && HostStoryRuns()) g_partnerTags.push_back(pos);
@@ -273,7 +292,11 @@ void Take(int i, uint8_t type) {
         Call<0x55C180>((uint16_t)243, 1.0f);  // oysters collected
     }
     CallMethod<0x4556C0>((void*)p);  // CPickup::Remove
-    Call<0x455240>(i);                // CPickups::AddToCollectedPickupsArray: HAS_PICKUP_BEEN_COLLECTED
+#ifdef _WIN64
+    AddToCollectedPickupsCompat(i);   // CPickups::AddToCollectedPickupsArray: HAS_PICKUP_BEEN_COLLECTED
+#else
+    Call<0x455240>(i);
+#endif
 }
 
 // a horseshoe, an oyster or a snapshot: the collectibles of the world
@@ -409,7 +432,7 @@ void HandleEvent(uint8_t from, Reader& r) {
             if (Net().IsHost() && HostStoryRuns()) g_partnerTags.push_back(tag->GetPosition());
             if (Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) <= 228) {
                 g_applying = true;
-                g_origSetAlpha(tag, 255);  // shows "tags x of 100" as here
+                if (g_origSetAlpha) g_origSetAlpha(tag, 255);  // shows "tags x of 100" as here
                 g_applying = false;
                 LOGI("Tag %d painted by player %d", i, from);
             }

@@ -355,8 +355,12 @@ public:
     const char* Name() const override { return "Skins"; }
 
     void OnInstallHooks() override {
+#ifdef _WIN64
+        LOGW("Cutscene skin hooks skipped: CCutsceneMgr::CreateCutsceneObject/SetCutsceneAnim are inlined in sa_modern");
+#else
         mem::HookFn(0x5B02A0, &HookCreateCutsceneObject, &g_origCreateCsObject, "CCutsceneMgr::CreateCutsceneObject");
         mem::HookFn(0x5B0390, &HookSetCutsceneAnim, &g_origSetCsAnim, "CCutsceneMgr::SetCutsceneAnim");
+#endif
         g_origCsPreRender = (PreRenderFn)mem::SwapVTableKey(0x868A60, 17, (void*)&HookCsPreRender, "CCutsceneObject");  // CCutsceneObject
     }
 

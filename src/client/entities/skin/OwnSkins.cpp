@@ -236,8 +236,39 @@ std::string ChunkTrouble(const std::vector<uint8_t>& b) {
     return whole ? trouble : "broken";
 }
 
+#ifdef _WIN64
+// Inlined in sa_modern (RpAnimBlendClump.cpp / Streaming.cpp); use the emitted RenderWare helpers and layouts.
+bool IsClumpSkinnedCompat(void* clump) {
+    static const auto getFirst = reinterpret_cast<void*(__cdecl*)(void*)>(
+        game::binding::Symbol("?GetFirstAtomic@@YAPEAURpAtomic@@PEAURpClump@@@Z"));
+    static const auto getSkin = reinterpret_cast<void*(__cdecl*)(void*)>(
+        game::binding::Symbol("RpSkinGeometryGetSkin"));
+    if (!clump || !getFirst || !getSkin) return false;
+    void* atomic = getFirst(clump);
+    if (!atomic) return false;
+    void* geometry = Field<void*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x30));
+    return geometry && getSkin(geometry) != nullptr;
+}
+void RemoveFromListCompat(void* info) {
+    static const uintptr_t baseSlot = game::binding::Symbol("?ms_pArrayBase@CStreamingInfo@@0PEAV1@EA");
+    uintptr_t base = baseSlot ? Ref<uintptr_t>(baseSlot) : 0;
+    if (!info || !base) return;
+    int stride = GAME_CLASS_SIZE("CStreamingInfo", 0x14);
+    int next = (int16_t)Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00));
+    int prev = (int16_t)Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02));
+    if (next >= 0 && next < 0x7FFF) Field<int16_t>((void*)(base + (uintptr_t)next * stride), GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02)) = (int16_t)prev;
+    if (prev >= 0 && prev < 0x7FFF) Field<int16_t>((void*)(base + (uintptr_t)prev * stride), GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) = (int16_t)next;
+    Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) = -1;
+    Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02)) = -1;
+}
+#endif
+
 std::string WhatIsWrong(void* clump) {
+#ifdef _WIN64
+    if (!IsClumpSkinnedCompat(clump)) return "no skin";
+#else
     if (!Call<0x4C4DC0, bool>(clump)) return "no skin";  // IsClumpSkinned
+#endif
     void* hier = Call<0x734B10, void*>(clump);           // GetAnimHierarchyFromClump
     if (!hier) return "no bones";
     for (int b : kBones)
@@ -369,7 +400,11 @@ void Unload(const std::string& name, Own& o) {
     uint8_t* si = StreamingInfoOf(o.model);
     // a SetModelIsDeletable of its number puts it into the loaded list, where RemoveLeastUsedModel would read the model info
     // this takes out of the table
+#ifdef _WIN64
+    if (Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1) RemoveFromListCompat(si);
+#else
     if (Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1) CallMethod<0x4074E0>(si);  // CStreamingInfo::RemoveFromList
+#endif
     CallVirtual<8>(o.info);  // CPedModelInfo::DeleteRwObject: the clump, its txd reference, its hit model
     si[6] = 0, si[0x10] = 0;  // no flags, not loaded
     InfoSlot(o.model) = nullptr;
