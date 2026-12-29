@@ -294,7 +294,12 @@ std::vector<std::string> GarageNames() {
 
 bool WeaponInTable(int type) {
     if (type >= 0 && type <= 46) return true;
+#ifdef _WIN64
+    static void* const weaponInfoBase = reinterpret_cast<void*>(binding::Symbol("?aWeaponInfo@@3PAVCWeaponInfo@@A"));
+    static const bool moved = Call<0x743C60, void*>(0, 1) != weaponInfoBase;  // aWeaponInfo, by the standard skill
+#else
     static const bool moved = Call<0x743C60, void*>(0, 1) != (void*)0xC8AAB8;  // aWeaponInfo, by the standard skill
+#endif
     if (!moved || type < 0 || type > 0x7FFF) return false;                     // the game's index is 16 bits
     auto* info = Call<0x743C60, uint8_t*>(type, 1);
     if (!coop::mem::IsReadable(info, 0x70)) return false;  // past the end of the adjuster's table
@@ -406,6 +411,42 @@ int WalkGroupByName(const char* name) {
 }
 
 void WorldAdd(CEntity* e) { Call<0x563220>(e); }
+
+bool GarageIsPointInside(const void* g, const CVector& p) {
+    if (!g) return false;
+    const auto RF = [&](int off) { return Field<float>(g, off); };
+    const float baseX = RF(GAME_FIELD_OFFSET("CGarage", "BaseX", 0x00));
+    const float baseY = RF(GAME_FIELD_OFFSET("CGarage", "BaseY", 0x04));
+    const float baseZ = RF(GAME_FIELD_OFFSET("CGarage", "BaseZ", 0x08));
+    const float ceilingZ = RF(GAME_FIELD_OFFSET("CGarage", "CeilingZ", 0x1C));
+    if (p.z < baseZ || p.z > ceilingZ) return false;
+    const float d1x = RF(GAME_FIELD_OFFSET("CGarage", "Delta1X", 0x0C));
+    const float d1y = RF(GAME_FIELD_OFFSET("CGarage", "Delta1Y", 0x10));
+    const float d1len = RF(GAME_FIELD_OFFSET("CGarage", "Delta1Length", 0x20));
+    float dot = (p.x - baseX) * d1x + (p.y - baseY) * d1y;
+    if (dot < 0.0f || dot > d1len) return false;
+    const float d2x = RF(GAME_FIELD_OFFSET("CGarage", "Delta2X", 0x14));
+    const float d2y = RF(GAME_FIELD_OFFSET("CGarage", "Delta2Y", 0x18));
+    const float d2len = RF(GAME_FIELD_OFFSET("CGarage", "Delta2Length", 0x24));
+    dot = (p.x - baseX) * d2x + (p.y - baseY) * d2y;
+    return dot >= 0.0f && dot <= d2len;
+}
+
+bool EntryExitIsInArea(const void* enex, const CVector& p) {
+    if (!enex) return false;
+    const float* r = &Field<float>(enex, GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));
+    const float left = r[0], top = r[1], right = r[2], bottom = r[3];
+    const float pz = Field<float>(enex, GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18));
+    const float prot = Field<float>(enex, GAME_FIELD_OFFSET("CEntryExit", "prot", 0x1C));
+    auto inside = [&](float x, float y) { return x >= left && x <= right && y >= bottom && y <= top; };
+    if (fabsf(p.z - pz) >= 1.0f) return false;
+    if (prot == 0.0f) return inside(p.x, p.y);
+    const float cx = left + (right - left) * 0.5f, cy = bottom + (top - bottom) * 0.5f;
+    const float rx = p.x - cx, ry = p.y - cy;
+    const float c = cosf(prot), s = sinf(prot);
+    const float x = rx * c - ry * s + cx, y = rx * s + ry * c + cy;
+    return inside(x, y);
+}
 
 void SetEntityPosition(CEntity* e, const CVector& pos) {
     if (!e) return;

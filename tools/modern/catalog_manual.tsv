@@ -296,7 +296,7 @@
 0x00BAA3F9	CHud::bScriptDontDisplayVehicleName	# CHud::bScriptDontDisplayVehicleName
 0x00BA8310	gTransformHeading	# CRadar::gTransformHeading
 0x00C1C96C	?NumberOfSearchLights@CHeli@@2IA	# CHeli::NumberOfSearchLights
-0x00C1CB60	?HeliSearchLights@CHeli@@2PAUHeliSearchLight@@A	# CHeli::HeliSearchLights
+0x00C1CB60	?m_aSpecialHydraulicData@CVehicle@@2PAUtHydraulicData@@A	# CVehicle::m_aSpecialHydraulicData
 0x008A5E48	CGameLogic::bPenaltyForDeathApplies	# CGameLogic::bPenaltyForDeathApplies
 0x008A5E49	CGameLogic::bPenaltyForArrestApplies	# CGameLogic::bPenaltyForArrestApplies
 0x008CDE56	CStats::bShowUpdateStats	# CStats::bShowUpdateStats
@@ -419,3 +419,59 @@
 0x00540BD0	?LookAroundLeftRight@CPad@@QEAAFXZ	# x64 mapped
 0x00540CC0	?LookAroundUpDown@CPad@@QEAAFXZ	# x64 mapped
 0x0053A270	?StartScriptFire@CFireManager@@QEAAHAEBVCVector@@PEAVCEntity@@MECH@Z	# x64 mapped
+0x00A447EC	?StoreVehicleIndex@CTheScripts@@2HA	# x64 mapped
+0x00584770	?GetRadarTraceColour@CRadar@@SAIIEE@Z	# x64 mapped
+0x004A0DE0	?TriggerGunshot@Fx_c@@QEAAXPEAVCEntity@@AEAVCVector@@1_N@Z	# x64 mapped
+0x004EB3C0	?StartRadio@CAERadioTrackManager@@QEAAXCCME@Z	# x64 mapped
+0x00725BA0	?PlaceMarkerSet@C3dMarkers@@SAPEAVC3dMarker@@_KGAEAVCVector@@MEEEEGMF@Z	# x64 mapped
+0x004C4EF0	?SetHierarchyForSkinAtomic@@YAPEAURpAtomic@@PEAU1@PEAX@Z	# x64 mapped
+0x00734B90	?AtomicRemoveAnimFromSkinCB@@YAPEAURpAtomic@@PEAU1@PEAX@Z	# x64 mapped
+0x007491C0	AtomicDefaultRenderCallBack	# x64 mapped
+0x007ED2D0	RwStreamFindChunk	# x64 mapped
+0x0074B420	RpClumpStreamRead	# x64 mapped
+0x00818074	ov_open_callbacks	# x64 mapped
+0x0082119A	??2@YAPEAX_K@Z	# x64 mapped
+0x008214BD	??3@YAXPEAX@Z	# x64 mapped
+0x004DC620	??0CAEDataStream@@QEAA@HPEADHH_N@Z	# x64 mapped
+0x004DC2B0	?Initialise@CAEDataStream@@QEAA_NXZ	# x64 mapped
+0x004DC490	?Close@CAEDataStream@@QEAAXXZ	# x64 mapped
+0x004E0280	?GetSoundBuffer@CAEMP3BankLoader@@QEAAPEAXGFPEAIPEAG@Z	# x64 mapped
+0x005073C0	?SayPedless@CAudioEngine@@QEAAXHFPEAVCEntity@@IMEEE@Z	# x64 mapped
+0x0055C180	?IncrementStat@CStats@@SAXGM@Z	# x64 mapped
+0x00558E40	?GetStatValue@CStats@@SAMG@Z	# x64 mapped
+0x004414C0	?PassTime@CGameLogic@@SAXI@Z	# x64 mapped
+0x006D5D70	?SetVehicleCreatedBy@CVehicle@@QEAAXH@Z	# x64 mapped
+0x006C4550	?SetupDamageAfterLoad@CHeli@@UEAAXXZ	# x64 mapped
+0x006CAC10	?SetupDamageAfterLoad@CPlane@@UEAAXXZ	# x64 mapped
+0x006CE340	?SetupDamageAfterLoad@CQuadBike@@UEAAXXZ	# x64 mapped
+0x006B3E90	?SetupDamageAfterLoad@CAutomobile@@UEAAXXZ	# x64 mapped
+0x006225F0	??0CTaskSimpleStealthKill@@QEAA@_NPEAVCPed@@W4AssocGroupId@@@Z	# x64 mapped
+0x00640340	??0CTaskComplexEnterCarAsPassenger@@QEAA@PEAVCVehicle@@H_N@Z	# x64 mapped
+0x006470E0	??0CTaskSimpleCarSetPedInAsDriver@@QEAA@PEAVCVehicle@@PEAVCTaskUtilityLineUpPedWithCar@@@Z	# x64 mapped
+0x0064B950	?ProcessPed@CTaskSimpleCarSetPedInAsDriver@@UEAA_NPEAVCPed@@@Z	# x64 mapped
+0x00659410	??0CTaskComplexUseSwatRope@@QEAA@_J@Z	# x64 mapped
+0x00556B40	?RegisterRope@CRopes@@SAH_KIVCVector@@_NE2PEAVCPhysical@@H@Z	# x64 mapped
+0x004B0A00	??0CEventScriptCommand@@QEAA@HPEAVCTask@@_N@Z	# x64 mapped
+0x004B0A50	??1CEventScriptCommand@@UEAA@XZ	# x64 mapped
+0x006919C0	??0CTaskComplexGoPickUpEntity@@QEAA@PEAVCEntity@@W4AssocGroupId@@@Z	# x64 mapped
+0x00691470	??0CTaskSimpleHoldEntity@@QEAA@PEAVCEntity@@PEBVCVector@@EEW4AnimationId@@W4AssocGroupId@@_N@Z	# x64 mapped
+0x006913A0	??0CTaskSimpleHoldEntity@@QEAA@PEAVCEntity@@PEBVCVector@@EEW4AnimationId@@W4AssocGroupId@@_N@Z	# x64 mapped
+0x00C886EC	?pDirect@@3PEAURpLight@@EA	# x64 mapped
+0x00B4E9E0	RwD3D9RasterExtOffset	# x64 mapped
+0x004CE040	?GetAnimation@CAnimBlendAssocGroup@@QEAAPEAVCAnimBlendStaticAssociation@@PEBD@Z	# x64 mapped
+0x004CEC20	?Init@CAnimBlendStaticAssociation@@QEAAXPEAURpClump@@PEAVCAnimBlendHierarchy@@@Z	# x64 mapped
+0x00A449E0	?InvisibilitySettingArray@CTheScripts@@2PAUinvisibility_setting_struct@@A	# CTheScripts::InvisibilitySettingArray (was mis-mapped to Save)
+0x00A9AE80	g_fxMan	# g_fxMan
+0x008CD57C	?MI_ROADWORKBARRIER1@@3GA	# MI_DYN_ROADBARRIER_6
+0x008CD580	?MI_ROADBLOCKFUCKEDCAR1@@3GA	# MI_LA_FUCKCAR1
+0x008CD750	?MI_OYSTER@@3GA	# pickup collectible oyster
+0x008CD754	?MI_HORSESHOE@@3GA	# pickup collectible horseshoe
+0x00571B70	?RegisterReference@CEntity@@QEAAXPEAPEAV1@@Z	# x64 mapped
+0x00563280	?Remove@CWorld@@SAXPEAVCEntity@@@Z	# x64 mapped
+0x0070CE30	?CalcScreenCoors@CSprite@@SA_NAEBURwV3d@@PEAU2@PEAM2_N3@Z	# x64 mapped
+0x007285B0	?Draw2DPolygon@CSprite2d@@SAXMMMMMMMMAEBVCRGBA@@@Z	# x64 mapped
+0x00741FD0	?DoDriveByShootings@CVehicle@@QEAAXXZ	# x64 mapped
+0x0050AC20	?Fade@CCamera@@QEAAXMF@Z	# x64 mapped
+0x0050C140	?SetWideScreenOn@CCamera@@QEAAXXZ	# x64 mapped
+0x0050C150	?SetWideScreenOff@CCamera@@QEAAXXZ	# x64 mapped
+0x00691230	?SetRequest@CTaskComplexFacial@@QEAAXHHHH@Z	# CTaskComplexFacial::SetRequest

@@ -61,7 +61,7 @@ bool CourierVehicle(CVehicle* v) {
 // QUARRY's "Destroy" (34@ 16): the bombers' dumper (91@), damaged by the player only, in our quarry the other player joined
 bool QuarryTarget(CVehicle* v) {
     void* s = SideLeading() ? RunningMission() : nullptr;
-    auto local = [](int n) { return Ref<int32_t>(0xA48960 + (uintptr_t)n * 4); };  // CTheScripts::LocalVariablesForCurrentMission
+    auto local = [](int n) { return Ref<int32_t>(game::ResolveKey(0xA48960) + (uintptr_t)n * 4); };  // CTheScripts::LocalVariablesForCurrentMission
     return s && Named(s, "quarry") && local(34) == 16 && GetVehicle(local(91)) == v;
 }
 

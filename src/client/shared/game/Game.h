@@ -7,6 +7,7 @@
 //  * plugin-sdk VALIDATE_OFFSET tables (re/plugin_sdk_offsets.txt).
 // Classes below are *views* over game memory: they are never constructed by us,
 // only accessed through pointers obtained from the game. Field accessors use explicit offsets.
+#include <cmath>
 #include <cstdint>
 
 #include "common/lib/save/SaveCheck.h"
@@ -251,12 +252,13 @@ static_assert(sizeof(CPedClothesDesc) == 0x78);
 
 // The clothes builder takes the fat from a description but the muscle from this game's stats (0x5A42B0): while
 // another player's body is built, the stat holds that player's muscle (CStats::StatTypesFloat[STAT_MUSCLE])
+inline float* StatsFloat();
 struct MuscleFrom {
     float saved;
-    explicit MuscleFrom(const CPedClothesDesc* d) : saved(Ref<float>(0xB793DC)) {
-        if (d) Ref<float>(0xB793DC) = d->muscleStat;
+    explicit MuscleFrom(const CPedClothesDesc* d) : saved(StatsFloat()[23]) {
+        if (d) StatsFloat()[23] = d->muscleStat;
     }
-    ~MuscleFrom() { Ref<float>(0xB793DC) = saved; }
+    ~MuscleFrom() { StatsFloat()[23] = saved; }
 };
 
 // A piece of clothing is a .dff (model key) or .txd (texture key) of models\player.img. The builder trusts the keys it
@@ -310,6 +312,40 @@ struct CEntity {
     bool IsObject() { return Type() == ENTITY_TYPE_OBJECT; }
 };
 
+// CPlaceable::SetHeading in sa_modern is inline: a matrix takes the Z rotation, otherwise the simple transform's
+// heading. The legacy address 0x43E0C0 has no exported symbol in sa_modern, so do the same operations here.
+inline void SetEntityHeading(CEntity* e, float heading) {
+    if (!e) return;
+#ifdef _WIN64
+    if (CMatrix* m = e->Matrix()) {
+        using Fn = void(__thiscall*)(CMatrix*, float);
+        static const Fn fn = reinterpret_cast<Fn>(binding::Symbol("?SetRotateZOnly@CMatrix@@QEAAXM@Z"));
+        if (fn) fn(m, heading);
+        return;
+    }
+    Field<float>(&e->Placement(), GAME_FIELD_OFFSET("CSimpleTransform", "m_heading", 0x0C)) = heading;
+#else
+    CallMethod<0x43E0C0>(e, heading);
+#endif
+}
+
+// GlobalSceneTag Scene: sa_modern exposes it as a symbol with named fields instead of the legacy addresses.
+inline void* SceneWorld() {
+#ifdef _WIN64
+    static const uintptr_t scene = binding::Symbol("?Scene@@3UGlobalSceneTag@@A");
+    return scene ? Ref<void*>(scene + GAME_FIELD_OFFSET("GlobalSceneTag", "world", 0x00)) : nullptr;
+#else
+    return Ref<void*>(0xC17038);
+#endif
+}
+inline void* SceneCamera() {
+#ifdef _WIN64
+    static const uintptr_t scene = binding::Symbol("?Scene@@3UGlobalSceneTag@@A");
+    return scene ? Ref<void*>(scene + GAME_FIELD_OFFSET("GlobalSceneTag", "camera", 0x08)) : nullptr;
+#else
+    return Ref<void*>(0xC1703C);
+#endif
+}
 struct CPhysical : CEntity {
     uint32_t& PhysicalFlags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)); }
     CVector& MoveSpeed() { return Field<CVector>(this, GAME_FIELD_OFFSET("CPhysical", "m_vecMoveSpeed", 0x44)); }
@@ -727,6 +763,10 @@ bool ShoulderHelpers(void* clump);
 bool PedWalkGroup(int group);
 int WalkGroupByName(const char* name);  // animgrp.dat's set of that name, -1 for none
 
+// CGarage::IsPointInsideGarage is inlined in sa_modern; implement its body from the layout fields.
+bool GarageIsPointInside(const void* garage, const CVector& p);
+// CEntryExit::IsInArea is inlined in sa_modern; implement its body from the layout fields.
+bool EntryExitIsInArea(const void* enex, const CVector& p);
 void WorldAdd(CEntity* e);
 void WorldRemove(CEntity* e);
 
@@ -744,6 +784,13 @@ CVector DoorSpot(void* enex);  // the middle of its entrance
 // World -> screen (game screen space = back buffer pixels). Returns false when behind the camera.
 bool WorldToScreen(const CVector& world, float& sx, float& sy, float& depth);
 // CPlayerInfo of a player ped (handles our remote player outside CWorld::Players).
-inline CPlayerInfo* PlayerInfo(int slot) { return PlayerInfos() + slot; }
+inline CPlayerInfo* PlayerInfo(int slot) {
+#ifdef _WIN64
+    // CPlayerInfo is 464 bytes in sa_modern vs 400 in 1.0 US; PlayerInfos()[slot] would step by the legacy size.
+    return reinterpret_cast<CPlayerInfo*>(reinterpret_cast<uint8_t*>(PlayerInfos()) + (uintptr_t)slot * GAME_CLASS_SIZE("CPlayerInfo", 0x190));
+#else
+    return PlayerInfos() + slot;
+#endif
+}
 
 }  // namespace game

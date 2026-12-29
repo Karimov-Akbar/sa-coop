@@ -107,7 +107,7 @@ void CabinLook(CPlayerPed* me, CVehicle* v) {
     // another took the camera (a cutscene, a scene of the host's mission): it stays that one's
     if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached()) != v) return;
     const float fov = 70.0f / 80.0f;  // MODE_ATTACHCAM's own field of view (Process_AttachedCam)
-    float mx = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(0xB73418 + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY);  // CPad::NewMouseControllerState: this frame's move
+    float mx = Ref<float>(game::ResolveKey(0xB73418) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(game::ResolveKey(0xB73418) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY);  // CPad::NewMouseControllerState: this frame's move
     if (mx != 0.0f || my != 0.0f) {
         g_cabin.yaw += 3.0f * mx * fov * Ref<float>(0xB6EC1C);    // CCamera::m_fMouseAccelHorzntl
         g_cabin.pitch += 4.0f * my * fov * Ref<float>(0xB6EC18);  // m_fMouseAccelVertical

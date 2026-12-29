@@ -307,11 +307,23 @@ void __cdecl HookSetCutsceneAnim(const char* name, void* object) {
     auto* clump = object && object == g_csCj ? Field<uint8_t*>(object, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18)) : nullptr;
     auto* data = clump && clump[0] == 2 ? Field<uint8_t*>(clump, Ref<uint32_t>(kClumpOffset)) : nullptr;
     // CCutsceneMgr::ms_cutsceneAssociations.GetAnimation: the CAnimBlendStaticAssociation the game is about to copy
-    void* tracks = data && name ? CallMethod<0x4CE040, void*>((void*)0xBC4020, name) : nullptr;
+    void* tracks = data && name ? CallMethod<0x4CE040, void*>((void*)game::ResolveKey(0xBC4020), name) : nullptr;
     void* hier = tracks ? Field<void*>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendHierarchy", 0x10)) : nullptr;
     if (hier) {
+#ifdef _WIN64
+        // FreeSequenceArray is inlined into Init/destructor in sa_modern; free the old array through CMemoryMgr::Free.
+        auto** oldSeqs = Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C));
+        if (oldSeqs) {
+            using FreeFn = void(__cdecl*)(void*);
+            static const FreeFn freeFn = reinterpret_cast<FreeFn>(game::binding::Symbol("?Free@CMemoryMgr@@SAXPEAX@Z"));
+            if (freeFn) freeFn(oldSeqs);
+            Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C)) = nullptr;
+        }
+        CallMethod<0x4CEC20>(tracks, (void*)clump, hier);  // Init: a new array, each track at its bone's place in this clump
+#else
         CallMethod<0x4CE9A0>(tracks);                     // FreeSequenceArray: the places of CSPLAY's bones
         CallMethod<0x4CEC20>(tracks, (void*)clump, hier);  // Init: a new array, each track at its bone's place in this clump
+#endif
         auto** seqs = Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C));
         int n = Field<int16_t>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_iNumAnimBlendNodes", 0x04)), kept = 0;
         for (uint32_t bone : {301u, 302u}) {

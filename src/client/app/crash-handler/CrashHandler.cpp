@@ -194,6 +194,13 @@ LONG WINAPI UnhandledFilter(EXCEPTION_POINTERS* ep) {
 // model each one reads (CStreamingInfo 0x14 bytes from 0x8E4CC0: img +7, sector +8, size +0xC). A read that keeps
 // failing holds the game in CStreaming::RetryLoadFile for good: these name the file it waits for.
 void WriteStreaming(FILE* f) {
+#ifdef _WIN64
+    // The legacy 1.0 US streaming globals do not exist in the x64 address space; reading them in a crash handler
+    // would fault recursively. sa_modern's streaming state is reachable by name, but a crash report must not depend
+    // on resolver state.
+    fprintf(f, "Streaming: x64 build (legacy channel globals unavailable)\r\n");
+    return;
+#else
     fprintf(f, "Streaming: channel error %d\r\n", *(volatile int32_t*)0x8E4B90);
     for (int c = 0; c < 2; ++c) {
         auto* ch = (volatile const uint8_t*)(0x8E4A60 + c * 0x98);
@@ -212,6 +219,7 @@ void WriteStreaming(FILE* f) {
         }
         fprintf(f, "\r\n");
     }
+#endif
 }
 
 // Only the registers and a copy of the stack while it stands: it may hold the heap's, the CRT's or the loader's lock

@@ -1027,7 +1027,7 @@ void ApplyHydraulics(CVehicle* v, const VehicleState& st) {
     bool active = st.misc != 0 || wheel[0] + wheel[1] + wheel[2] + wheel[3] > 0.0f;
     int8_t slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // CVehicle::m_vehicleSpecialColIndex
     if (active && slot < 0 && CallMethod<0x6DF3D0, bool>(v)) slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // GetSpecialColModel
-    if (slot >= 0 && slot < 4) memcpy((void*)(0xC1CB60 + (uintptr_t)slot * 0x28 + 0x18), wheel, sizeof(wheel));
+    if (slot >= 0 && slot < 4) memcpy((void*)(game::ResolveKey(0xC1CB60) + (uintptr_t)slot * GAME_CLASS_SIZE("tHydraulicData", 0x28) + GAME_FIELD_OFFSET("tHydraulicData", "aScriptControl", 0x18)), wheel, sizeof(wheel));
 }
 
 void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {

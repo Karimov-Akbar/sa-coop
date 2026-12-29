@@ -265,7 +265,14 @@ bool ReadTxd(std::vector<uint8_t>& bytes, int txd) {
 }
 
 // a CPedModelInfo of the game's own class: copied whole, a mod's bigger class would be read past its end
-bool PedInfoToCopy(int model) { return IsPedModel(model) && Field<uintptr_t>(InfoSlot(model), 0) == 0x85BDC0; }
+bool PedInfoToCopy(int model) {
+#ifdef _WIN64
+    static const uintptr_t vtable = game::binding::Symbol("??_7CPedModelInfo@@6B@");
+    return IsPedModel(model) && vtable && Field<uintptr_t>(InfoSlot(model), 0) == vtable;
+#else
+    return IsPedModel(model) && Field<uintptr_t>(InfoSlot(model), 0) == 0x85BDC0;
+#endif
+}
 
 int PedTypeOf(const std::string& name) {  // CPedType::FindPedType's names but the players'
     static const char* const kTypes[] = {"CIVMALE", "CIVFEMALE", "COP",     "GANG1",    "GANG2", "GANG3",      "GANG4",

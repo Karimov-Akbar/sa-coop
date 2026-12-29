@@ -175,7 +175,7 @@ void Stand(void* clump, float delta) {
 
 void FreeBody(Body& b) {
     if (b.clump) {
-        Call<0x749B70>(b.clump, (void*)0x734B90, nullptr);  // RpClumpForAllAtomics(AtomicRemoveAnimFromSkinCB): the animation made for it
+        Call<0x749B70>(b.clump, (void*)game::ResolveKey(0x734B90), nullptr);  // RpClumpForAllAtomics(AtomicRemoveAnimFromSkinCB): the animation made for it
         Call<0x74A310>(b.clump);                            // RpClumpDestroy (its blending data and their blocks' references)
     }
     b = Body{};
@@ -193,7 +193,7 @@ bool MakeBody(Body& b, void* src) {  // a copy of that clump: a ped's, or a mode
         LOGW("Preview: the body has no bone hierarchy");
         return false;
     }
-    Call<0x749B70>(c, (void*)0x4C4EF0, h);  // RpClumpForAllAtomics(SetHierarchyForSkinAtomic): the copied skin had the original's
+    Call<0x749B70>(c, (void*)game::ResolveKey(0x4C4EF0), h);  // RpClumpForAllAtomics(SetHierarchyForSkinAtomic): the copied skin had the original's
     void* animation = Call<0x4D60E0, void*>(h);  // RpAnimBlendCreateAnimationForHierarchy
     Call<0x7CD5A0>(Field<void*>(h, GAME_FIELD_OFFSET("RpHAnimHierarchy", "currentAnim", 0x20)), animation);  // RtAnimInterpolatorSetCurrentAnim(currentAnim, ...)
     Field<int32_t>(h, GAME_FIELD_OFFSET("RpHAnimHierarchy", "flags", 0x00)) = 0x3000;  // rpHANIMHIERARCHYUPDATEMODELLINGMATRICES | rpHANIMHIERARCHYUPDATELTMS
@@ -234,7 +234,7 @@ void PlayOn(Body& b, const char* block, const char* name, bool hold) {
 void FreeCamera() {
     g_drawn = false;
     if (!g_cam) return;
-    if (void* world = Ref<void*>(0xC17038)) Call<0x750F50>(world, g_cam);  // RpWorldRemoveCamera
+    if (void* world = game::SceneWorld()) Call<0x750F50>(world, g_cam);  // RpWorldRemoveCamera
     void* frame = Field<void*>(g_cam, GAME_FIELD_OFFSET("RwObject", "parent", 0x04));  // RwObject::parent
     Call<0x804EF0>(g_cam, nullptr);
     if (frame) Call<0x7F05A0>(frame);
@@ -248,7 +248,15 @@ void FreeCamera() {
 // D3DPRESENT_PARAMETERS' MultiSampleType on), a texture to draw into has none: with MSAA on the two would not match and
 // nothing would be drawn. Ours is made with the screen's off; a lost device's rasters are made again with it (RenderWare
 // restores them so), ours then once more
-uint32_t& ScreenMultisample() { return Ref<uint32_t>(0xC9C050); }  // g_D3Dpp.MultiSampleType (MultiSampleQuality after)
+uint32_t& ScreenMultisample() {
+#ifdef _WIN64
+    // sa_modern keeps its D3D9 presentation parameters private; preview rasters are created with no multisampling.
+    static uint32_t multisample[2] = {0, 0};
+    return multisample[0];
+#else
+    return Ref<uint32_t>(0xC9C050);  // g_D3Dpp.MultiSampleType (MultiSampleQuality after)
+#endif
+}
 
 bool DepthMultisampled() {
     void* z = g_cam && ScreenMultisample() ? Field<void*>(g_cam, GAME_FIELD_OFFSET("RwCamera", "zBuffer", 0x64)) : nullptr;
@@ -264,7 +272,7 @@ bool MakeCamera() {
     if (g_cam && g_size == size && !DepthMultisampled()) return true;
     FreeCamera();
     if (g_camFailed) return false;
-    void* world = Ref<void*>(0xC17038);  // Scene.m_pRpWorld
+    void* world = game::SceneWorld();  // Scene.m_pRpWorld
     void* cam = world ? Call<0x7EE4F0, void*>() : nullptr;  // RwCameraCreate
     void* frame = cam ? Call<0x7F0410, void*>() : nullptr;  // RwFrameCreate
     void* raster = frame ? Call<0x7FB230, void*>(size, size, 0, 5) : nullptr;  // RwRasterCreate(rwRASTERTYPECAMERATEXTURE)
@@ -347,10 +355,25 @@ struct States {
     static constexpr int kWhich[] = {1, 6, 7, 8, 10, 11, 12, 14, 20};
     static constexpr int kCount = sizeof(kWhich) / sizeof(kWhich[0]);
     uintptr_t was[kCount] = {};
+#ifdef _WIN64
+    using StateFn = int(__cdecl*)(int, void*);
+    static StateFn GetFn() {
+        static const StateFn fn = reinterpret_cast<StateFn>(game::binding::Symbol("?GtasamfRenderStateGet@@YAHHPEAX@Z"));
+        return fn;
+    }
+    static StateFn SetFn() {
+        static const StateFn fn = reinterpret_cast<StateFn>(game::binding::Symbol("?GtasamfRenderStateSet@@YAHHPEAX@Z"));
+        return fn;
+    }
+    static void Set(int state, uintptr_t value) { if (auto fn = SetFn()) fn(state, (void*)value); }
+    static void Get(int state, uintptr_t* value) { if (auto fn = GetFn()) fn(state, value); }
+#else
     static RenderStateFn Fn(int at) { return Field<RenderStateFn>(Ref<void*>(0xC97B24), at); }
     static void Set(int state, uintptr_t value) { Fn(0x20)(state, (void*)value); }
+    static void Get(int state, uintptr_t* value) { Fn(0x24)(state, value); }
+#endif
     States() {
-        for (int i = 0; i < kCount; ++i) Fn(0x24)(kWhich[i], &was[i]);
+        for (int i = 0; i < kCount; ++i) Get(kWhich[i], &was[i]);
         // the floor's first: no texture, its colours' alpha blended (rwBLENDSRCALPHA, rwBLENDINVSRCALPHA), the depth
         // tested but not written; no fog, no culling (rwCULLMODECULLNONE). The colours run smooth across a triangle
         // (rwSHADEMODEGOURAUD): the frame ends with flat shading (seen 03.11), which drew CJ in facets and the floor's
@@ -515,7 +538,7 @@ void Draw() {
 
     // the lights a ped is drawn with: a warm one from near the camera above, a cool one from behind on the other side for
     // the outline, a fill everywhere. The frame's own lights come back after
-    void* world = Ref<void*>(0xC17038);
+    void* world = game::SceneWorld();
     void* direct = Ref<void*>(0xC886EC);  // pDirect
     void* lightFrame = direct ? Field<void*>(direct, GAME_FIELD_OFFSET("RwObject", "parent", 0x04)) : nullptr;
     if (!lightFrame || !world) return;
@@ -559,7 +582,7 @@ void Draw() {
     // The frame's camera once more, with nothing drawn: the device's target, its view and projection are that camera's
     // again, as the frame left them. With ours the last one set, Proper Shaders took the next frame's view from it and
     // its shadows and lighting were gone from the screen for as long as a window with the picture stood open (18.11).
-    if (void* scene = Ref<void*>(0xC1703C); scene && Call<0x7EE190, void*>(scene)) Call<0x7EE180>(scene);  // Scene.m_pRwCamera
+    if (void* scene = game::SceneCamera(); scene && Call<0x7EE190, void*>(scene)) Call<0x7EE180>(scene);  // Scene.m_pRwCamera
 }
 
 // after the frame's camera is done (Idle -> RwCameraEndUpdate, Core's hook before ours), before the picture goes to the

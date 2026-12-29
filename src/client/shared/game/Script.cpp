@@ -110,7 +110,7 @@ int32_t* OutVar(const uint8_t* a) {
     if (!a) return nullptr;
     uint16_t n = *(const uint16_t*)(a + 1);
     if (a[0] == 0x02) return (int32_t*)(addr::ScriptSpace + n);
-    if (a[0] == 0x03) return (int32_t*)(kMissionLocals + (uintptr_t)n * 4);  // CTheScripts::LocalVariablesForCurrentMission
+    if (a[0] == 0x03) return (int32_t*)(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4);  // CTheScripts::LocalVariablesForCurrentMission
     return nullptr;
 }
 

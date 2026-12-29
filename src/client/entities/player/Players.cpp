@@ -55,9 +55,11 @@ constexpr int kRemoteSlot = 1;  // CWorld::Players index used for the remote pla
 // copy is made in the one slot: a third player's copy would share the wanted level, clothes and look pitch of the second's.
 // Each has a block of its own by its player's id. What the constructor allocates there stays for its next copy, as in a
 // slot: the game frees a slot's data only at its exit (CWorld::ShutDown).
-constexpr size_t kPlayerDataSize = 0xAC;  // sizeof(CPlayerPedData)
-alignas(8) uint8_t g_copyData[proto::kMaxPlayers][kPlayerDataSize];
-void* SlotData() { return (uint8_t*)PlayerInfo(kRemoteSlot) + 4; }  // CPlayerInfo::m_PlayerData
+// CPlayerPedData is 0xAC bytes on 1.0 US and 0xD8 on sa_modern; the copy buffer fits the larger layout.
+constexpr size_t kPlayerDataBuffer = 0x100;
+alignas(8) uint8_t g_copyData[proto::kMaxPlayers][kPlayerDataBuffer];
+size_t PlayerDataSize() { return (size_t)GAME_CLASS_SIZE("CPlayerPedData", 0xAC); }
+void* SlotData() { return (uint8_t*)PlayerInfo(kRemoteSlot) + GAME_FIELD_OFFSET("CPlayerInfo", "PlayerPedData", 0x04); }
 // A CPlayerPed takes one of the game's 8 ped groups and nothing gives it back when the ped goes: the copies share one (their
 // group work runs in their own games, HookGroupBehaviour), or each new copy after a death held one more for good.
 int g_copyGroup = -1;
@@ -183,7 +185,7 @@ void ApplyRemote(RemotePlayer& rp) {
     memset(&p0->bApplyBrakes, 0, 8);
     PlayerInFocus() = (int8_t)kRemoteSlot;
     PlayerInfo(kRemoteSlot)->Ped() = rp.ped;
-    memcpy(SlotData(), rp.ped->PlayerData(), 8);  // m_pWanted, m_pPedClothesDesc: FindPlayerWanted reads the slot's
+    memcpy(SlotData(), rp.ped->PlayerData(), (size_t)GAME_FIELD_OFFSET("CPlayerPedData", "m_pClothes", 0x04) + sizeof(void*));  // m_pWanted, m_pPedClothesDesc: FindPlayerWanted reads the slot's
     Field<uint8_t>(PlayerInfo(kRemoteSlot), GAME_FIELD_OFFSET("CPlayerInfo", "bCanDoDriveBy", 0x153)) = rp.canDriveBy;
     const CameraState& c = rp.state.cam;
     cam::Mode() = c.mode;
@@ -1816,7 +1818,8 @@ void Players::SpawnRemote(RemotePlayer& rp) {
     // a CPlayerPed takes a ped group (its constructor, CPedGroups::AddGroup at 0x60D659) and does not check for none: with
     // all 8 taken (gangs at their hangouts, the scripts' groups) it wrote before CPedGroups::ms_groups
     bool groupFree = false;
-    for (int i = 0; i < 8; ++i) groupFree |= !Ref<uint8_t>(0xC098E0 + (uintptr_t)i);  // CPedGroups::ms_activeGroups
+    const uintptr_t activeGroups = game::ResolveKey(0xC098E0);
+    for (int i = 0; i < 8; ++i) groupFree |= !activeGroups || !Ref<uint8_t>(activeGroups + (uintptr_t)i);  // CPedGroups::ms_activeGroups
     if (!groupFree) {
         static uint64_t warnedMs = 0;
         if (NowMs() - warnedMs > 10000) warnedMs = NowMs(), LOGW("No free ped group for the other player's copy: waiting");
@@ -1827,7 +1830,7 @@ void Players::SpawnRemote(RemotePlayer& rp) {
     // made high above its place: CREATE_PLAYER clears the space around itself of this game's random peds and cars
     // (the taxi the other player sits in), and it goes where it is right after
     float timeScale = Ref<float>(0xB7CB64);  // CTimer::ms_fTimeScale
-    memcpy(SlotData(), g_copyData[rp.id], kPlayerDataSize);
+    memcpy(SlotData(), g_copyData[rp.id], PlayerDataSize());
     Cmd(0x0053).I(kRemoteSlot).F(p.x).F(p.y).F(p.z + 300.0f).Out(&playerIndex).Run();  // CREATE_PLAYER
     // a CPlayerPed's constructor sets the game's speed back to normal (SetInitialState, 0x60CD41): a stunt jump's slow
     // motion here ended in mid-air whenever the copy was made again (5 s without its states, its death)
@@ -1842,7 +1845,7 @@ void Players::SpawnRemote(RemotePlayer& rp) {
     }
     // registered in CWorld::Players[1] only while processed (see HookPlayerProcessControl)
     slot->ped = nullptr;
-    memcpy(g_copyData[rp.id], SlotData(), kPlayerDataSize);
+    memcpy(g_copyData[rp.id], SlotData(), PlayerDataSize());
     ped->PlayerData() = g_copyData[rp.id];
     rp.canDriveBy = 1;
     uint32_t& group = Field<uint32_t>(ped->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_PlayerGroup", 0x38));  // CPlayerPedData::m_nPlayerGroup
@@ -2105,7 +2108,7 @@ bool FollowAvatar(RemotePlayer& rp) {
     if (!av || !IsPedValid(av) || ped->InVehicle()) return false;
     ped->CurrentRotation() = ped->AimingRotation() = av->CurrentRotation();
     // frozen (SetAvatar), its matrix kept its old way while the angle turned: it struck across the pool table (28.10)
-    CallMethod<0x43E0C0>(ped, av->CurrentRotation());  // CPlaceable::SetHeading
+    SetEntityHeading(ped, av->CurrentRotation());
     SetEntityPosition(ped, av->GetPosition());
     ped->MoveSpeed() = CVector{};
     void* best = anim::Main(av->RwObject());
@@ -2590,12 +2593,14 @@ void Players::GroupRides(CPlayerPed* me) {
     void* pd = ride && now - m_rideSinceMs >= 3000 ? me->PlayerData() : nullptr;
     if (!pd || (Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_GroupNeverFollow", 0x34)) & (1u << 10))) return;  // CPlayerPedData::m_bGroupNeverFollow
     uint32_t id = Field<uint32_t>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_PlayerGroup", 0x38));                        // CPlayerPedData::m_nPlayerGroup
-    if (id >= 8 || !Ref<uint8_t>(0xC098E0 + id)) return;             // CPedGroups::ms_activeGroups
-    uintptr_t group = 0xC09920 + id * 0x2D4;                         // CPedGroups::ms_groups
-    if (!Ref<uint8_t>(group + 0x04)) return;                         // CPedGroup::m_bMembersEnterLeadersVehicle
+    const uintptr_t activeGroups = game::ResolveKey(0xC098E0);
+    if (!activeGroups || id >= 8 || !Ref<uint8_t>(activeGroups + id)) return;             // CPedGroups::ms_activeGroups
+    uintptr_t group = game::ResolveKey(0xC09920) + id * GAME_CLASS_SIZE("CPedGroup", 0x2D4);  // CPedGroups::ms_groups
+    if (!Ref<uint8_t>(group + GAME_FIELD_OFFSET("CPedGroup", "m_followLeader", 0x04))) return;  // modern CPedGroup::m_followLeader
     bool taken[8] = {};
-    for (int i = 0; i < 7; ++i) {  // CPedGroupMembership::m_members: its followers (the 8th is its leader)
-        CPed* p = Ref<CPed*>(group + 0x0C + (uintptr_t)i * 4);
+    const uintptr_t members = group + GAME_FIELD_OFFSET("CPedGroup", "m_membership", 0x08) + GAME_FIELD_OFFSET("CPedGroupMembership", "m_pMembers", 0x04);
+    for (int i = 0; i < 7; ++i) {  // CPedGroupMembership::m_pMembers: its followers (the 8th is its leader)
+        CPed* p = Ref<CPed*>(members + (uintptr_t)i * sizeof(void*));
         if (!p || !IsPedValid(p) || p->IsPlayer() || p->Health() <= 0.0f || p->InVehicle() || EnteringCar(p) ||
             (p->GetPosition() - v->GetPosition()).Length() > 25.0f || !p->Intelligence())
             continue;

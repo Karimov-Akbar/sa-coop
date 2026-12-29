@@ -55,11 +55,11 @@ bool g_scriptsFull = false;
 void CheckScripts() {
     if (NowMs() - g_scriptsCheckMs < 2000) return;
     g_scriptsCheckMs = NowMs();
-    const uintptr_t pool = 0xA8B430;  // CTheScripts::ScriptsArray, 0xE0 bytes a script
+    const uintptr_t pool = game::ResolveKey(0xA8B430);  // CTheScripts::ScriptsArray
     int n = 0, others = 0;
     std::string names;
     for (void* s = game::Ref<void*>(0xA8B42C); s && n + others < 400; s = game::ScriptNext(s)) {  // pActiveScripts
-        if ((uintptr_t)s < pool || (uintptr_t)s >= pool + 96 * 0xE0) {
+        if (!pool || (uintptr_t)s < pool || (uintptr_t)s >= pool + 96 * GAME_CLASS_SIZE("CRunningScript", 0xE0)) {
             ++others;
             continue;
         }

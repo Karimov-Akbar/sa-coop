@@ -29,7 +29,7 @@ inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }   // CTheScri
 constexpr int kAmbulance = 416;
 constexpr int kPatient = 77, kOwnAmbulance = 34;  // AMBULAN: the patient its subroutine handles, its player's ambulance
 
-int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
+int32_t Local(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 int32_t Int(int i) { return ((const int32_t*)ScriptParamsPtr())[i]; }
 float Float(int i) {
     float f;
@@ -118,7 +118,7 @@ int32_t* AmbulanceBefore(uint16_t op, const uint8_t* ip, CPed* helper) {
         arg = game::script::NextArg(arg);
     }
     int32_t* var = game::script::OutVar(arg);
-    if (!car || car != CarOf(helper) || var != (int32_t*)(kMissionLocals + kOwnAmbulance * 4)) return nullptr;
+    if (!car || car != CarOf(helper) || var != (int32_t*)(game::ResolveKey(kMissionLocals) + kOwnAmbulance * 4)) return nullptr;
     return var;
 }
 
@@ -210,7 +210,7 @@ int32_t* BloodBefore(uint16_t op, const uint8_t* ip, int32_t& now) {
     if ((op != 0x0227 && op != 0x0224) || !g_bloodBy) return nullptr;
     CVehicle* car = NowMs() - g_bloodMs < 200 && IsPedValid(g_bloodBy) ? CarOf(g_bloodBy) : nullptr;
     int32_t* var = game::script::OutVar(ip + 2);
-    if (!car || var != (int32_t*)(kMissionLocals + kBloodCar * 4)) {
+    if (!car || var != (int32_t*)(game::ResolveKey(kMissionLocals) + kBloodCar * 4)) {
         if (!car) g_bloodBy = nullptr;
         return nullptr;
     }
@@ -228,7 +228,7 @@ int32_t* BloodBefore(uint16_t op, const uint8_t* ip, int32_t& now) {
 // 0x0023 30/50 > 78@, the rock at 62@..64@): within that of the other player too. "Sabotage" (34@ 7) blows a bomb pushed to
 // safety once both its player and its dozer are 21 m from it (0x0021 78@ 21, 79@ 21; the bomb at 59@..61@): not while the
 // other player is that near. The literal is the command's ScriptParams[0], the variable is read in place.
-float LocalF(int n) { return Ref<float>(kMissionLocals + (uintptr_t)n * 4); }
+float LocalF(int n) { return Ref<float>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 int Quarry(uint16_t op, CPed* helper) {
     int stage = Local(34);
     if (op == 0x0023 && stage == 5 && (Float(0) == 30.0f || Float(0) == 50.0f))
@@ -248,7 +248,7 @@ constexpr int kPimpCar = 40, kPimpGirls = 35, kPimpGirl = 37;
 int g_pimpOwn = -1;  // our player's own car of the job: 40@ as it began
 int Pimp(uint16_t op, CPlayerPed* me, CPed* helper) {
     if (Int(0) != GetPedRef(me)) return -1;
-    int32_t& car = Ref<int32_t>(kMissionLocals + kPimpCar * 4);
+    int32_t& car = Ref<int32_t>(game::ResolveKey(kMissionLocals) + kPimpCar * 4);
     CVehicle* ours = CarOf(me);
     if (g_pimpOwn < 0 && ours && GetVehicleRef(ours) == car) g_pimpOwn = car;
     CVehicle* theirs = CarOf(helper);
@@ -533,7 +533,7 @@ void LogDoorByUs(CPlayerPed* me) {
                  "%.8s %d: flags %04X, hours %d-%d, area %d, link %d, in it %d; entering %d, all off %d, houses on %d, "
                  "controls off %04X, cutscene %d, may start %d, area now %d",
                  (const char*)e, i, flags, e[GAME_FIELD_OFFSET("CEntryExit", "openTime", 0x34)], e[GAME_FIELD_OFFSET("CEntryExit", "shutTime", 0x35)], (int8_t)e[GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)], *(void**)(e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38)) != nullptr,
-                 CallMethod<0x43E460, bool>((void*)e, &p),  // CEntryExit::IsInArea
+                 game::EntryExitIsInArea(e, p),  // CEntryExit::IsInArea
                  Ref<int32_t>(0x96A7CC), Ref<int8_t>(0x96A7C8), Ref<uint8_t>(0x96A730),  // ms_exitEnterState, ms_bDisabled, ms_bBurglaryHousesEnabled
                  GetPad(0)->DisablePlayerControls, Ref<uint8_t>(0xB5F852),  // CCutsceneMgr::ms_cutsceneProcessing
                  CallMethod<0x609590, bool>(me), Ref<int32_t>(0xB72914));   // CPlayerPed::CanPlayerStartMission, CGame::currArea
@@ -688,7 +688,7 @@ std::string LootText(std::string& hint) {
 
 int Stashed() {
     if (!OwnBurglary()) return 0;
-    int32_t& things = Ref<int32_t>(kMissionLocals + kVanThings * 4);
+    int32_t& things = Ref<int32_t>(game::ResolveKey(kMissionLocals) + kVanThings * 4);
     things += 1;
     Cmd(0x097A).F(-1000.0f).F(-1000.0f).F(-1000.0f).I(1058).Run();  // REPORT_MISSION_AUDIO_EVENT_AT_POSITION: as BURGJB's
     LOGI("Joint burglary: the other player's thing into our van (%d)", things);
@@ -706,7 +706,7 @@ void Alarm(float x, float y, float z) {
         return;  // another house
     if (OwnBurglary()) {  // its heap full: BURGJB's meter and the brains do the rest
         if (Local(kInHouse) != 1 || Local(kWoke) == 1 || Global(kResidentUp) == 1) return;
-        Ref<float>(kMissionLocals + kNoiseHeap * 4) = 150.0f;
+        Ref<float>(game::ResolveKey(kMissionLocals) + kNoiseHeap * 4) = 150.0f;
     } else if (g_houses && !g_wokeMs) {
         g_noise = 150.0f;
     } else {

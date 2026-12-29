@@ -187,7 +187,11 @@ struct FightAs {
         if (!intel) return;
         slot = (void**)(intel + GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasksSecondary", 0x14));  // CTaskManager::m_aSecondaryTasks[TASK_SECONDARY_ATTACK]
         saved = *slot;
+#ifdef _WIN64
+        *(uintptr_t*)task = game::binding::Symbol("??_7CTaskSimpleFight@@6B@");  // CTaskSimpleFight's vtable
+#else
         *(uintptr_t*)task = 0x86D684;  // CTaskSimpleFight's vtable (its GetTaskType says 1016)
+#endif
         task[0x24] = set, task[0x25] = move;
         *slot = task;
     }

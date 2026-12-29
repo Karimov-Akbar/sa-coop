@@ -78,7 +78,7 @@ void Settle(int32_t stake, bool won) {
     LOGI("Pool for two: %s $%d", won ? "won" : "lost", stake);
 }
 
-int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
+int32_t Local(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 void* Pool2() {
     void* s = RunningMission();
     return s && !_strnicmp(ScriptLabel(s), "pool2", 8) ? s : nullptr;
@@ -272,7 +272,7 @@ void SendView(CPed* npc) {
     w.U32(cueBlock >= 0 ? anim::BlockKey(cueBlock) : 0), w.U32(oc ? anim::NameKey(anim::Hierarchy(oc)) : 0);
     w.F32(oc ? anim::CurrentTime(oc) : 0.0f);
     // the corner's cue ball: drawn now, and the struck point from its middle to its edge (-1..1)
-    auto f = [](int n) { return Ref<float>(kMissionLocals + (uintptr_t)n * 4); };
+    auto f = [](int n) { return Ref<float>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); };
     float bw = f(kSpinBall + 2), bh = f(kSpinBall + 3);
     bool spin = NowMs() - g_own.spinMs < 200 && bw > 1.0f && bh > 1.0f;
     w.U8(spin ? 1 : 0);
@@ -707,7 +707,7 @@ void Puppet() {
     me->CurrentRotation() = me->AimingRotation() = g_join.heading;
     // frozen, the player's matrix kept its old way while the angle turned: it struck across the table (28.10, "Карл не в
     // ту сторону бьет")
-    CallMethod<0x43E0C0>(me, g_join.heading);  // CPlaceable::SetHeading
+    game::SetEntityHeading(me, g_join.heading);
     SetEntityPosition(me, g_join.at);
     me->MoveSpeed() = CVector{};
     void* clump = me->RwObject();
@@ -830,7 +830,7 @@ void SendInput() {
     memcpy(v, &GetPad(0)->NewState, sizeof v);
     for (int i = 0; i < 20; ++i) w.I16(v[i]);
     w.U8(Cmd(0x0A4B).Run() ? 1 : 0);  // IS_PC_USING_JOYPAD: how we play
-    w.F32(Ref<float>(kMouse + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C))), w.F32(Ref<float>(kMouse + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 4));
+    w.F32(Ref<float>(game::ResolveKey(kMouse) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C))), w.F32(Ref<float>(game::ResolveKey(kMouse) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 4));
     Net().Send(proto::CH_STATE, w);
 }
 

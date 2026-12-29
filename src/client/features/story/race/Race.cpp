@@ -38,8 +38,8 @@ constexpr int kStage = 49, kLaps = 224, kCheckpoints = 250, kRacers = 256, kPlay
               kRouteX = 454, kRouteY = 536, kRouteZ = 618, kRoute = 82;
 constexpr uint64_t kStateMs = 250, kQuietMs = 3000;
 
-int32_t Int(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
-float Float(int n) { return Ref<float>(kMissionLocals + (uintptr_t)n * 4); }
+int32_t Int(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
+float Float(int n) { return Ref<float>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 CVector Route(int i) { return {Float(kRouteX + i), Float(kRouteY + i), Float(kRouteZ + i)}; }
 
 void* Cprace() {

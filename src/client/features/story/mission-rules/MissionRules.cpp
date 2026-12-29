@@ -198,7 +198,7 @@ void HostThrow(const CVector& from, const CVector& to, float power) {
     void* mission = RunningMission();
     CPlayerPed* me = FindPlayerPed(0);
     if (!mission || !Named(mission, "ryder3") || !me->AttachedTo() || !std::isfinite(power)) return;
-    auto* locals = (int32_t*)0xA48960;  // CTheScripts::LocalVariablesForCurrentMission
+    auto* locals = reinterpret_cast<int32_t*>(game::ResolveKey(0xA48960));  // CTheScripts::LocalVariablesForCurrentMission
     int i = locals[109];
     if (i < 0 || i > 9) return;
     if (GetObject(locals[110 + i])) Cmd(0x0108).I(locals[110 + i]).Run();  // DELETE_OBJECT
@@ -315,10 +315,11 @@ void __fastcall HookRopeUpdate(void* rope, void* edx) {
     NetVehicle* nv = Net().Online() && holder && holder->IsVehicle() ? Vehicles::Instance().Find((CVehicle*)holder) : nullptr;
     if (!nv || !Vehicles::Instance().IsMirror(*nv)) return g_origRopeUpdate(rope, edx);
     uint8_t keys[3];
-    memcpy(keys, (void*)0xA44494, 3);
-    memset((void*)0xA44494, 0, 3);
+    auto* craneKeys = reinterpret_cast<uint8_t*>(game::ResolveKey(0xA44494));
+    memcpy(keys, craneKeys, 3);
+    memset(craneKeys, 0, 3);
     g_origRopeUpdate(rope, edx);
-    memcpy((void*)0xA44494, keys, 3);
+    memcpy(craneKeys, keys, 3);
 }
 
 // Every frame: our ropes say their lengths (a crane's only from the host, a helicopter's from its owner, and the host also
@@ -603,7 +604,7 @@ void MakeFx(int32_t handle, uint16_t op, const std::string& name, uint8_t kind, 
         if (!isalnum((unsigned char)c) && c != '_') return;
     // one this game lacks (the host's effects mod): the command makes an empty effect, and the next one on it reads
     // nothing (a guess of the audit of 09.12, its handler not read)
-    if (!CallMethod<0x4A9360, void*>((void*)0xA9AE80, name.c_str())) {  // FxManager_c::FindFxSystemBP on g_fxMan
+    if (!CallMethod<0x4A9360, void*>((void*)game::ResolveKey(0xA9AE80), name.c_str())) {  // FxManager_c::FindFxSystemBP on g_fxMan
         static std::set<std::string> told;
         if (told.insert(name).second) LOGI("The host's effect %s is not in this game: not made", name.c_str());
         return;
@@ -759,7 +760,7 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip) {
 void CheckLines(const std::string& mission) {
     for (const Spot& s : kSpots) {
         if (_stricmp(s.mission, mission.c_str())) continue;
-        uint16_t there = Ref<uint16_t>(kMissionBlock + s.at - s.start) & 0x7FFF;  // the high bit is the line's NOT
+        uint16_t there = Ref<uint16_t>(addr::ScriptSpace + (kMissionBlock - 0xA49960) + s.at - s.start) & 0x7FFF;  // the high bit is the line's NOT
         if (there == s.op) continue;
         LOGW("The mission %s is not the one of the game's own main.scm (%04X at %06X, not %04X): what a partner does there "
              "does not count in it", s.mission, there, s.at, s.op);

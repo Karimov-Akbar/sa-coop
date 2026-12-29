@@ -76,6 +76,7 @@ constexpr uintptr_t kRadarTraces = 0xBA86F0;    // CRadar::ms_RadarTrace[175], 0
 constexpr int kNumTraces = 175;  // vec2DRadarOrigin follows at 0xBAA248, then the HUD
 constexpr uintptr_t kOnscreenTimer = 0xBA1788;  // CUserDisplay::OnscnTimer (COnscreenTimer, 0x154 bytes)
 constexpr size_t kOnscreenSize = 0x154;
+inline uint8_t* OnscreenTimerBase() { return reinterpret_cast<uint8_t*>(game::ResolveKey(kOnscreenTimer)); }
 constexpr uintptr_t kCutsceneRunning = 0xB5F851, kCutsceneLoadStatus = 0xB5F84C, kCutsceneOffset = 0xBC4034;
 constexpr int BLIP_CAR = 1, BLIP_CHAR = 2, BLIP_OBJECT = 3, BLIP_COORD = 4;
 
@@ -215,7 +216,7 @@ void HealInheritedFlag() {
     }
 }
 
-void Fade(float seconds, int16_t dir) { CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, dir); }  // dir: 0 out, 1 in
+void Fade(float seconds, int16_t dir) { CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, (float)dir); }  // dir: 0 out, 1 in
 float FadeAlpha() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC)); }
 bool Fading() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bFading", 0x51)) != 0; }
 int16_t FadeDirection() { return Ref<int16_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_iFadingDirection", 0xC30)); }
@@ -838,7 +839,7 @@ bool DialogueLine(const char* t) { return t && t[0] == '~' && t[1] == 'z' && t[2
 // "Home Invasion" the truck takes it from the partner (its LOCATE_CHAR_ON_FOOT_3D at the truck and the enter button that
 // follows). The command's own answer is replaced through the game's own way of setting it (CRunningScript::
 // UpdateCompareFlag, after its condition state was put back), so NOT and the AND/OR chains come out as for its own.
-int32_t MissionLocal(int n) { return Ref<int32_t>(0xA48960 + (uintptr_t)n * 4); }  // CTheScripts::LocalVariablesForCurrentMission
+int32_t MissionLocal(int n) { return Ref<int32_t>(game::ResolveKey(0xA48960) + (uintptr_t)n * 4); }  // CTheScripts::LocalVariablesForCurrentMission
 void* g_crateAtTruck = nullptr;  // the mission whose truck check just passed for the partner
 // GUNS1's LOCATE_CHAR_ON_FOOT_3D $PLAYER_ACTOR 154@ 155@ 24.0 1.5 1.5 2.0 0: the place to load a crate
 const uint8_t kGunsTruck[] = {0xFF, 0x00, 0x02, 0x0C, 0x00, 0x03, 0x9A, 0x00, 0x03, 0x9B, 0x00, 0x06, 0x00, 0x00, 0xC0, 0x41, 0x06,
@@ -1868,7 +1869,7 @@ uint64_t g_loudSentMs = 0, g_partnerLoudMs = 0;
 void ShowOwnNoise(bool on) { ShowOwnCounter(kNoiseVar, "GUNS1_5", on); }
 // our counter's entry as it is now (its display state), to put back over the host's block in the same slot
 bool TakeOwnEntry(uint32_t varOffset, uint8_t* entry, int& slot) {
-    auto* t = (uint8_t*)kOnscreenTimer;
+    auto* t = OnscreenTimerBase();
     for (int i = 0; i < 4; ++i)
         if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == varOffset) {
             memcpy(entry, t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), 0x44);
@@ -2525,18 +2526,18 @@ void RunPartnerEdit(const MapEdit& e) {
         return;
     }
     uint8_t swaps[kNumSwaps * kSwapSize], hidden[kNumHidden * 4];
-    memcpy(swaps, (const void*)kBuildingSwaps, sizeof(swaps));
-    memcpy(hidden, (const void*)kHiddenEntities, sizeof(hidden));
+    memcpy(swaps, (const void*)game::ResolveKey(kBuildingSwaps), sizeof(swaps));
+    memcpy(hidden, (const void*)game::ResolveKey(kHiddenEntities), sizeof(hidden));
     Cmd(e.op).F(e.at.x).F(e.at.y).F(e.at.z).F(e.radius).I(e.a).I(e.b).Run();
     bool entry = false;
     for (int i = 0; i < kNumSwaps; ++i)
-        if (memcmp((const void*)(kBuildingSwaps + i * kSwapSize), swaps + i * kSwapSize, kSwapSize)) {
-            overlay::KeepAs((void*)(kBuildingSwaps + i * kSwapSize), swaps + i * kSwapSize, kSwapSize);
+        if (memcmp((const void*)(game::ResolveKey(kBuildingSwaps) + i * kSwapSize), swaps + i * kSwapSize, kSwapSize)) {
+            overlay::KeepAs((void*)(game::ResolveKey(kBuildingSwaps) + i * kSwapSize), swaps + i * kSwapSize, kSwapSize);
             g_ourSwaps.insert(i), entry = true;
         }
     for (int i = 0; i < kNumHidden; ++i)
-        if (memcmp((const void*)(kHiddenEntities + i * 4), hidden + i * 4, 4)) {
-            overlay::KeepAs((void*)(kHiddenEntities + i * 4), hidden + i * 4, 4);
+        if (memcmp((const void*)(game::ResolveKey(kHiddenEntities) + i * 4), hidden + i * 4, 4)) {
+            overlay::KeepAs((void*)(game::ResolveKey(kHiddenEntities) + i * 4), hidden + i * 4, 4);
             g_ourHidden.insert(i), entry = true;
         }
     if (entry) return;
@@ -2562,7 +2563,7 @@ void KeepOwnIpl(int slot) {
 void UndoPhoneHostMap() {
     int swaps = 0, hidden = 0, other = 0, parts = 0;
     for (int i : g_ourSwaps) {
-        uintptr_t e = kBuildingSwaps + i * kSwapSize;
+        uintptr_t e = game::ResolveKey(kBuildingSwaps) + i * kSwapSize;
         const uint8_t* own = overlay::Own((const void*)e);
         if (!own) continue;  // our game restarted since: its own entries
         void* now = Ref<void*>(e);
@@ -2573,7 +2574,7 @@ void UndoPhoneHostMap() {
         ++swaps;
     }
     for (int i : g_ourHidden) {
-        uintptr_t e = kHiddenEntities + i * 4;
+        uintptr_t e = game::ResolveKey(kHiddenEntities) + i * 4;
         const uint8_t* own = overlay::Own((const void*)e);
         if (!own) continue;
         void* now = Ref<void*>(e);
@@ -3402,7 +3403,8 @@ bool StoryThread(void* script) {
     auto* space = (uint8_t*)addr::ScriptSpace;
     if (ip >= space && ip < space + kScriptSpaceSize) return ip < space + Ref<int32_t>(kMainScriptSize);
     uintptr_t s = (uintptr_t)script;
-    return s >= 0xA8B430 && s < 0xA8B430 + 96 * 0xE0;
+    const uintptr_t arr = game::ResolveKey(0xA8B430);
+    return arr && s >= arr && s < arr + 96 * GAME_CLASS_SIZE("CRunningScript", 0xE0);
 }
 
 using CanStartFn = bool(__fastcall*)(CPlayerPed*, void*);
@@ -5276,12 +5278,12 @@ void OutOfShutGarage() {
         CVector p = me->GetPosition();
         int n = std::min(Ref<int32_t>(0x96C024), 50);  // CGarages::NumGarages
         for (int i = 0; i < n && !shut; ++i) {
-            void* g = (void*)(0x96C048 + (uintptr_t)i * 0xD8);  // CGarages::aGarages
+            void* g = (void*)(game::ResolveKey(0x96C048) + (uintptr_t)i * GAME_CLASS_SIZE("CGarage", 0xD8));  // CGarages::aGarages
             uint8_t t = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C));              // CGarage::m_nType: a script's door (ScriptDoor in Garages.cpp)
             bool script = t == 1 || t == 14 || t == 15 || (t >= 19 && t <= 21) || t == 23;
             if (script && Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "State", 0x4D)) == 0 &&  // CGarage::m_nDoorState: closed
-                CallMethod<0x448740, bool>(g, p) &&           // CGarage::IsPointInsideGarage
-                (host->state.area != 0 || !CallMethod<0x448740, bool>(g, host->state.pos)))
+                game::GarageIsPointInside(g, p) &&           // CGarage::IsPointInsideGarage
+                (host->state.area != 0 || !game::GarageIsPointInside(g, host->state.pos)))
                 shut = Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44));
         }
     }
@@ -5386,16 +5388,16 @@ void HandleScreen(uint8_t from, Reader& r) {
 
 void HostSendOnscreen() {
     // the timer block refers to script variables: their values travel with it
-    std::vector<uint8_t> block((uint8_t*)kOnscreenTimer, (uint8_t*)kOnscreenTimer + kOnscreenSize);
-    bool any = Ref<uint8_t>(kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "Clock", 0x38)) != 0;  // clock enabled
-    for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>(kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "Counter", 0x3E)) != 0;
+    std::vector<uint8_t> block(OnscreenTimerBase(), OnscreenTimerBase() + kOnscreenSize);
+    bool any = Ref<uint8_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "Clock", 0x38)) != 0;  // clock enabled
+    for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "Counter", 0x3E)) != 0;
     if (!any && block == g_lastOnscreen) return;  // nothing shown and nothing changed
     Writer w(proto::G_ONSCREEN);
     w.Bytes(block.data(), block.size());
     auto var = [&](uint32_t off) { w.I32(off && off + 4 <= (uint32_t)Ref<int32_t>(kMainScriptSize) ? Ref<int32_t>(addr::ScriptSpace + off) : 0); };
-    var(Ref<uint32_t>(kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "ClockIndex", 0x00)));  // clock
+    var(Ref<uint32_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "ClockIndex", 0x00)));  // clock
     for (int i = 0; i < 4; ++i) {
-        uintptr_t c = kOnscreenTimer + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44);
+        uintptr_t c = (uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44);
         var(Ref<uint32_t>(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex", 0x00)));
         var(Ref<uint32_t>(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)));
     }
@@ -5449,10 +5451,10 @@ void HandleOnscreen(uint8_t from, Reader& r) {
     int ownSlot = -1;
     uint32_t ownVar = g_noiseMission ? kNoiseVar : jobs::NoiseVar();
     bool had = ownVar && TakeOwnEntry(ownVar, own, ownSlot);
-    memcpy((void*)kOnscreenTimer, b, kOnscreenSize);
+    memcpy(OnscreenTimerBase(), b, kOnscreenSize);
     g_onscreenSet = true;
     if (had && FindPlayerPed(0)->AreaCode() != 0) {
-        auto* t = (uint8_t*)kOnscreenTimer;
+        auto* t = OnscreenTimerBase();
         int slot = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + ownSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0 ? ownSlot : -1;
         for (int i = 0; slot < 0 && i < 4; ++i)
             if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0) slot = i;
@@ -5465,7 +5467,7 @@ void ClearPartnerOnscreen() {
     if (!g_onscreenSet) return;
     // the display flags come back every frame while a variable is set (COnscreenTimer::ProcessForDisplay), and the
     // host's mission clears its counters in its last frame, which never reached us
-    CallMethod<0x44CBC0>((void*)kOnscreenTimer);  // COnscreenTimer::Init
+    CallMethod<0x44CBC0>(OnscreenTimerBase());  // COnscreenTimer::Init
     g_onscreenSet = false;
 }
 
@@ -6000,7 +6002,7 @@ void CourierDelivery(const CVector& ring) {
     if (!script || _strnicmp(ScriptLabel(script), "bcour", 8)) return;
     int last = MissionLocal(793);  // the script's last package: 763@(793@), 30 of them
     if (last < 0 || last >= 30) return;
-    int32_t& handle = Ref<int32_t>(0xA48960 + (uintptr_t)(763 + last) * 4);  // CTheScripts::LocalVariablesForCurrentMission
+    int32_t& handle = Ref<int32_t>(game::ResolveKey(0xA48960) + (uintptr_t)(763 + last) * 4);  // CTheScripts::LocalVariablesForCurrentMission
     CObject* o = GetObject(handle);
     int model = ResolvedModel(-228);
     if (!o) {
@@ -6910,7 +6912,7 @@ bool SideCallOpen() { return Net().Online() && CanCall(); }
 void SideCallWithdraw() { g_side.offerUntil = 0; }
 
 void ShowOwnCounter(uint32_t varOffset, const char* label, bool on) {
-    auto* t = (uint8_t*)kOnscreenTimer;
+    auto* t = OnscreenTimerBase();
     int slot = -1, freeSlot = -1;
     for (int i = 0; i < 4; ++i) {
         uint32_t var = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));  // COnscreenCounterEntry::m_nVarId
@@ -6920,10 +6922,10 @@ void ShowOwnCounter(uint32_t varOffset, const char* label, bool on) {
     char key[10] = {};
     strncpy(key, label, sizeof key - 1);
     if (on && slot < 0 && freeSlot >= 0) {
-        CallMethod<0x44CDA0>((void*)kOnscreenTimer, varOffset, 1, key, (uint16_t)freeSlot);  // COnscreenTimer::AddCounter: a bar
+        CallMethod<0x44CDA0>(OnscreenTimerBase(), varOffset, 1, key, (uint16_t)freeSlot);  // COnscreenTimer::AddCounter: a bar
         t[GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + freeSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "bFlashWhenFirstDisplayed", 0x3F)] = 0;  // m_bFlashWhenFirstDisplayed: GUNS1 turns it off too
     } else if (!on && slot >= 0) {
-        CallMethod<0x44CE80>((void*)kOnscreenTimer, varOffset);  // COnscreenTimer::ClearCounter
+        CallMethod<0x44CE80>(OnscreenTimerBase(), varOffset);  // COnscreenTimer::ClearCounter
     }
 }
 

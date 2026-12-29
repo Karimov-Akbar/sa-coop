@@ -53,7 +53,7 @@ constexpr uint32_t kBlackjackTable = 36868, kWheelTable = 37760, kRoulettePlays 
 constexpr uint32_t kRaceIndex = 1408, kRaceClock = 27840, kTriathlonIndex = 7248;
 
 int32_t Global(uint32_t off) { return Ref<int32_t>(addr::ScriptSpace + off); }
-int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
+int32_t Local(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 uint32_t GameMs() { return Ref<uint32_t>(addr::TimeInMs); }
 bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 

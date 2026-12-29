@@ -57,7 +57,7 @@ std::string NameOf(void* g) { return std::string(Field<char[8]>(g, GAME_FIELD_OF
 uint8_t* StoreOf(void* g) {  // CGarages::FindSafeHouseIndexForGarageType
     return (uint8_t*)(game::ResolveKey(kStoredCars) + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
 }
-bool Inside(void* g, const CVector& p) { return CallMethod<0x448740, bool>(g, p); }  // CGarage::IsPointInsideGarage
+bool Inside(void* g, const CVector& p) { return game::GarageIsPointInside(g, p); }  // CGarage::IsPointInsideGarage
 
 // the partner's game in the host's world: its garages keep nothing of their own
 bool Partner() { return Net().Online() && !Net().IsHost() && flow::InHostWorld(); }

@@ -435,8 +435,9 @@ void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* ol
         bool cut = false;
         // necklace, watch, glasses, hat, extra1: models 5-9 (4 is the shoes), textures 13-17. Models 4-8 took off the
         // neighbour's: no "extra1" cost the host's hat in every cutscene, no "necklace" the shoes (30.10)
+        static const char* const kAccessoryNames[5] = {"necklace", "watch", "glasses", "hat", "extra1"};
         for (int i = 0; i < 5; ++i) {
-            const char* name = game::Ref<const char*>(0x8D0A7C + (uintptr_t)(5 + i) * 4);
+            const char* name = kAccessoryNames[i];
             if (!desc[5 + i] || game::Call<0x7F39F0, void*>(dict, name)) continue;  // RwTexDictionaryFindNamedTexture
             if (!cut) memcpy(safe, desc, sizeof safe), cut = true;
             safe[5 + i] = safe[10 + 13 + i] = 0;
@@ -901,16 +902,16 @@ std::string CodeAt(void* addr) {
                   (unsigned)((uintptr_t)addr - (uintptr_t)mod));
 }
 void ForgetProcObject(void* object, void* by) {
-    int kinds = std::min(game::Ref<int32_t>(kProcObjMan + 4), 128);
+    int kinds = std::min(game::Ref<int32_t>(game::ResolveKey(kProcObjMan) + 4), 128);
     for (int i = 0; i < kinds; ++i) {
-        void* list = (void*)(kProcObjMan + 8 + (uintptr_t)i * 0x48 + 0x3C);  // ProcSurfaceInfo_c::m_Objects
+        void* list = (void*)(game::ResolveKey(kProcObjMan) + 8 + (uintptr_t)i * 0x48 + 0x3C);  // ProcSurfaceInfo_c::m_Objects
         for (void* item = game::Ref<void*>((uintptr_t)list); item; item = game::Field<void*>(item, 4)) {
             if (game::Field<void*>(item, 8) != object) continue;  // ProcObjectListItem::m_Obj
             game::CallMethod<0x4A8E30>(list, item);                            // List_c::RemoveItem
-            game::CallMethod<0x4A8DF0>((void*)(kProcObjMan + 0x4C08), item);  // List_c::AddItem: the manager's free items
+            game::CallMethod<0x4A8DF0>((void*)(game::ResolveKey(kProcObjMan) + 0x4C08), item);  // List_c::AddItem: the manager's free items
             game::Field<void*>(item, 8) = nullptr;
             if (uint16_t& temps = game::Ref<uint16_t>(0xBB4A70); temps) --temps;  // CObject::nNoTempObjects: counted it
-            if (uint8_t& matrix = game::Field<uint8_t>(item, 0x10); matrix) --game::Ref<int32_t>(kProcObjMan), matrix = 0;
+            if (uint8_t& matrix = game::Field<uint8_t>(item, 0x10); matrix) --game::Ref<int32_t>(game::ResolveKey(kProcObjMan)), matrix = 0;
             static int told = 0;
             if (told++ < 5)
                 LOGW("A procedural object (model %d) deleted by %s, not by its manager: off its list", game::Field<int16_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)),
@@ -965,7 +966,12 @@ bool __fastcall HookSetOut(void* task, void* edx, game::CPed* ped) {  // CTaskSi
 // eight crashes in a gym, 02.11; one in CWorld::ClearForRestart's DeleteAllMissionObjects on a load). Who leaves it is not
 // known yet: its slot is given back as CPool::Delete gives it, and what it was goes to the log.
 bool FreeIfDead(void* o) {
+#ifdef _WIN64
+    static const uintptr_t placeableVtable = game::binding::Symbol("??_7CPlaceable@@6B@");
+    if (!placeableVtable || game::Field<uintptr_t>(o, 0) != placeableVtable) return false;  // CPlaceable's vtable
+#else
     if (game::Field<uintptr_t>(o, 0) != 0x863C40) return false;  // CPlaceable's vtable
+#endif
     game::CPoolHeader* pool = game::ObjectPool();
     ptrdiff_t off = (uint8_t*)o - pool->objects;
     int i = (int)(off / game::kObjectPoolElemSize);
@@ -1024,7 +1030,17 @@ void __fastcall HookForAllFrames(void* data, void* edx, void* callback, void* up
     // the update's own callbacks: FrameUpdateCallBackSkinned, NonSkinned, CompressedSkinned, CompressedNonSkinned, Offscreen.
     // Only theirs is an AnimBlendUpdateData: RpAnimBlendClumpFindBone passes a bone's number (the stand's load crashed
     // reading address 5 when this read came first, 10.11)
+#ifdef _WIN64
+    static const uintptr_t kUpdate[] = {
+        (uintptr_t)game::binding::Symbol("?FrameUpdateCallBackSkinned@@YAXPEAUAnimBlendFrameData@@PEAX@Z"),
+        (uintptr_t)game::binding::Symbol("?FrameUpdateCallBackNonSkinned@@YAXPEAUAnimBlendFrameData@@PEAX@Z"),
+        (uintptr_t)game::binding::Symbol("?FrameUpdateCallBackCompressedSkinned@@YAXPEAUAnimBlendFrameData@@PEAX@Z"),
+        (uintptr_t)game::binding::Symbol("?FrameUpdateCallBackCompressedNonSkinned@@YAXPEAUAnimBlendFrameData@@PEAX@Z"),
+        (uintptr_t)game::binding::Symbol("?FrameUpdateCallBackOffscreen@@YAXPEAUAnimBlendFrameData@@PEAX@Z"),
+    };
+#else
     static const uintptr_t kUpdate[] = {0x4D2B90, 0x4D30A0, 0x4D2E40, 0x4D32D0, 0x4D2E10};
+#endif
     if (update && std::find(std::begin(kUpdate), std::end(kUpdate), (uintptr_t)callback) != std::end(kUpdate) &&
         !game::Field<void*>(update, 4)) {  // AnimBlendUpdateData::BlendNodeArrays[0]
         auto* shift = game::Field<float*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pExtractedVelocity", 0x0C));     // CAnimBlendClumpData::m_PedPosition
@@ -1065,9 +1081,9 @@ void __fastcall HookBrainStart(void* brains, void* edx, uint8_t index, void* ent
         if (NowMs() - toldMs > 10000) {
             toldMs = NowMs();
             std::string names;  // the pool's own threads: the active list has CLEO's scripts too, which are not in it
-            const uintptr_t pool = 0xA8B430;
+            const uintptr_t pool = game::ResolveKey(0xA8B430);
             for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::ScriptNext(s))
-                if ((uintptr_t)s >= pool && (uintptr_t)s < pool + 96 * 0xE0)
+                if (pool && (uintptr_t)s >= pool && (uintptr_t)s < pool + 96 * GAME_CLASS_SIZE("CRunningScript", 0xE0))
                     names += std::string(game::ScriptLabel(s), strnlen(game::ScriptLabel(s), 8)) + ' ';
             LOGW("Script brain %u waits: %d of 96 script slots left (the game would have crashed with none). The pool runs: %s",
                  index, idle, names.c_str());
@@ -1127,7 +1143,8 @@ void ReadArrayChecked(void* script, int32_t updateIP, uint16_t* outBase, int32_t
     const uint8_t* ip = game::Field<const uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // the array's 6 bytes, its parameter's type before them
     uint8_t type = ip ? ip[-1] : 0;
     g_origReadArray(script, nullptr, updateIP, outBase, outIndex);
-    if ((uintptr_t)script < kScriptsArray || (uintptr_t)script >= kScriptsArray + 96 * 0xE0) return;
+    const uintptr_t scriptsArray = game::ResolveKey(kScriptsArray);
+    if (!scriptsArray || (uintptr_t)script < scriptsArray || (uintptr_t)script >= scriptsArray + 96 * GAME_CLASS_SIZE("CRunningScript", 0xE0)) return;
     int64_t index = *outIndex, base = *outBase, element = 0, room = 0;
     switch (type) {
     case 0x07: element = 4, room = ScriptVariables(); break;  // global arrays: bytes of the variables
@@ -1260,6 +1277,7 @@ void __fastcall HookFixHandsToBars(game::CVehicle* bike, void* edx, game::CPed* 
 // the pool is its own, even at the game's size (2.0.0-2.0.4 grow it later, in arrays not from the game's heap). Its 1.x take
 // T's operator new instead and keep the things in blocks of their own: with our size on such a pool every load fell on the
 // first node past the blocks (CPtrListDoubleLink::AddItem 0x53368B, 23.12.2026).
+#ifndef _WIN64
 struct BiggerPool {
     uintptr_t pool, ctor, newFn, opNew;  // CPools::ms_p*Pool, CPool<T>::CPool(size, name), CPool<T>::New, T's operator new
     int was, now;
@@ -1275,10 +1293,12 @@ constexpr BiggerPool kBiggerPools[] = {
     // CPhysical::Add takes one of these with each entry info node, and the dummies (up to 2500) theirs from the same pool
     {0xB74488, 0x550250, 0x5522E0, 0x5523C0, 3200, 6000, "double link nodes"},
 };
+#endif
 using PoolsInitFn = void(__cdecl*)();
 PoolsInitFn g_origPoolsInit = nullptr;
 void __cdecl HookPoolsInit() {
     g_origPoolsInit();
+#ifndef _WIN64
     static const uint8_t kNativeNew[] = {0x8B, 0x51, 0x08, 0x56};  // CPool<T>::New: mov edx, [ecx+8]; push esi
     for (const BiggerPool& b : kBiggerPools) {
         auto* p = game::Ref<game::CPoolHeader*>(b.pool);
@@ -1295,6 +1315,7 @@ void __cdecl HookPoolsInit() {
         reinterpret_cast<void(__thiscall*)(void*, int, const char*)>(b.ctor)(p, b.now, b.name);  // empty: nothing is made yet
         LOGI("Pool of %s: %d places", b.name, b.now);
     }
+#endif
 }
 
 }  // namespace
@@ -1374,7 +1395,21 @@ void Apply() {
 #endif
 
     if (cfg.multiInstance) {
+#ifndef _WIN64
         mem::Write(0x7468E0, retFalse, sizeof(retFalse));  // IsAlreadyRunning -> false
+#else
+        // sa_modern's isAlreadyRunning uses AppClassName as the event/window class name. Give each instance its own
+        // name so a second copy starts beside the first (the legacy byte patch at 0x7468E0 has no x64 equivalent).
+        static char uniqueClass[96];
+        snprintf(uniqueClass, sizeof uniqueClass, "Grand theft auto San Andreas %lu", (unsigned long)GetCurrentProcessId());
+        auto* appClassName = reinterpret_cast<char**>(game::binding::Symbol("AppClassName"));
+        if (appClassName && *appClassName) {
+            *appClassName = uniqueClass;
+            LOGI("Multi-instance: AppClassName is \"%s\"", uniqueClass);
+        } else {
+            LOGW("Multi-instance: AppClassName symbol not available");
+        }
+#endif
         IsolateInstance();
     }
 
@@ -1532,7 +1567,9 @@ void Apply() {
     g_origSetOut = (CarStepFn)mem::SwapVTableKey(0x86EEB8, 7, (void*)&HookSetOut, "CTaskSimpleCarSetPedOut");
     if (cfg.windowed) {
         InstallWindowedMode();
+#ifndef _WIN64
         for (uintptr_t at : {0x574509, 0x57D096, 0x57D16E, 0x57D2B2}) mem::RedirectCallFn(at, &HookSetVideoMode, &g_origSetVideoMode);
+#endif
     }
 
 

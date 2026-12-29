@@ -293,7 +293,7 @@ bool Listed(const uint16_t (&list)[N], uint16_t n) {
 }
 uint8_t* Generator(uint16_t global) {
     int32_t i = Global(global);
-    return i >= 0 && i < 500 ? (uint8_t*)(kCarGenerators + (uintptr_t)i * 0x20) : nullptr;
+    return i >= 0 && i < 500 ? (uint8_t*)(game::ResolveKey(kCarGenerators) + (uintptr_t)i * GAME_CLASS_SIZE("CCarGenerator", 0x20)) : nullptr;
 }
 // CPool<CStuntJump>: objects, byte map (bit 7: free), size
 uint8_t* StuntJump(int i) {

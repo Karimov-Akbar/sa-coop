@@ -1468,7 +1468,7 @@ int VehicleOf(CEntity* e) {
     int model = e->ModelIndex();
     if (model >= 400 && model <= 611) return model;
     for (int i = 0; i < std::clamp(Ref<int32_t>(0xBC3FE8), 0, 50); ++i) {  // CCutsceneMgr::ms_numLoadObjectNames
-        if (Ref<int32_t>(0xBC31C0 + i * 4) != model) continue;             // ms_iModelIndex
+        if (Ref<int32_t>(game::ResolveKey(0xBC31C0) + i * 4) != model) continue;             // ms_iModelIndex
         const char* name = (const char*)(0xBC38C8 + i * 32);               // ms_cLoadObjectName
         if (_strnicmp(name, "cs", 2) != 0) return -1;
         std::string n(name + 2, strnlen(name + 2, 29));

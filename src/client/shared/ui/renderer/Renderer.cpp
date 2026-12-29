@@ -788,8 +788,10 @@ bool Renderer::SaveFrame(const std::string& bmpPath, int downscale) {
 namespace {
 // CFont keeps its settings in statics (colour, scale, alignment, wrap, style, outline, render state): they are
 // saved and restored around our text so the game's own printing is not affected.
+#ifndef _WIN64
 constexpr uintptr_t kFontStatics = 0xC71A60;
-constexpr size_t kFontStaticsSize = 0x80;
+#endif
+constexpr size_t kFontStaticsSize = 0x80;  // legacy 0x70; x64 CFontDetails 64 + CFontRenderState 52 = 116
 constexpr float kCellAspect = 0.55f;  // glyph cell width : height, close to the game's menu titles
 
 uint32_t ToRgba(uint32_t argb) {  // CRGBA in memory: r, g, b, a

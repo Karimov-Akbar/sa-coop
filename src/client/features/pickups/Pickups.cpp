@@ -43,7 +43,7 @@ enum : uint8_t {
 enum : uint8_t { EV_TAKEN = 1, EV_TAKINGS = 2, EV_PHOTOGRAPHED = 3, EV_TAG = 4, EV_STATE = 5, EV_TAG_AREA = 6, EV_GONE = 7 };
 constexpr int kModelInfo = 1239, kModelSave = 1277;  // info icon, save disk
 
-uintptr_t Pickup(int i) { return kPickups + (uintptr_t)i * 0x20; }
+uintptr_t Pickup(int i) { return game::ResolveKey(kPickups) + (uintptr_t)i * GAME_CLASS_SIZE("CPickup", 0x20); }
 uint8_t& Type(uintptr_t p) { return Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "Type", 0x1C)); }
 int16_t Model(uintptr_t p) { return Ref<int16_t>(p + GAME_FIELD_OFFSET("CPickup", "MI", 0x18)); }
 int16_t* Pos(uintptr_t p) { return &Ref<int16_t>(p + GAME_FIELD_OFFSET("CPickup", "CoorsX", 0x10)); }
@@ -131,8 +131,8 @@ bool HostStoryRuns() {
 void KeepPartnerTags() {
     int kept = 0;
     for (int i = 0, n = std::min(Ref<int32_t>(kNumTags), 150); i < n; ++i) {
-        auto* tag = Ref<CEntity*>(kTags + (uintptr_t)i * 8);
-        uint8_t& alpha = Ref<uint8_t>(kTags + (uintptr_t)i * 8 + 4);
+        auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8);
+        uint8_t& alpha = Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4);
         if (!tag || alpha > 228) continue;
         for (const CVector& v : g_partnerTags)
             if ((tag->GetPosition() - v).Length() < 1.0f) {
@@ -154,12 +154,12 @@ SetAlphaFn g_origSetAlpha = (SetAlphaFn)0x49CEC0;
 int TagIndex(CEntity* e) {
     int n = std::min(Ref<int32_t>(kNumTags), 150);
     for (int i = 0; i < n; ++i)
-        if (Ref<CEntity*>(kTags + (uintptr_t)i * 8) == e) return i;
+        if (Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8) == e) return i;
     return -1;
 }
 void __cdecl HookSprayTag(CEntity* tag, uint8_t alpha) {
     int i = TagIndex(tag);
-    uint8_t was = i >= 0 ? Ref<uint8_t>(kTags + (uintptr_t)i * 8 + 4) : 0;
+    uint8_t was = i >= 0 ? Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) : 0;
     g_origSetAlpha(tag, alpha);
     if (!flow::InSharedWorld() || g_applying || !tag || was > 228 || alpha <= 228) return;  // counts as sprayed above 228
     CVector pos = tag->GetPosition();
@@ -290,7 +290,7 @@ void SendState() {
     w.U8(EV_STATE);
     std::vector<CVector> painted;
     for (int i = 0, n = std::min(Ref<int32_t>(kNumTags), 150); i < n; ++i)
-        if (auto* tag = Ref<CEntity*>(kTags + (uintptr_t)i * 8); tag && Ref<uint8_t>(kTags + (uintptr_t)i * 8 + 4) > 228)
+        if (auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8); tag && Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) > 228)
             painted.push_back(tag->GetPosition());
     w.U8((uint8_t)painted.size());
     for (const CVector& v : painted) w.Vec({v.x, v.y, v.z});
@@ -324,8 +324,8 @@ void ApplyState(Reader& r) {
     if (!r.Ok()) return;
     int tags = 0, gone = 0;
     for (int i = 0, n = std::min(Ref<int32_t>(kNumTags), 150); i < n; ++i) {
-        auto* tag = Ref<CEntity*>(kTags + (uintptr_t)i * 8);
-        uint8_t& alpha = Ref<uint8_t>(kTags + (uintptr_t)i * 8 + 4);
+        auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8);
+        uint8_t& alpha = Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4);
         if (!tag || alpha > 228) continue;
         for (const CVector& v : painted)
             if ((tag->GetPosition() - v).Length() < 1.0f) {
@@ -404,10 +404,10 @@ void HandleEvent(uint8_t from, Reader& r) {
         if (!r.Ok() || !core::IsPlayerReady() || !flow::InSharedWorld()) return;
         int n = std::min(Ref<int32_t>(kNumTags), 150);
         for (int i = 0; i < n; ++i) {
-            auto* tag = Ref<CEntity*>(kTags + (uintptr_t)i * 8);
+            auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8);
             if (!tag || (tag->GetPosition() - CVector{v.x, v.y, v.z}).Length() > 1.0f) continue;
             if (Net().IsHost() && HostStoryRuns()) g_partnerTags.push_back(tag->GetPosition());
-            if (Ref<uint8_t>(kTags + (uintptr_t)i * 8 + 4) <= 228) {
+            if (Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) <= 228) {
                 g_applying = true;
                 g_origSetAlpha(tag, 255);  // shows "tags x of 100" as here
                 g_applying = false;

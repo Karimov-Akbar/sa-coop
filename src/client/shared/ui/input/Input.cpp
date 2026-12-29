@@ -42,6 +42,15 @@ static void __cdecl HookFocusMenu() {
 }
 
 static LRESULT CALLBACK CoopWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    // run_in_background: sa_modern's window procedure sets ForegroundApp = FALSE and pauses the game when the
+    // window loses focus (WM_KILLFOCUS / WM_ACTIVATE WA_INACTIVE in osw.cpp), and WinMain then sleeps instead of
+    // simulating. In a co-op session the world must keep running while the window is not focused (a second client,
+    // or playing alongside another window): keep the game thinking it is active. The game still gets its normal
+    // activation calls for the active side, and mouse/key messages simply stop arriving while unfocused.
+    if (Cfg().runInBackground) {
+        if (msg == WM_KILLFOCUS) return 0;
+        if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) wp = MAKEWPARAM(WA_ACTIVE, HIWORD(wp));
+    }
     if (In().OnMessage(msg, wp, lp)) return msg == WM_COPYDATA;  // the launcher asks whether its link was taken
     return CallWindowProcW(g_origProc, hwnd, msg, wp, lp);
 }
