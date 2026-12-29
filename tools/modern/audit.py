@@ -307,8 +307,14 @@ def main():
     field_call_re = re.compile(r'\bField\s*<[^;()]+>\s*\([^,]+,\s*0x([0-9A-Fa-f]+)')
     plus_hex_re = re.compile(r'\+\s*0x([0-9A-Fa-f]+)')
     patch_re = re.compile(r'\bmem::(?:Write|Nop|Jump|Ret|Check|SwapVTable|RedirectCall|RedirectCallFn)\s*\(')
+    legacy_field_fallbacks = defaultdict(set)
+    legacy_size_fallbacks = defaultdict(set)
     for f in files:
         raw = f.read_text(encoding='utf-8', errors='ignore')
+        for m in re.finditer(r'GAME_FIELD_OFFSET\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(0x[0-9A-Fa-f]+)', raw):
+            legacy_field_fallbacks[(m.group(1), m.group(2))].add(int(m.group(3), 16))
+        for m in re.finditer(r'GAME_CLASS_SIZE\s*\(\s*"([^"]+)"\s*,\s*(0x[0-9A-Fa-f]+)', raw):
+            legacy_size_fallbacks[m.group(1)].add(int(m.group(2), 16))
         clean = strip_comments(raw)
         rel = f.relative_to(repo) if f.is_relative_to(repo) else f
         for no, line, active in x64_active_lines(f, clean):
@@ -363,6 +369,14 @@ def main():
 
     errors.extend(field_errors)
     errors.extend(class_errors)
+    for (cls, member), values in sorted(legacy_field_fallbacks.items()):
+        if len(values) > 1:
+            errors.append(f'inconsistent legacy fallback offset for {cls}::{member}: ' +
+                          ', '.join(f'0x{v:X}' for v in sorted(values)))
+    for cls, values in sorted(legacy_size_fallbacks.items()):
+        if len(values) > 1:
+            errors.append(f'inconsistent legacy fallback size for {cls}: ' +
+                          ', '.join(f'0x{v:X}' for v in sorted(values)))
     # dedupe errors while keeping order
     errors = list(dict.fromkeys(errors))
     warnings.extend(sorted(set(raw_fields)))

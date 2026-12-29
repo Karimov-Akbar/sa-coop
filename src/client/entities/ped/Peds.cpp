@@ -276,16 +276,16 @@ int __cdecl HookGetVacantSlot() {
 #ifdef _WIN64
     {   // CPedScriptedTaskRecordData::Flush is inlined; flush the first record's references/fields as it does
         uintptr_t r = TaskRecords();
-        CPed* ped = Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x18));
+        CPed* ped = Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C));
         if (ped) {
             using CleanFn = void(__fastcall*)(void*, void*);
             static const CleanFn clean = reinterpret_cast<CleanFn>(
                 game::binding::Symbol("?CleanUpOldReference@CEntity@@QEAAXPEAPEAV1@@Z"));
-            if (clean) clean(ped, (void*)(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x18)));
+            if (clean) clean(ped, (void*)(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)));
         }
-        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pEvent", 0x08)) = nullptr;
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pEvent", 0x04)) = nullptr;
         Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pTask", 0x10)) = nullptr;
-        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x18)) = nullptr;
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)) = nullptr;
         Ref<int32_t>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_iStage", 0x20)) = 3;  // VACANT_STAGE
         Ref<int32_t>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_iCommandType", 0x00)) = -1;
     }

@@ -64,11 +64,11 @@ bool IsValidModForVehicleCompat(uint32_t modelId, CVehicle* v) {
     static const WheelFn wheel = reinterpret_cast<WheelFn>(
         game::binding::Symbol("?GetWheelUpgrade@CVehicleModelInfo@@SAHHH@Z"));
     if (!infos || !v) return false;
-    int vmiIndex = Field<uint16_t>(v, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x2E));
+    int vmiIndex = Field<uint16_t>(v, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22));
     void* vehicleInfo = Ref<void*>(infos + (uintptr_t)vmiIndex * sizeof(void*));
     void* modelInfo = Ref<void*>(infos + (uintptr_t)modelId * sizeof(void*));
     if (!vehicleInfo || !modelInfo) return false;
-    uint16_t flags = Field<uint16_t>(modelInfo, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x16));
+    uint16_t flags = Field<uint16_t>(modelInfo, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x12));
     bool replacement = (flags & 0x100) != 0;
     int upgradeId = (flags & 0x7C00) >> 10;
     if (replacement && upgradeId == 2) {  // CAR_WHEEL_RF
@@ -81,7 +81,7 @@ bool IsValidModForVehicleCompat(uint32_t modelId, CVehicle* v) {
                     GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_VehicleAudioSetting", 148);
         int radioType = Field<uint8_t>(v, audio + GAME_FIELD_OFFSET("tVehicleAudioSettings", "RadioType", 27));
         int bass = Field<uint8_t>(v, audio + GAME_FIELD_OFFSET("tVehicleAudioSettings", "BassSetting", 6));
-        bool upgraded = Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x560) +
+        bool upgraded = Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) +
                                              GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bUpgradedStereo", 6)) & 0x10;
         return radioType == 0 && (bass != 1 || upgraded);
     } else {

@@ -380,9 +380,9 @@ struct CVehicle;
 
 struct CPed : CPhysical {
     uint32_t& PedFlags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x0); }
-    uint32_t& PedFlags2() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x470) + 0x4); }
-    uint32_t& PedFlags3() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x474) + 0x8); }
-    uint32_t& PedFlags4() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x478) + 0xC); }
+    uint32_t& PedFlags2() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x4); }
+    uint32_t& PedFlags3() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x8); }
+    uint32_t& PedFlags4() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0xC); }
     void*& Intelligence() { return Field<void*>(this, GAME_FIELD_OFFSET("CPed", "m_pPedIntelligence", 0x47C)); }
     void*& PlayerData() { return Field<void*>(this, GAME_FIELD_OFFSET("CPed", "m_pPlayerData", 0x480)); }  // CPlayerPedData*, only for CPlayerPed
     uint8_t& CreatedBy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "CharCreatedBy", 0x484)); }
@@ -423,7 +423,7 @@ struct CPlayerPed : CPed {
 
 struct CVehicle : CPhysical {
     uint32_t& VehicleFlagsLo() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x0); }
-    uint32_t& VehicleFlagsHi() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x42C) + 0x4); }
+    uint32_t& VehicleFlagsHi() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x4); }
     uint8_t* Colors() { return &Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_colour1", 0x434)); }  // primary, secondary, tertiary, quaternary
     uint16_t* Upgrades() { return &Field<uint16_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_upgrades", 0x43A)); }  // 15 slots
     CPed*& Driver() { return Field<CPed*>(this, GAME_FIELD_OFFSET("CVehicle", "pDriver", 0x460)); }

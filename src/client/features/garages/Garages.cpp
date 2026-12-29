@@ -224,7 +224,7 @@ bool __fastcall RestoreCarsCompat(void*, void*, void* stored) {
         if (!model) continue;
         void* veh = restoreCar(rec);
         if (veh) {
-            int flagsOff = GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x560);
+            int flagsOff = GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428);
             Field<uint8_t>(veh, flagsOff + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bImpounded", 5)) &= ~0x20u;
             worldAdd(veh);
             Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)) = 0;

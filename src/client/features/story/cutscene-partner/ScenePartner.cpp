@@ -29,7 +29,7 @@ using game::script::Cmd;
 
 constexpr uintptr_t kCutsceneObjects = 0xBC3F18, kNumCutsceneObjects = 0xBC3FE4;  // CCutsceneMgr::ms_pCutsceneObjects
 constexpr uintptr_t kCutsceneName = 0xBC3F0C;                                         // CCutsceneMgr::ms_cutsceneName
-inline uintptr_t kCameraMatrix() { return addr::TheCamera + GAME_FIELD_OFFSET("CPlaceable", "m_transform", 0x14); }                         // CPlaceable::m_matrix
+inline uintptr_t kCameraMatrix() { return addr::TheCamera + GAME_FIELD_OFFSET("CPlaceable", "m_pMat", 0x14); }                                      // CPlaceable::m_matrix
 constexpr uintptr_t kCurrArea = 0xB72914;                                             // CGame::currArea
 constexpr int kCigarette = 1485;                                                      // CJ_CIGGY
 constexpr int8_t kAttractorSeat = 1, kAttractorStep = 9;                              // C2dEffectPedAttractor types
@@ -371,7 +371,7 @@ void BuildGrid(const CVector& cj, float floor) {
         if (std::find(own, own + owned, e) != own + owned) continue;
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;     // another interior
         void* mi = ModelInfoOf(e->ModelIndex());
-        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x14)) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
+        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pColModel", 0x14)) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
         if (col) {
             CVector centre = Transform(e, Field<CVector>(col, GAME_FIELD_OFFSET("CColModel", "m_sphereBound", 0x18) + GAME_FIELD_OFFSET("CSphere", "m_vecCentre", 0x00)), true);
             if ((centre - cj).Length2D() - Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_sphereBound", 0x18) + GAME_FIELD_OFFSET("CSphere", "m_fRadius", 0x0C)) > 17.0f) continue;
@@ -3246,7 +3246,7 @@ void DumpWorld(const std::string& path) {
         CEntity* e = ents[i];
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;
         void* mi = ModelInfoOf(e->ModelIndex());
-        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x14)) : nullptr;     // CBaseModelInfo::m_pColModel
+        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pColModel", 0x14)) : nullptr;     // CBaseModelInfo::m_pColModel
         uint8_t* data = col ? Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;  // CColModel::m_pColData
         CVector p = e->GetPosition();
         fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) & 7), p.x, p.y, p.z);

@@ -246,7 +246,7 @@ bool IsClumpSkinnedCompat(void* clump) {
     if (!clump || !getFirst || !getSkin) return false;
     void* atomic = getFirst(clump);
     if (!atomic) return false;
-    void* geometry = Field<void*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x30));
+    void* geometry = Field<void*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18));
     return geometry && getSkin(geometry) != nullptr;
 }
 void RemoveFromListCompat(void* info) {

@@ -2693,9 +2693,9 @@ IplFn g_origIpl[3] = {};
 const char* GetIplNameCompat(int slot) {
     uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);
     if (!pool) return nullptr;
-    int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x10));
+    int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08));
     if (slot < 0 || slot >= size) return nullptr;
-    uint8_t* flags = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x08));
+    uint8_t* flags = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04));
     uint8_t* defs = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aStorage", 0x00));
     if (!flags || !defs || (flags[slot] & 0x80)) return nullptr;
     return reinterpret_cast<const char*>(defs + (size_t)slot * GAME_CLASS_SIZE("IplDef", 0x34) +

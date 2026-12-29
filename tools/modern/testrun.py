@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
 import ctypes
 import ctypes.wintypes as wt
 import json
@@ -1084,6 +1085,120 @@ def run_reconnect(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+@contextlib.contextmanager
+def ini_overrides(path: Path, updates: dict):
+    """Temporarily changes simple key = value lines in a coop.ini, restoring the exact file afterwards."""
+    original = path.read_text(encoding='utf-8') if path.exists() else None
+    try:
+        if original is not None:
+            text = original
+            for key, value in updates.items():
+                pat = re.compile(rf'(?m)^(\s*{re.escape(key)}\s*=\s*)[^\r\n]*')
+                text = pat.sub(lambda m: m.group(1) + str(value), text, count=1)
+            path.write_text(text, encoding='utf-8')
+        yield
+    finally:
+        if original is not None:
+            path.write_text(original, encoding='utf-8')
+
+
+def _cross_pair(args, run_dir, report, check, label, host_dir, host_legacy, partner_dir, partner_legacy,
+                host_port, patch_partner):
+    host = TestClient(f'{label}_host', host_dir, build := Path(args.dll if not host_legacy else args.legacy_dll),
+                      Path(args.injector), run_dir, legacy=host_legacy)
+    partner = TestClient(f'{label}_partner', partner_dir,
+                         Path(args.legacy_dll if partner_legacy else args.dll), Path(args.injector), run_dir,
+                         legacy=partner_legacy)
+    try:
+        partner_ini = partner_dir / 'coop' / 'coop.ini'
+        with ini_overrides(partner_ini, patch_partner):
+            host.start(); host.wait_ping(timeout=120)
+            hs = host.wait_for(lambda st: st.get('player_ready') and st.get('in_coop'), f'{label} host online', timeout=180)
+            check(f'{label}_host_online', hs.get('in_coop'), {k: hs.get(k) for k in ('my_id', 'peers', 'online')})
+            clear_prologue(host)
+            host.wait_for(lambda st: st.get('in_host_world'), f'{label} host world flow', timeout=30)
+            partner.start(); partner.wait_ping(timeout=120)
+            ps = partner.wait_for(lambda st: st.get('online') and st.get('in_coop'), f'{label} partner online', timeout=90)
+            check(f'{label}_partner_online', ps.get('online') and ps.get('in_coop'),
+                  {k: ps.get(k) for k in ('my_id', 'peers', 'online')})
+            deadline = time.time() + 90
+            last = None
+            while time.time() < deadline:
+                last = partner.state()
+                if last.get('in_shared_world') and last.get('in_host_world') and last.get('player_ready'):
+                    break
+                if last.get('can_load_anyway'):
+                    partner.send('load_anyway', timeout=10.0)
+                time.sleep(1.0)
+            else:
+                raise TimeoutError(f'{label} partner did not reach shared world: {last}')
+            check(f'{label}_shared_world', True, {k: last.get(k) for k in ('flow_phase', 'in_shared_world', 'x', 'y')})
+            hp = [2495.0, -1665.0, 13.5]
+            pp = [2497.0, -1665.0, 13.5]
+            host.send(f'teleport {hp[0]} {hp[1]} {hp[2]}')
+            partner.send(f'teleport {pp[0]} {pp[1]} {pp[2]}')
+            hs = host.wait_for(lambda st: len(st.get('remote', [])) >= 1, f'{label} host remote copy', timeout=20)
+            ps = partner.wait_for(lambda st: len(st.get('remote', [])) >= 1, f'{label} partner remote copy', timeout=20)
+            check(f'{label}_remote_copies', len(hs.get('remote', [])) >= 1 and len(ps.get('remote', [])) >= 1,
+                  {'host_remote': hs.get('remote'), 'partner_remote': ps.get('remote')})
+            tag = f'{label}-{run_dir.name[-6:]}'
+            partner.send(f'chat {tag}')
+            deadline = time.time() + 12
+            host_seen = False
+            while time.time() < deadline:
+                if tag in (host_dir / 'coop' / 'coop.log').read_text(encoding='utf-8', errors='ignore'):
+                    host_seen = True; break
+                time.sleep(0.3)
+            check(f'{label}_chat_partner_to_host', host_seen, tag)
+            host.send(f'chat {tag}-reply')
+            deadline = time.time() + 12
+            partner_seen = False
+            while time.time() < deadline:
+                if f'{tag}-reply' in (partner_dir / 'coop' / 'coop.log').read_text(encoding='utf-8', errors='ignore'):
+                    partner_seen = True; break
+                time.sleep(0.3)
+            check(f'{label}_chat_host_to_partner', partner_seen, tag)
+            check(f'{label}_no_crash_logs', not host.crash_new() and not partner.crash_new())
+            report[f'{label}_coverage_host'] = host.coverage()
+            report[f'{label}_coverage_partner'] = partner.coverage()
+    finally:
+        partner.stop(); host.stop()
+        kill_workspace_games()
+
+
+def run_cross_target(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_cross_target'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    report = {'scenario': 'cross_target', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        log(f'[cross] CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''), run_dir / 'run.log')
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        # sa_modern host + legacy 1.0 US partner
+        _cross_pair(args, run_dir, report, check, 'modern_host_legacy_partner',
+                    Path(args.host), False, Path(args.legacy_dir), True, 7788,
+                    {'mode': 'join', 'host': '127.0.0.1', 'port': 7788, 'load_slot': 0})
+        # legacy 1.0 US host + sa_modern partner
+        _cross_pair(args, run_dir, report, check, 'legacy_host_modern_partner',
+                    Path(args.legacy_dir), True, Path(args.partner), False, 7790,
+                    {'mode': 'join', 'host': '127.0.0.1', 'port': 7790, 'load_slot': 0})
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        log(f'[cross] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
+        raise
+    finally:
+        rp = write_report(run_dir, 'cross_target', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def run_fuzz_host(args):
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     run_dir = RUNS_DIR / f'{stamp}_fuzz_host_s{args.seed}'
@@ -1289,7 +1404,7 @@ def run_legacy_smoke(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'fuzz-host', 'legacy-smoke', 'suite'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'fuzz-host', 'legacy-smoke', 'suite'])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--steps', type=int, default=25)
     ap.add_argument('--strict', action='store_true')
@@ -1317,18 +1432,21 @@ def main():
             run_feature_paired(args)
         elif args.scenario == 'reconnect':
             run_reconnect(args)
+        elif args.scenario == 'cross-target':
+            run_cross_target(args)
         elif args.scenario == 'fuzz-host':
             run_fuzz_host(args)
         elif args.scenario == 'legacy-smoke':
             run_legacy_smoke(args)
         elif args.scenario == 'suite':
-            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect'):
+            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target'):
                 print(f'=== scenario {name} ===', flush=True)
                 if name == 'smoke-host': run_smoke_host(args)
                 elif name == 'feature-host': run_feature_host(args)
                 elif name == 'two-client': run_two_client(args)
                 elif name == 'feature-paired': run_feature_paired(args)
                 elif name == 'reconnect': run_reconnect(args)
+                elif name == 'cross-target': run_cross_target(args)
             for seed in (args.seed, args.seed + 1):
                 print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
                 args.seed = seed

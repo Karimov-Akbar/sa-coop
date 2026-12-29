@@ -318,7 +318,7 @@ int __cdecl HookSelectDevice() {
                 game::ScreenWidthRef() = w;  // RsGlobal.maximumWidth
                 game::ScreenHeightRef() = h;  // RsGlobal.maximumHeight
                 void* ps = game::RsGlobalPs();
-                if (ps) game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x10)) = 0;  // fullScreen = FALSE
+                if (ps) game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)) = 0;  // fullScreen = FALSE
                 if (HWND hwnd = (HWND)game::GameWindow()) AdjustWindow(hwnd, w, h);
                 LOGI("Windowed mode %dx%d", w, h);
                 g_windowedActive = true;
@@ -522,7 +522,7 @@ using PsGrabScreenFn = void*(*)(void*);
 PsGrabScreenFn g_origPsGrabScreen = nullptr;
 void* HookPsGrabScreen(void* camera) {
     void* ps = game::RsGlobalPs();
-    uint8_t* full = ps ? &game::Field<uint8_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x10)) : nullptr;
+    uint8_t* full = ps ? &game::Field<uint8_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)) : nullptr;
     bool forced = false;
     if (full && !*full) {
         HWND hwnd = (HWND)game::Field<void*>(ps, GAME_FIELD_OFFSET("psGlobalType", "hWnd", 0x00));
