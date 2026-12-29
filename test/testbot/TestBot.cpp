@@ -26,6 +26,10 @@
 #include "shared/ui/renderer/Renderer.h"
 #include "features/waypoint/Gps.h"
 
+#ifdef _WIN64
+extern "C" bool CoopTestScriptArrayGuard();
+#endif
+
 namespace coop::core {
 
 namespace {
@@ -390,6 +394,8 @@ std::string Exec(const std::string& raw) {
     if (cmd == "ping") return "{\"ok\":true,\"pong\":true}";
 #ifdef _WIN64
     if (cmd == "audio_probe") return AudioProbeJson();
+    if (cmd == "script_array_guard")
+        return std::string("{\"ok\":true,\"clamped\":") + (CoopTestScriptArrayGuard() ? "true" : "false") + "}";
 #endif
     if (cmd == "coverage") {
         std::ostringstream o;
@@ -403,6 +409,20 @@ std::string Exec(const std::string& raw) {
         o << "}}";
         return o.str();
     }
+    if (cmd == "set_skin") {
+        auto a = positional();
+        int model = a.empty() ? 0 : Iarg(a[0]);
+        Cfg().skin = model > 0 ? std::to_string(model) : std::string();
+        bool set = model > 0 && p && Players::SetModel(p, model);
+        return std::string("{\"ok\":true,\"skin\":\"") + JsonEscape(Cfg().skin) + "\",\"set\":" + (set ? "true" : "false") + "}";
+    }
+    if (cmd == "load_cutscene") {
+        auto a = positional();
+        if (a.empty()) return ErrorJson("load_cutscene needs name");
+        game::script::Cmd(0x02E4).S8(a[0].c_str()).Run();  // LOAD_CUTSCENE
+        return "{\"ok\":true,\"name\":\"" + JsonEscape(a[0]) + "\"}";
+    }
+    if (cmd == "start_cutscene") { game::script::Cmd(0x02E7).Run(); return "{\"ok\":true}"; }
     if (cmd == "leave") { flow::Leave(); return "{\"ok\":true}"; }
     if (cmd == "join") {
         auto a = positional();
@@ -412,7 +432,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage audio_probe leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage audio_probe script_array_guard set_skin load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -476,6 +496,17 @@ std::string Exec(const std::string& raw) {
         std::wstring path = SlotPath(Iarg(slot));
         bool r = LoadSaveFile(path);
         return std::string("{\"ok\":true,\"result\":") + (r ? "true" : "false") + ",\"path\":\"" + JsonEscape(Narrow(path)) + "\"}";
+    }
+    if (cmd == "save_slot") {
+        std::string slot;
+        if (!kv("slot", slot)) return ErrorJson("save_slot needs slot=");
+        std::wstring path = SlotPath(Iarg(slot));
+        std::vector<uint8_t> bytes;
+        bool saved = SaveWorldSnapshot(bytes);
+        bool wrote = saved && WriteFileBytes(path, bytes.data(), bytes.size());
+        return std::string("{\"ok\":true,\"saved\":") + (saved ? "true" : "false") +
+               ",\"wrote\":" + (wrote ? "true" : "false") + ",\"bytes\":" + std::to_string(bytes.size()) +
+               ",\"path\":\"" + JsonEscape(Narrow(path)) + "\"}";
     }
     if (cmd == "pad_reset") {
         g_padActive = false;

@@ -2309,7 +2309,85 @@ alignas(4) uint8_t g_noVariable[64];
 void* g_noVariableOf = nullptr;  // the script whose command asked for one
 using ScriptVariableFn = void*(__fastcall*)(void*, void*, int);
 ScriptVariableFn g_origScriptVariable = nullptr;
+#ifdef _WIN64
+// The legacy game's CRunningScript::ReadArrayInformation guard (Patches.cpp) cannot hook the function on x86-64
+// because sa_modern inlines it into GetPointerToScriptVariable. Every array write goes through
+// GetPointerToScriptVariable, so do the same check here before the game reads/writes the indexed location:
+// arguments of array types carry a base address, the index variable's slot and a flag saying whether the index
+// variable is a global one. An index outside the global script space (bytes) or the script's locals (missions 1024,
+// others 34) is taken as 0. Only scripts in CTheScripts::ScriptsArray are guarded, as in the legacy hook; a script
+// from another source (e.g. CLEO) keeps the game's behaviour.
+constexpr uintptr_t kScriptsArray = 0xA8B430;   // CTheScripts::ScriptsArray
+constexpr uintptr_t kMissionLocals = 0xA48960;  // CTheScripts::LocalVariablesForCurrentMission
+bool GuardScriptArrayArg(void* script, const uint8_t* pc, uint8_t argType, void*& result) {
+    const bool global = argType == 0x07 || argType == 0x0C || argType == 0x12;
+    const bool local = argType == 0x08 || argType == 0x0D || argType == 0x13;
+    if (!global && !local) return false;
+    const uintptr_t scriptsArray = game::ResolveKey(kScriptsArray);
+    const uintptr_t clsSize = GAME_CLASS_SIZE("CRunningScript", 0xE0);
+    if (!scriptsArray || (uintptr_t)script < scriptsArray || (uintptr_t)script >= scriptsArray + 96 * clsSize)
+        return false;
+    if (!pc || !mem::IsReadable(pc, 7)) return false;  // argument type byte + three 16-bit words
+    uint16_t base = 0, varIndex = 0, info = 0;
+    memcpy(&base, pc + 1, 2), memcpy(&varIndex, pc + 3, 2), memcpy(&info, pc + 5, 2);
+    const bool mission = game::ScriptMissionFlag(script) != 0;
+    const uintptr_t scriptSpace = game::addr::ScriptSpace;
+    const uintptr_t missionLocals = game::ResolveKey(kMissionLocals);
+    int32_t index = 0;
+    if (info & 0x8000) {  // ARRAY_INDEX_IS_GLOBAL
+        if (!scriptSpace) return false;
+        memcpy(&index, (const void*)(scriptSpace + varIndex), 4);
+    } else {
+        const uintptr_t locals = mission ? missionLocals
+                                         : (uintptr_t)script + GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C);
+        if (!locals) return false;
+        memcpy(&index, (const void*)(locals + (uintptr_t)varIndex * 4), 4);
+    }
+    int element = 0, units = 0, room = 0;
+    switch (argType) {
+        case 0x07: element = 4, units = 4; break;
+        case 0x0C: element = 8, units = 8; break;
+        case 0x12: element = 16, units = 16; break;
+        case 0x08: element = 1, units = 1; break;
+        case 0x0D: element = 2, units = 2; break;
+        case 0x13: element = 4, units = 4; break;
+    }
+    const int32_t rawIndex = index;
+    if (global) {
+        room = (int)game::ScriptVariables();
+        if (!scriptSpace || !room) return false;
+        if (index < 0 || (int64_t)base + ((int64_t)index + 1) * element > room) index = 0;
+        result = (void*)(scriptSpace + base + (uintptr_t)index * units);
+    } else {
+        room = mission ? 1024 : 34;
+        uintptr_t locals = mission ? missionLocals
+                                   : (uintptr_t)script + GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C);
+        if (!locals) return false;
+        if (index < 0 || (int64_t)base + ((int64_t)index + 1) * element > room) index = 0;
+        result = (void*)(locals + ((uintptr_t)base + (uintptr_t)index * units) * 4);
+    }
+    if (index == 0 && rawIndex != 0) {
+        static int told = 0;
+        if (told++ < 10)
+            LOGW("Script %.8s at %u: array index %d past its memory, taken as 0", (const char*)script + 8,
+                 (unsigned)((uintptr_t)pc - scriptSpace), rawIndex);
+    }
+    return true;
+}
+#endif
 void* __fastcall HookScriptVariable(void* script, void* edx, int type) {
+#ifdef _WIN64
+    if (script && type >= 0) {
+        uint8_t* pc = game::Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
+        if (pc && mem::IsReadable(pc, 1)) {
+            void* result = nullptr;
+            if (GuardScriptArrayArg(script, pc, *pc, result)) {
+                game::Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = pc + 7;
+                return result;
+            }
+        }
+    }
+#endif
     if (void* v = g_origScriptVariable(script, edx, type)) return v;
     g_noVariableOf = script;
     memset(g_noVariable, 0, sizeof g_noVariable);
@@ -7069,6 +7147,37 @@ bool AtMissionMarker() {
     Area marker;
     return Net().Online() && !Net().IsHost() && core::IsPlayerReady() && PartnerAtMarker(marker);
 }
+
+#if defined(COOP_TESTBOT) && defined(_WIN64)
+extern "C" bool CoopTestScriptArrayGuard() {
+    const uintptr_t scriptsArray = game::ResolveKey(kScriptsArray);
+    if (!scriptsArray) return false;
+    const uintptr_t clsSize = GAME_CLASS_SIZE("CRunningScript", 0xE0);
+    uint8_t* slot = (uint8_t*)(scriptsArray + 95 * clsSize);
+    std::vector<uint8_t> saved(slot, slot + clsSize);
+    uint8_t code[8] = {0x07, 0, 0, 0, 0, 0, 0, 0};  // ARGLIST_GLOBAL_ARRAY, base 0, local index var 0, not global index
+    bool ok = true;
+    memset(slot, 0, clsSize);
+    Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = code;
+    int32_t* local0 = &Field<int32_t>(slot, GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C));
+    const uintptr_t scriptSpace = game::addr::ScriptSpace;
+    *local0 = 100000;
+    void* r = HookScriptVariable(slot, nullptr, 1);
+    ok &= r == (void*)scriptSpace &&
+          Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) == code + 7;
+    Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = code;
+    *local0 = 1;
+    r = HookScriptVariable(slot, nullptr, 1);
+    ok &= r == (void*)(scriptSpace + 4) &&
+          Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) == code + 7;
+    Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = code;
+    *local0 = -5;
+    r = HookScriptVariable(slot, nullptr, 1);
+    ok &= r == (void*)scriptSpace;
+    memcpy(slot, saved.data(), saved.size());
+    return ok;
+}
+#endif
 
 }  // namespace coop
 

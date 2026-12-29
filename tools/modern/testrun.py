@@ -770,6 +770,10 @@ def run_feature_host(args):
         snap = c.send('save_snapshot', timeout=90.0)
         check('world_snapshot_save', snap.get('ok') and snap.get('saved') and snap.get('bytes', 0) > 1024, snap)
 
+        sag = c.send('script_array_guard')
+        report['script_array_guard'] = sag
+        check('script_array_bounds_guard', sag.get('ok') and sag.get('clamped'), sag)
+
         ap = c.send('audio_probe')
         report['audio_probe'] = ap
         check('audio_and_vorbis_calls',
@@ -1199,6 +1203,62 @@ def run_cross_target(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+def run_save_load(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_save_load'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'save_load', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        c.start(); c.wait_ping(timeout=90)
+        c.wait_for(lambda s: s.get('player_ready'), 'player ready', timeout=120)
+        clear_prologue(c)
+        home = [2495.0, -1665.0, 13.5]
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}'); time.sleep(1.0)
+        c.send('set_health 100')
+        saved = c.send('save_slot slot=6', timeout=90.0)
+        check('save_world_to_slot', saved.get('saved') and saved.get('wrote') and saved.get('bytes', 0) > 1024, saved)
+        loaded = c.send('load_save slot=6', timeout=15.0)
+        check('load_save_accepted', loaded.get('ok') and loaded.get('result'), loaded)
+        st = c.wait_for(lambda s: s.get('player_ready') and not s.get('in_prologue'), 'loaded world ready', timeout=90)
+        time.sleep(1.5)
+        st = c.state()
+        check('loaded_world_playable', st.get('player_ready') and st.get('game_state') == 9,
+              {k: st.get(k) for k in ('game_state', 'player_ready', 'health', 'x', 'y', 'z', 'fade_status')})
+        check('loaded_near_saved_position', abs(st.get('x', 0) - home[0]) < 30 and abs(st.get('y', 0) - home[1]) < 30,
+              [round(st.get('x', 0), 2), round(st.get('y', 0), 2), round(st.get('z', 0), 2)])
+        c.send('pad_reset'); time.sleep(0.2)
+        p0 = c.state()
+        c.send('pad_set LeftStickY=255'); time.sleep(1.1); c.send('pad_clear'); time.sleep(0.3)
+        p1 = c.state()
+        moved = math.hypot(p1['x'] - p0['x'], p1['y'] - p0['y'])
+        check('pad_moves_after_load', moved > 0.4, round(moved, 2))
+        snap = c.send('save_snapshot', timeout=90.0)
+        check('world_snapshots_after_load', snap.get('ok') and snap.get('saved') and snap.get('bytes', 0) > 1024, snap)
+        check('no_crash_logs', not c.crash_new())
+        report['final_state'] = c.state()
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        raise
+    finally:
+        report['coverage'] = c.coverage()
+        c.stop()
+        rp = write_report(run_dir, 'save_load', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def run_fuzz_host(args):
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     run_dir = RUNS_DIR / f'{stamp}_fuzz_host_s{args.seed}'
@@ -1404,7 +1464,7 @@ def run_legacy_smoke(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'fuzz-host', 'legacy-smoke', 'suite'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'cross-target', 'save-load', 'fuzz-host', 'legacy-smoke', 'suite'])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--steps', type=int, default=25)
     ap.add_argument('--strict', action='store_true')
@@ -1434,12 +1494,14 @@ def main():
             run_reconnect(args)
         elif args.scenario == 'cross-target':
             run_cross_target(args)
+        elif args.scenario == 'save-load':
+            run_save_load(args)
         elif args.scenario == 'fuzz-host':
             run_fuzz_host(args)
         elif args.scenario == 'legacy-smoke':
             run_legacy_smoke(args)
         elif args.scenario == 'suite':
-            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target'):
+            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect', 'cross-target', 'save-load'):
                 print(f'=== scenario {name} ===', flush=True)
                 if name == 'smoke-host': run_smoke_host(args)
                 elif name == 'feature-host': run_feature_host(args)
@@ -1447,6 +1509,7 @@ def main():
                 elif name == 'feature-paired': run_feature_paired(args)
                 elif name == 'reconnect': run_reconnect(args)
                 elif name == 'cross-target': run_cross_target(args)
+                elif name == 'save-load': run_save_load(args)
             for seed in (args.seed, args.seed + 1):
                 print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
                 args.seed = seed

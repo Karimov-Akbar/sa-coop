@@ -343,8 +343,45 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     uint8_t was = status;
     status &= 7;
 #ifdef _WIN64
-    if (uintptr_t fn = game::ResolveKey(0x500AB0))  // ProcessPlayerTrainBrakes (inlined in sa_modern; no symbol)
-        reinterpret_cast<void(__fastcall*)(void*, void*)>(fn)(audio, vp);
+    // CAEVehicleAudioEntity::ProcessPlayerTrainBrakes is inlined into ProcessVehicle in sa_modern, so it has no
+    // emitted address to call. Re-run its brake squeal here with the remote player's pad and status; the engine's
+    // own PlayTrainBrakeSound method (a symbol) takes the computed bank sound, frequency and volume.
+    if (audio && train) {
+        const uint16_t flags = Flags(train);
+        float speed = (flags & (1u << 8)) ? 0.0f : Speed(train);  // bDerailed
+        if (!(flags & kClockwise)) speed = -speed;                  // bDirection
+        const float ratio = std::min(1.0f, std::fabs(speed));
+        float brake = 0.0f;
+        const uint8_t trainStatus = Field<uint8_t>(train, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) >> 3;
+        if (trainStatus == 0) {  // STATUS_PLAYER, set for the call by the caller when the copy is the driver
+            if (pad) {
+                if (std::fabs(speed) < 0.001f) brake = 0.0f;
+                else if (speed > 0.0f) brake = (float)CallMethod<0x540080, int16_t>(pad);  // CPad::GetBrake
+                else brake = (float)CallMethod<0x5403F0, int16_t>(pad);                    // CPad::GetAccelerate
+            }
+        }
+        auto play = [&](int id, float frequency, float volume) {
+            CallMethod<0x4FA630>(audio, (int16_t)id, frequency, volume);  // CAEVehicleAudioEntity::PlayTrainBrakeSound
+        };
+        if ((flags & (1u << 8)) || !(flags & kFrontCarriage)) {  // derailed, or not the engine
+            play(-1, 1.0f, -100.0f);
+        } else {
+            static const float kPoints[4][2] = {{0.0f, 0.0f}, {0.001f, 0.0f}, {0.1f, 1.0f}, {1.0001f, 1.0f}};
+            float linear = kPoints[3][1];
+            for (int i = 0; i < 3; ++i) {
+                if (ratio >= kPoints[i][0] && ratio <= kPoints[i + 1][0]) {
+                    const float span = kPoints[i + 1][0] - kPoints[i][0];
+                    linear = span > 0.0f ? kPoints[i][1] + (ratio - kPoints[i][0]) / span * (kPoints[i + 1][1] - kPoints[i][1])
+                                         : kPoints[i + 1][1];
+                    break;
+                }
+            }
+            const float volume = brake / 255.0f * linear;
+            const float frequency = 0.68f + ratio * (1.0f - 0.68f);
+            if (volume < -100.0f) play(-1, frequency, -100.0f);
+            else play(0, frequency, 20.0f * std::log10(volume) + 9.0f);  // SND_GENRL_TRAIN_P_TRAIN_BRAKES_A is 0
+        }
+    }
 #else
     CallMethod<0x500AB0>(audio, vp);  // ProcessPlayerTrainBrakes
 #endif

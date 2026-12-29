@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cctype>
 #include <cstdlib>
+#include <vector>
 
 #include "common/lib/ini/Ini.h"
 #include "common/lib/log/Log.h"
@@ -301,6 +302,34 @@ void* __cdecl HookCreateCutsceneObject(int model) {
 // the CJ made of a skin the tracks are bound anew to the skin's own clump, by the bones' numbers, before the game
 // copies them. Bones the skin has not (the face's 5001-5026, the thumbs) lose their tracks. The tracks of 301 and 302
 // are left out unless the skin is rigged as CJ: his are helpers at the upper arms, the others' lie on the chest.
+void RebindCutsceneTracks(void* tracks, void* clump, void* data, bool shoulders) {
+    void* hier = tracks ? Field<void*>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendHierarchy", 0x10)) : nullptr;
+    if (!hier || !clump || !data) return;
+#ifdef _WIN64
+    // FreeSequenceArray is inlined into Init/destructor in sa_modern; free the old array through CMemoryMgr::Free.
+    auto** oldSeqs = Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C));
+    if (oldSeqs) {
+        using FreeFn = void(__cdecl*)(void*);
+        static const FreeFn freeFn = reinterpret_cast<FreeFn>(game::binding::Symbol("?Free@CMemoryMgr@@SAXPEAX@Z"));
+        if (freeFn) freeFn(oldSeqs);
+        Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C)) = nullptr;
+    }
+    CallMethod<0x4CEC20>(tracks, clump, hier);  // Init: a new array, each track at its bone's place in this clump
+#else
+    CallMethod<0x4CE9A0>(tracks);               // FreeSequenceArray: the places of CSPLAY's bones
+    CallMethod<0x4CEC20>(tracks, clump, hier);  // Init: a new array, each track at its bone's place in this clump
+#endif
+    auto** seqs = Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C));
+    int n = Field<int16_t>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_iNumAnimBlendNodes", 0x04)), kept = 0;
+    for (uint32_t bone : {301u, 302u}) {
+        auto* fd = shoulders ? nullptr : Call<0x4D6400, uint8_t*>((void*)clump, bone);  // RpAnimBlendClumpFindBone
+        int i = fd ? (int)((fd - Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10))) / 0x18) : -1;
+        if (seqs && i >= 0 && i < n) seqs[i] = nullptr;
+    }
+    for (int i = 0; seqs && i < n; ++i) kept += seqs[i] != nullptr;
+    LOGI("Cutscene: its CJ's animation bound to the skin's %d bones (%d tracks)", n, kept);
+}
+
 using SetCsAnimFn = void(__cdecl*)(const char*, void*);
 SetCsAnimFn g_origSetCsAnim = nullptr;
 void __cdecl HookSetCutsceneAnim(const char* name, void* object) {
@@ -308,34 +337,94 @@ void __cdecl HookSetCutsceneAnim(const char* name, void* object) {
     auto* data = clump && clump[0] == 2 ? Field<uint8_t*>(clump, Ref<uint32_t>(kClumpOffset)) : nullptr;
     // CCutsceneMgr::ms_cutsceneAssociations.GetAnimation: the CAnimBlendStaticAssociation the game is about to copy
     void* tracks = data && name ? CallMethod<0x4CE040, void*>((void*)game::ResolveKey(0xBC4020), name) : nullptr;
-    void* hier = tracks ? Field<void*>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendHierarchy", 0x10)) : nullptr;
-    if (hier) {
-#ifdef _WIN64
-        // FreeSequenceArray is inlined into Init/destructor in sa_modern; free the old array through CMemoryMgr::Free.
-        auto** oldSeqs = Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C));
-        if (oldSeqs) {
-            using FreeFn = void(__cdecl*)(void*);
-            static const FreeFn freeFn = reinterpret_cast<FreeFn>(game::binding::Symbol("?Free@CMemoryMgr@@SAXPEAX@Z"));
-            if (freeFn) freeFn(oldSeqs);
-            Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C)) = nullptr;
-        }
-        CallMethod<0x4CEC20>(tracks, (void*)clump, hier);  // Init: a new array, each track at its bone's place in this clump
-#else
-        CallMethod<0x4CE9A0>(tracks);                     // FreeSequenceArray: the places of CSPLAY's bones
-        CallMethod<0x4CEC20>(tracks, (void*)clump, hier);  // Init: a new array, each track at its bone's place in this clump
-#endif
-        auto** seqs = Field<void**>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendSequences", 0x0C));
-        int n = Field<int16_t>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_iNumAnimBlendNodes", 0x04)), kept = 0;
-        for (uint32_t bone : {301u, 302u}) {
-            auto* fd = g_csShoulders ? nullptr : Call<0x4D6400, uint8_t*>((void*)clump, bone);  // RpAnimBlendClumpFindBone
-            int i = fd ? (int)((fd - Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10))) / 0x18) : -1;                  // AnimBlendFrameData
-            if (seqs && i >= 0 && i < n) seqs[i] = nullptr;
-        }
-        for (int i = 0; seqs && i < n; ++i) kept += seqs[i] != nullptr;
-        LOGI("Cutscene: its CJ's animation bound to the skin's %d bones (%d tracks)", n, kept);
-    }
+    if (tracks) RebindCutsceneTracks(tracks, clump, data, g_csShoulders);
     g_origSetCsAnim(name, object);
 }
+
+#ifdef _WIN64
+// sa_modern inlines CCutsceneMgr::CreateCutsceneObject and SetCutsceneAnim into LoadCutsceneData_loading. Wrap that
+// once-per-cutscene loading step: swap CSPLAY (model 1) for the skin model before the game creates its objects, and
+// rebind each cutscene animation association to the CJ object's clump when CAnimBlendAssocGroup::CopyAnimation copies it.
+// The game's own ModelInfo, streaming and cutscene code does the rest, so no game source has to change.
+int g_cjOrdinal = -1;
+void** g_cutsceneObjects = nullptr;
+int* g_cutsceneObjectCount = nullptr;
+void* g_cutsceneGroup = nullptr;
+using LoadCutsceneDataLoadingFn = void(__cdecl*)();
+LoadCutsceneDataLoadingFn g_origLoadCutsceneDataLoading = nullptr;
+using CopyAnimationFn = void*(*)(void*, const char*);
+CopyAnimationFn g_origCopyAnimation = nullptr;
+
+void* __fastcall HookCopyAnimation(void* group, const char* name) {
+    if (group == g_cutsceneGroup && name && g_cjOrdinal >= 0 && g_cutsceneObjectCount && g_cutsceneObjects &&
+        *g_cutsceneObjectCount - 1 == g_cjOrdinal) {
+        auto* obj = (uint8_t*)g_cutsceneObjects[g_cjOrdinal];
+        auto* clump = obj ? Field<uint8_t*>(obj, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18)) : nullptr;
+        auto* data = clump && clump[0] == 2 ? Field<uint8_t*>(clump, Ref<uint32_t>(kClumpOffset)) : nullptr;
+        if (clump && data) {
+            g_csCj = obj;
+            g_csShoulders = ShoulderHelpers(clump);
+            void* tracks = CallMethod<0x4CE040, void*>(group, name);
+            if (tracks) RebindCutsceneTracks(tracks, clump, data, g_csShoulders);
+        }
+    }
+    return g_origCopyAnimation(group, name);
+}
+
+void __cdecl HookLoadCutsceneDataLoading() {
+    uintptr_t modelsAt = game::binding::Symbol("?ms_iModelIndex@CCutsceneMgr@@0PAHA");
+    uintptr_t countAt = game::binding::Symbol("?ms_numLoadObjectNames@CCutsceneMgr@@0HA");
+    uintptr_t objectsAt = game::binding::Symbol("?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCObject@@A");
+    uintptr_t objectCountAt = game::binding::Symbol("?ms_numCutsceneObjs@CCutsceneMgr@@0HA");
+    uintptr_t repeatAt = game::binding::Symbol("?ms_bRepeatObject@CCutsceneMgr@@0PA_NA");
+    int count = countAt ? *reinterpret_cast<int*>(countAt) : 0;
+    int* models = modelsAt ? reinterpret_cast<int*>(modelsAt) : nullptr;
+    bool* repeat = repeatAt ? reinterpret_cast<bool*>(repeatAt) : nullptr;
+    int skin = skin::SceneCjModel();
+    std::vector<std::pair<int, int>> swapped;
+    int ordinal = -1;
+    if (models && count > 0 && skin != 0) {
+        int next = objectCountAt ? *reinterpret_cast<int*>(objectCountAt) : 0;
+        bool hasCj = false;
+        for (int i = 0; i < count; ++i) {
+            bool fresh = !repeat || !repeat[i];
+            if (fresh) {
+                if (models[i] == 1 && ordinal < 0) {
+                    ordinal = next;
+                    hasCj = true;
+                }
+                ++next;
+            }
+        }
+        if (hasCj && objectCountAt && objectsAt) {
+            for (int i = 0; i < count; ++i) {
+                if (models[i] == 1) {
+                    swapped.emplace_back(i, 1);
+                    models[i] = skin;
+                }
+            }
+            g_cjOrdinal = ordinal;
+            g_cutsceneObjects = reinterpret_cast<void**>(objectsAt);
+            g_cutsceneObjectCount = reinterpret_cast<int*>(objectCountAt);
+            g_csCj = nullptr;
+            g_csShoulders = false;
+        }
+    }
+    g_origLoadCutsceneDataLoading();
+    for (auto& [i, old] : swapped) models[i] = old;
+    if (ordinal >= 0 && g_cutsceneObjectCount && g_cutsceneObjects && *g_cutsceneObjectCount > ordinal) {
+        auto* obj = (uint8_t*)g_cutsceneObjects[ordinal];
+        if (obj && g_csCj != obj) {
+            g_csCj = obj;
+            auto* clump = Field<uint8_t*>(obj, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18));
+            g_csShoulders = clump && clump[0] == 2 && ShoulderHelpers(clump);
+            LOGI("Cutscene: its CJ made of the skin (model %d%s)", skin,
+                 g_csShoulders ? ", its shoulders turned as CJ's" : "");
+        }
+    }
+    g_cjOrdinal = -1;
+}
+#endif
 
 using PreRenderFn = void(__fastcall*)(void*, void*);
 PreRenderFn g_origCsPreRender = nullptr;
@@ -356,7 +445,16 @@ public:
 
     void OnInstallHooks() override {
 #ifdef _WIN64
-        LOGW("Cutscene skin hooks skipped: CCutsceneMgr::CreateCutsceneObject/SetCutsceneAnim are inlined in sa_modern");
+        if (uintptr_t loading = game::binding::Symbol("?LoadCutsceneData_loading@CCutsceneMgr@@CAXXZ"))
+            mem::Hook(loading, (void*)&HookLoadCutsceneDataLoading, (void**)&g_origLoadCutsceneDataLoading,
+                      "CCutsceneMgr::LoadCutsceneData_loading");
+        else
+            LOGW("Cutscene skin hooks skipped: CCutsceneMgr::LoadCutsceneData_loading is missing");
+        if (uintptr_t copy = game::binding::Symbol("?CopyAnimation@CAnimBlendAssocGroup@@QEAAPEAVCAnimBlendAssociation@@PEBD@Z"))
+            mem::Hook(copy, (void*)&HookCopyAnimation, (void**)&g_origCopyAnimation, "CAnimBlendAssocGroup::CopyAnimation");
+        else
+            LOGW("Cutscene skin hook skipped: CAnimBlendAssocGroup::CopyAnimation is missing");
+        g_cutsceneGroup = (void*)game::ResolveKey(0xBC4020);  // CCutsceneMgr::ms_cutsceneAssociations
 #else
         mem::HookFn(0x5B02A0, &HookCreateCutsceneObject, &g_origCreateCsObject, "CCutsceneMgr::CreateCutsceneObject");
         mem::HookFn(0x5B0390, &HookSetCutsceneAnim, &g_origSetCsAnim, "CCutsceneMgr::SetCutsceneAnim");
