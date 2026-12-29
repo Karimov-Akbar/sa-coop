@@ -84,7 +84,10 @@ uint32_t Nearest(CVector2D p, uint8_t fill) {
 // sa_modern inlines the legacy pointer-output wrappers and emits C++-ABI methods returning CNodeAddress by value
 // and taking CVector by value (passed by address in the MS x64 ABI).
 struct CNodeAddressX64 { uint16_t Region, Index; };
-using FindNodeClosestX64Fn = CNodeAddressX64(__cdecl*)(void*, const CVector*, uint8_t, float, bool, bool, bool, bool, bool);
+// The MSVC x64 call of this member (it returns a CNodeAddress through a hidden output pointer): this in RCX, the
+// hidden return buffer in RDX, CVector by reference in R8, GraphType in R9, cutoff and the booleans on the stack.
+using FindNodeClosestX64Fn = void(__cdecl*)(void*, CNodeAddressX64* out, const CVector*, uint8_t, float, bool, bool, bool,
+                                            bool, bool);
 CNodeAddressX64 FindNodeClosestX64(void* paths, float x, float y, float z, uint8_t graph, float cutoff,
                                     bool ignoreSwitched, bool ignoreBetween, bool ignoreAlready, bool boats, bool ignoreInteriors) {
     static const auto fn = reinterpret_cast<FindNodeClosestX64Fn>(
@@ -92,7 +95,8 @@ CNodeAddressX64 FindNodeClosestX64(void* paths, float x, float y, float z, uint8
     CNodeAddressX64 out{0xFFFF, 0};
     if (!fn) return out;
     CVector at{x, y, z};
-    return fn(paths, &at, graph, cutoff, ignoreSwitched, ignoreBetween, ignoreAlready, boats, ignoreInteriors);
+    fn(paths, &out, &at, graph, cutoff, ignoreSwitched, ignoreBetween, ignoreAlready, boats, ignoreInteriors);
+    return out;
 }
 using DoPathSearchX64Fn = void(__cdecl*)(void*, uint8_t, const CVector*, uint32_t, const CVector*, void*, int16_t*, int32_t,
                                          float*, float, void*, float, bool, uint32_t, bool, bool);
@@ -342,3 +346,13 @@ void gps::DrawRoute(const game::CVector2D* remote, const game::CRGBA* remoteColo
 }
 
 }  // namespace coop
+
+#ifdef COOP_TESTBOT
+namespace coop::gps {
+int DebugRouteSize(float fromX, float fromY, float fromZ, float toX, float toY) {
+    using namespace game;
+    Search(CVector{fromX, fromY, fromZ}, CVector2D{toX, toY});
+    return (int)g_route.size();
+}
+}  // namespace coop::gps
+#endif

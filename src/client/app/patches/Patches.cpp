@@ -109,10 +109,16 @@ void __cdecl HookUpdatePads() {
     g_origUpdatePads();
     if (ui::In().KeyboardCaptured()) {
         game::GetPad(0)->NewState = game::CControllerState{};
+#ifdef COOP_TESTBOT
+        core::TestBotOnUpdatePads();  // the test driver's injected pad state still reaches the game in tests
+#endif
         return;
     }
     if (Cfg().multiInstance && GetForegroundWindow() != (HWND)game::GameWindow()) {
         for (int i = 0; i < 2; ++i) game::GetPad(i)->NewState = game::CControllerState{};
+#ifdef COOP_TESTBOT
+        core::TestBotOnUpdatePads();
+#endif
         return;
     }
 #ifdef COOP_TESTBOT
@@ -312,7 +318,7 @@ int __cdecl HookSelectDevice() {
                 game::ScreenWidthRef() = w;  // RsGlobal.maximumWidth
                 game::ScreenHeightRef() = h;  // RsGlobal.maximumHeight
                 void* ps = game::RsGlobalPs();
-                if (ps) game::Field<int32_t>(ps, 8) = 0;  // psGlobal.fullScreen = FALSE
+                if (ps) game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x10)) = 0;  // fullScreen = FALSE
                 if (HWND hwnd = (HWND)game::GameWindow()) AdjustWindow(hwnd, w, h);
                 LOGI("Windowed mode %dx%d", w, h);
                 g_windowedActive = true;

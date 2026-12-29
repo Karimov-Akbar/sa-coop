@@ -158,7 +158,7 @@ void AddToCollectedPickupsCompat(int index) {
     uint16_t& at = Ref<uint16_t>(indexPtr);
     Ref<int32_t>(collected + (uintptr_t)at * 4) = unique;
     at = (uint16_t)(at + 1);
-    if (at >= 50) at = 0;  // NUMCOLLECTEDPICKUPS
+    if (at >= 20) at = 0;  // NUMCOLLECTEDPICKUPS
 }
 #endif
 

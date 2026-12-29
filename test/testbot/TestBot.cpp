@@ -23,6 +23,7 @@
 #include "shared/lib/core/Core.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
+#include "features/waypoint/Gps.h"
 
 namespace coop::core {
 
@@ -148,6 +149,42 @@ void ApplyPad() {
         pad->NewState.*(kPadFields[i].member) = g_padValues[i];
 }
 
+std::string Vec3Json(float x, float y, float z) {
+    std::ostringstream o; o.setf(std::ios::fixed); o.precision(2);
+    o << "[" << x << "," << y << "," << z << "]";
+    return o.str();
+}
+int ActivePickups() {
+    int n = 0;
+    uintptr_t base = game::ResolveKey(0x9788C0);  // CPickups::aPickUps
+    for (int i = 0; base && i < 620; ++i) {
+        uintptr_t p = base + (uintptr_t)i * GAME_CLASS_SIZE("CPickup", 0x20);
+        if (game::Field<uint8_t>((void*)p, GAME_FIELD_OFFSET("CPickup", "Type", 0x1C))) ++n;
+    }
+    return n;
+}
+int ActiveBlips() {
+    int n = 0;
+    uintptr_t base = game::ResolveKey(0xBA86F0);  // CRadar::ms_RadarTrace
+    for (int i = 0; base && i < 175; ++i) {
+        uintptr_t t = base + (uintptr_t)i * GAME_CLASS_SIZE("sRadarTrace", 0x28);
+        uint8_t flags = game::Field<uint8_t>((void*)t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26));
+        if (flags & 0x3C) ++n;  // BlipType bits (2..5)
+    }
+    return n;
+}
+int PoolCount(uintptr_t ptrSlot, int elemSize, bool vehicle) {
+    uintptr_t poolPtr = game::ResolveKey(ptrSlot);
+    auto* pool = *(game::CPoolHeader**)poolPtr;
+    if (!pool || !pool->objects || !pool->byteMap) return 0;
+    int n = 0;
+    for (int i = 0; i < pool->size; ++i) {
+        if (pool->byteMap[i] & 0x80) continue;
+        auto* p = (void*)(pool->objects + (size_t)i * elemSize);
+        if (vehicle ? game::IsVehicleValid((game::CVehicle*)p) : game::IsPedValid((game::CPed*)p)) ++n;
+    }
+    return n;
+}
 std::string StateJson() {
     game::CPlayerPed* p = game::FindPlayerPed(0);
     game::CVehicle* veh = nullptr;
@@ -173,8 +210,32 @@ std::string StateJson() {
         vspeed = veh->MoveSpeed().Length();
     }
     if (game::PlayerInfos()) money = game::PlayerInfos()[0].Money();
+    int weaponType = -1, weaponAmmo = 0;
+    float vehHealth = 0.0f;
+    if (p) { weaponType = p->ActiveWeapon().type; weaponAmmo = p->ActiveWeapon().ammoInClip + p->ActiveWeapon().ammoTotal; }
+    if (veh) vehHealth = veh->Health();
     auto& gfx = ui::Gfx();
+    float fadeValue = 0.0f; int fadeStatus = -1;
+    if (game::addr::TheCamera) {
+        fadeValue = game::Field<float>((void*)game::addr::TheCamera, GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC));
+        fadeStatus = fadeValue == 0.0f ? 0 : fadeValue == 255.0f ? 2 : 1;
+    }
     const bool online = Net().Online();
+    std::ostringstream remote;
+    remote.setf(std::ios::fixed); remote.precision(2); remote << "[";
+    bool rfirst = true;
+    for (auto& [rid, rp] : Players::Instance().All()) {
+        if (!rp.ped) continue;
+        game::CVector rpos = rp.ped->GetPosition();
+        if (!rfirst) remote << ",";
+        rfirst = false;
+        game::CVehicle* rv = rp.ped->Vehicle();
+        remote << "{\"id\":" << (int)rid << ",\"ped\":" << rp.pedHandle << ",\"x\":" << rpos.x << ",\"y\":" << rpos.y << ",\"z\":" << rpos.z
+               << ",\"health\":" << rp.ped->Health() << ",\"area\":" << (int)rp.ped->AreaCode()
+               << ",\"in_vehicle\":" << (rp.ped->InVehicle() ? "true" : "false")
+               << ",\"veh\":" << (rv ? game::GetVehicleRef(rv) : -1) << "}";
+    }
+    remote << "]";
     std::ostringstream o;
     o.setf(std::ios::fixed); o.precision(3);
     o << "{\"ok\":true,\"data\":{"
@@ -182,6 +243,10 @@ std::string StateJson() {
       << ",\"now_ms\":" << NowMs()
       << ",\"game_state\":" << game::GameState()
       << ",\"menu_active\":" << (game::MenuActive() ? "true" : "false")
+      << ",\"fade_status\":" << fadeStatus << ",\"fade_value\":" << fadeValue
+      << ",\"foreground\":" << (game::IsForeground() ? "true" : "false")
+      << ",\"window_focus\":" << ((HWND)game::GameWindow() == GetForegroundWindow() ? "true" : "false")
+      << ",\"controls_disabled\":" << (game::GetPad(0) ? game::GetPad(0)->DisablePlayerControls : 0)
       << ",\"player_ready\":" << (IsPlayerReady() ? "true" : "false")
       << ",\"in_game\":" << (IsInGame() ? "true" : "false")
       << ",\"restarting\":" << (IsRestarting() ? "true" : "false")
@@ -211,9 +276,15 @@ std::string StateJson() {
       << ",\"health\":" << health << ",\"armour\":" << armour << ",\"heading\":" << heading
       << ",\"ped_state\":" << pedState << ",\"move_state\":" << moveState << ",\"area\":" << area
       << ",\"money\":" << money
+      << ",\"weapon_type\":" << weaponType << ",\"weapon_ammo\":" << weaponAmmo
+      << ",\"pickup_count\":" << ActivePickups() << ",\"blip_count\":" << ActiveBlips()
+      << ",\"ped_pool_count\":" << PoolCount(0xB74490, game::kPedPoolElemSize, false)
+      << ",\"vehicle_pool_count\":" << PoolCount(0xB74494, game::kVehiclePoolElemSize, true)
+      << ",\"remote\":" << remote.str()
       << ",\"in_vehicle\":" << (inVehicle ? "true" : "false")
       << ",\"veh_handle\":" << vehHandle << ",\"veh_model\":" << vehModel
       << ",\"vx\":" << vx << ",\"vy\":" << vy << ",\"vz\":" << vz << ",\"vspeed\":" << vspeed
+      << ",\"veh_health\":" << vehHealth
       << "}}";
     return o.str();
 }
@@ -238,22 +309,44 @@ std::string Exec(const std::string& raw) {
 
     if (cmd == "ping") return "{\"ok\":true,\"pong\":true}";
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help new_game load_save skip_prologue pad_reset pad_set pad_clear teleport give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped spawn_object screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
         void* sc = scriptsPtr ? *reinterpret_cast<void**>(scriptsPtr) : nullptr;
+        using Process0To99Fn = int8_t(__fastcall*)(void*, int);
+        static const Process0To99Fn process0To99 = reinterpret_cast<Process0To99Fn>(
+            game::binding::Symbol("?ProcessCommands0To99@CRunningScript@@QEAACH@Z"));
         for (int guard = 0; sc && guard < 512; ++guard) {
             const char* label = game::ScriptLabel(sc);
+            void* next = game::ScriptNext(sc);
             if (label && _strnicmp(label, "intro", 5) == 0) {
-                game::Field<uint8_t>(sc, GAME_FIELD_OFFSET("CRunningScript", "ThisMustBeTheOnlyMissionRunning", 0xDC)) = 0;
+                if (process0To99) process0To99(sc, 0x004E);  // TERMINATE_THIS_SCRIPT: ends and unlists the intro
+                else game::Field<uint8_t>(sc, GAME_FIELD_OFFSET("CRunningScript", "ThisMustBeTheOnlyMissionRunning", 0xDC)) = 0;
                 ++cleared;
             }
-            void* next = game::ScriptNext(sc);
             if (next == sc) break;
             sc = next;
         }
-        game::Ref<int32_t>(0xA476AC) = 0;  // CTheScripts::OnAMissionFlag
+        game::Ref<int32_t>(0xA476AC) = 0;  // CTheScripts::OnMissionFlag
+        // Terminating the intro script leaves its loaded cutscene, camera, interior visibility and controls behind.
+        game::script::Cmd(0x02EA).Run();  // CLEAR_CUTSCENE: DeleteCutsceneData
+        game::script::Cmd(0x02EB).Run();  // RESTORE_CAMERA_JUMPCUT
+        game::script::Cmd(0x04BB).I(0).Run();  // SET_AREA_VISIBLE 0
+        if (game::CPlayerPed* me = game::FindPlayerPed(0)) {
+            game::script::Cmd(0x0860).I(game::GetPedRef(me)).I(0).Run();  // SET_CHAR_AREA_VISIBLE 0
+            game::Field<uint8_t>(me, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x43)) = 0;
+        }
+        game::Ref<int32_t>(0xB72914) = 0;  // CGame::currArea
+        game::script::Cmd(0x01B4).I(0).I(1).Run();  // SET_PLAYER_CONTROL on
+        if (auto* pad = game::GetPad(0)) pad->DisablePlayerControls = 0;  // the intro left cutscene/script control bits
+        // The intro script fades the screen to black; ending it early leaves DARK_SCREEN and the game skips drawing
+        // the scene and HUD. Start a zero-length fade in so the camera clears the fade on the next processed frame.
+        {
+            using FadeFn = void(__fastcall*)(void*, float, int16_t);
+            static const FadeFn fade = reinterpret_cast<FadeFn>(game::binding::Symbol("?Fade@CCamera@@QEAAXMF@Z"));
+            if (fade && game::addr::TheCamera) fade((void*)game::addr::TheCamera, 0.0f, 1);  // FADE_IN
+        }
         LOGI("testbot: skipped prologue (cleared %d intro script flag(s))", cleared);
         return std::string("{\"ok\":true,\"cleared\":") + std::to_string(cleared) + "}";
     }
@@ -301,6 +394,9 @@ std::string Exec(const std::string& raw) {
         float x = Farg(a[0]), y = Farg(a[1]), z = Farg(a[2]);
         if (p->InVehicle()) game::script::Cmd(0x0362).I(ph).F(x).F(y).F(z).Run();  // WARP_CHAR_FROM_CAR_TO_COORD
         else game::script::Cmd(0x00A1).I(ph).F(x).F(y).F(z - 1.0f).Run();          // SET_CHAR_COORDINATES (feet)
+        int area = a.size() > 3 ? Iarg(a[3]) : 0;  // teleport out of an interior unless requested (a network state area)
+        game::Field<uint8_t>(p, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x43)) = (uint8_t)area;
+        game::Ref<int32_t>(0xB72914) = area;  // CGame::currArea: PlayerArea reports it while the entity's own is 0
         return "{\"ok\":true}";
     }
     if (cmd == "give_weapon") {
@@ -371,6 +467,118 @@ std::string Exec(const std::string& raw) {
     }
     if (cmd == "chat") {
         if (!rest.empty() && ui::TheChat().onSubmit) ui::TheChat().onSubmit(rest);
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_health") {
+        auto a = positional();
+        if (p && !a.empty()) game::script::Cmd(0x0223).I(ph).I(Iarg(a[0])).Run();  // SET_CHAR_HEALTH
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_heading") {
+        auto a = positional();
+        if (p && !a.empty()) game::script::Cmd(0x0173).I(ph).F(Farg(a[0])).Run();  // SET_CHAR_HEADING (degrees)
+        return "{\"ok\":true}";
+    }
+    if (cmd == "set_vehicle_health") {
+        auto a = positional();
+        if (a.size() >= 2) game::script::Cmd(0x0224).I(Iarg(a[0])).I(Iarg(a[1])).Run();  // SET_CAR_HEALTH
+        return "{\"ok\":true}";
+    }
+    if (cmd == "ped_info") {
+        auto a = positional();
+        int h = a.empty() ? -1 : Iarg(a[0]);
+        game::CPed* q = h >= 0 ? game::GetPed(h) : nullptr;
+        if (!p || !q) return ErrorJson("no such ped");
+        game::CVector qp = q->GetPosition();
+        std::ostringstream o; o.setf(std::ios::fixed); o.precision(2);
+        o << "{\"ok\":true,\"data\":{\"handle\":" << h << ",\"x\":" << qp.x << ",\"y\":" << qp.y << ",\"z\":" << qp.z
+          << ",\"health\":" << q->Health() << ",\"state\":" << (int)q->PedState() << ",\"area\":" << (int)q->AreaCode() << "}}";
+        return o.str();
+    }
+    if (cmd == "vehicle_info") {
+        auto a = positional();
+        int h = a.empty() ? -1 : Iarg(a[0]);
+        game::CVehicle* v = h >= 0 ? game::GetVehicle(h) : nullptr;
+        if (!v || !game::IsVehicleValid(v)) return ErrorJson("no such vehicle");
+        game::CVector vp = v->GetPosition();
+        std::ostringstream o; o.setf(std::ios::fixed); o.precision(2);
+        o << "{\"ok\":true,\"data\":{\"handle\":" << h << ",\"model\":" << (int)v->ModelIndex() << ",\"x\":" << vp.x
+          << ",\"y\":" << vp.y << ",\"z\":" << vp.z << ",\"health\":" << v->Health() << ",\"speed\":" << v->MoveSpeed().Length() << "}}";
+        return o.str();
+    }
+    if (cmd == "find_vehicle") {
+        auto a = positional();
+        if (a.size() < 4) return ErrorJson("find_vehicle needs model x y radius");
+        int want = Iarg(a[0]); float wx = Farg(a[1]), wy = Farg(a[2]), wr = Farg(a[3]);
+        game::CPoolHeader* pool = game::VehiclePool();
+        int n = 0; float best = 1e9f; int bh = -1; float bx = 0, by = 0, bz = 0;
+        if (pool && pool->objects && pool->byteMap) {
+            for (int i = 0; i < pool->size; ++i) {
+                if (pool->byteMap[i] & 0x80) continue;
+                auto* v = (game::CVehicle*)(pool->objects + (size_t)i * game::kVehiclePoolElemSize);
+                if (!game::IsVehicleValid(v) || (int)v->ModelIndex() != want) continue;
+                game::CVector vp = v->GetPosition();
+                float d = std::sqrt((vp.x - wx) * (vp.x - wx) + (vp.y - wy) * (vp.y - wy));
+                if (d <= wr) { ++n; if (d < best) { best = d; bh = game::GetVehicleRef(v); bx = vp.x; by = vp.y; bz = vp.z; } }
+            }
+        }
+        std::ostringstream o; o.setf(std::ios::fixed); o.precision(2);
+        o << "{\"ok\":true,\"count\":" << n << ",\"handle\":" << bh << ",\"x\":" << bx << ",\"y\":" << by << ",\"z\":" << bz << "}";
+        return o.str();
+    }
+    if (cmd == "spawn_pickup") {
+        auto a = positional();
+        if (a.size() < 5) return ErrorJson("spawn_pickup needs model type x y z");
+        int model = Iarg(a[0]), type = Iarg(a[1]);
+        float x = Farg(a[2]), y = Farg(a[3]), z = Farg(a[4]);
+        game::LoadModelNow(model);
+        int h = -1;
+        game::script::Cmd(0x0213).I(model).I(type).F(x).F(y).F(z).Out(&h).Run();  // CREATE_PICKUP
+        return "{\"ok\":true,\"handle\":" + std::to_string(h) + "}";
+    }
+    if (cmd == "spawn_pickup_health") {
+        auto a = positional();
+        if (a.size() < 3) return ErrorJson("spawn_pickup_health needs x y z");
+        static const int16_t* mi = reinterpret_cast<const int16_t*>(game::binding::Symbol("?MI_PICKUP_HEALTH@@3GA"));
+        int model = mi ? *mi : 1240;
+        float x = Farg(a[0]), y = Farg(a[1]), z = Farg(a[2]);
+        game::LoadModelNow(model);
+        int h = -1;
+        game::script::Cmd(0x0213).I(model).I(2).F(x).F(y).F(z).Out(&h).Run();  // CREATE_PICKUP, PICKUP_ON_STREET
+        return "{\"ok\":true,\"handle\":" + std::to_string(h) + ",\"model\":" + std::to_string(model) + "}";
+    }
+    if (cmd == "gps_route") {
+        auto a = positional();
+        if (a.size() < 5) return ErrorJson("gps_route needs fx fy fz tx ty");
+        int n = gps::DebugRouteSize(Farg(a[0]), Farg(a[1]), Farg(a[2]), Farg(a[3]), Farg(a[4]));
+        return "{\"ok\":true,\"nodes\":" + std::to_string(n) + "}";
+    }
+    if (cmd == "connect_menu") {
+        auto a = positional();
+        bool show = !a.empty() && Iarg(a[0]) != 0;
+        ShowConnectMenu(show);
+        return "{\"ok\":true,\"visible\":" + std::string(ConnectMenuVisible() ? "true" : "false") + "}";
+    }
+    if (cmd == "chat_open") { ui::TheChat().Open(); return "{\"ok\":true}"; }
+    if (cmd == "chat_close") { ui::TheChat().Close(); return "{\"ok\":true}"; }
+    if (cmd == "save_snapshot") {
+        std::vector<uint8_t> bytes;
+        bool ok = SaveWorldSnapshot(bytes);
+        return "{\"ok\":true,\"saved\":" + std::string(ok ? "true" : "false") + ",\"bytes\":" + std::to_string(bytes.size()) + "}";
+    }
+    if (cmd == "delete_vehicle") {
+        auto a = positional();
+        if (!a.empty()) game::script::Cmd(0x00A6).I(Iarg(a[0])).Run();  // DELETE_CAR
+        return "{\"ok\":true}";
+    }
+    if (cmd == "delete_ped") {
+        auto a = positional();
+        if (!a.empty()) game::script::Cmd(0x009B).I(Iarg(a[0])).Run();  // DELETE_CHAR
+        return "{\"ok\":true}";
+    }
+    if (cmd == "delete_object") {
+        auto a = positional();
+        if (!a.empty()) game::script::Cmd(0x0108).I(Iarg(a[0])).Run();  // DELETE_OBJECT
         return "{\"ok\":true}";
     }
     if (cmd == "quit") { TerminateProcess(GetCurrentProcess(), 0); return "{\"ok\":true}"; }

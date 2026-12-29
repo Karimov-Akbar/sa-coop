@@ -106,9 +106,13 @@ bool ScriptHolds(CVehicle* v) {
 }
 
 bool HasPlayerInside(CVehicle* v) {
-    if (v->Driver() && v->Driver()->IsPlayer()) return true;
-    for (int i = 0; i < 8; ++i)
-        if (v->Passengers()[i] && v->Passengers()[i]->IsPlayer()) return true;
+    if (!v || !IsVehicleValid(v)) return false;
+    CPed* driver = v->Driver();
+    if (driver && IsPedValid(driver) && driver->IsPlayer()) return true;
+    for (int i = 0; i < 8; ++i) {
+        CPed* passenger = v->Passengers()[i];
+        if (passenger && IsPedValid(passenger) && passenger->IsPlayer()) return true;
+    }
     return false;
 }
 

@@ -215,6 +215,23 @@ PossiblyRemoveFn g_origPossiblyRemove = nullptr;
 void __cdecl HookPossiblyRemoveVehicle(CVehicle* v) {
     // kept for the other player while this game has ground under it (see HookManagePed), then given to it; a wreck
     // goes as usual (kept, they filled the vehicle pool around two players)
+    if (!v || !IsVehicleValid(v)) {
+        LOGW("PossiblyRemoveVehicle called on an invalid vehicle %p: skipped", (void*)v);
+        return;
+    }
+    {
+        CPed* d = v->Driver();
+        bool bad = d && !IsPedValid(d);
+        for (int i = 0; i < 8; ++i) {
+            CPed* p = v->Passengers()[i];
+            if (p && !IsPedValid(p)) bad = true;
+        }
+        if (bad) {
+            LOGW("PossiblyRemoveVehicle: vehicle %p model %d handle %d has invalid occupant pointers (driver %p passengers %p %p): skipped",
+                 (void*)v, (int)v->ModelIndex(), GetVehicleRef(v), (void*)d, (void*)v->Passengers()[0], (void*)v->Passengers()[1]);
+            return;
+        }
+    }
     uint8_t who = 0;
     if (Net().Online() && v && v->Status() != 5 /* STATUS_WRECKED */)
         if (const CVector* r = NearestRemote(v->GetPosition(), 140.0f, v->AreaCode(), &who)) {

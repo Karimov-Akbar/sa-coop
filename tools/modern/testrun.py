@@ -13,11 +13,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import bisect
 import ctypes
 import ctypes.wintypes as wt
 import json
+import math
 import os
+import random
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -99,6 +104,125 @@ def read_json_file(path: Path):
         return json.loads(path.read_text(encoding='utf-8', errors='replace'))
     except Exception:
         return None
+
+
+_NM_CACHE = {}
+_EXE_SYM_CACHE = {}
+
+
+def _load_nm_symbols(dll: Path):
+    key = str(dll)
+    if key in _NM_CACHE:
+        return _NM_CACHE[key]
+    try:
+        out = subprocess.run([str(ROOT / 'toolchain/llvm-mingw/bin/llvm-nm.exe'), '-n', str(dll)],
+                             capture_output=True, text=True, timeout=30).stdout
+    except Exception:
+        out = ''
+    syms = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            try:
+                syms.append((int(parts[0], 16), parts[2]))
+            except ValueError:
+                pass
+    syms.sort()
+    _NM_CACHE[key] = syms
+    return syms
+
+
+def _load_exe_symbols(game_dir: Path):
+    key = str(game_dir)
+    if key in _EXE_SYM_CACHE:
+        return _EXE_SYM_CACHE[key]
+    syms = []
+    p = game_dir / 'gta_sa.symbols.txt'
+    if p.exists():
+        for line in p.read_text(encoding='utf-8', errors='ignore').splitlines():
+            if line.startswith('#') or not line.strip():
+                continue
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    syms.append((int(parts[0], 16), parts[1]))
+                except ValueError:
+                    pass
+    syms.sort()
+    _EXE_SYM_CACHE[key] = syms
+    return syms
+
+
+def _nearest_symbol(syms, addr):
+    if not syms:
+        return None
+    addrs = [a for a, _ in syms]
+    i = bisect.bisect_right(addrs, addr) - 1
+    if i < 0:
+        return None
+    return syms[i][1], addr - syms[i][0]
+
+
+def symbolize_crash(text: str, dll: Path, game_dir: Path):
+    """Map module+offset addresses in a crash report to nearest symbols."""
+    lines = []
+    seen = set()
+    for m in re.finditer(r'([A-Za-z0-9_.-]+\.(?:dll|exe))\+([0-9A-Fa-f]+)', text):
+        mod, off_s = m.group(1), m.group(2)
+        key = (mod.lower(), off_s.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        off = int(off_s, 16)
+        if mod.lower() == dll.name.lower():
+            sym = _nearest_symbol(_load_nm_symbols(dll), 0x180000000 + off)
+            lines.append(f'{mod}+{off_s} -> {sym[0]}+0x{sym[1]:X}' if sym else f'{mod}+{off_s} -> ?')
+        elif mod.lower().startswith('gta_sa'):
+            sym = _nearest_symbol(_load_exe_symbols(game_dir), 0x140000000 + off)
+            lines.append(f'{mod}+{off_s} -> {sym[0]}+0x{sym[1]:X}' if sym else f'{mod}+{off_s} -> ?')
+        else:
+            lines.append(f'{mod}+{off_s}')
+    return lines
+
+
+def bmp_stats(path: Path):
+    data = path.read_bytes()
+    if len(data) < 54 or data[:2] != b'BM':
+        raise ValueError('not a BMP')
+    off = struct.unpack_from('<I', data, 10)[0]
+    w, h = struct.unpack_from('<ii', data, 18)
+    bpp = struct.unpack_from('<H', data, 28)[0]
+    channels = bpp // 8
+    if channels < 3 or w <= 0 or abs(h) <= 0 or off >= len(data):
+        raise ValueError(f'unsupported BMP {w}x{h} {bpp}bpp')
+    stride = ((abs(w) * channels + 3) & ~3)
+    pixels = data[off:]
+    vals = []
+    total = 0
+    step = max(1, len(pixels) // 20000)
+    for i in range(step // 2, len(pixels) - channels, step):
+        b, g, r = pixels[i], pixels[i + 1], pixels[i + 2]
+        lum = 0.114 * b + 0.587 * g + 0.299 * r
+        vals.append(lum)
+        total += 1
+    mean = sum(vals) / max(1, len(vals))
+    var = sum((v - mean) ** 2 for v in vals) / max(1, len(vals))
+    nonblack = sum(1 for v in vals if v > 8) / max(1, len(vals))
+    distinct = len({round(v / 8) for v in vals})
+    return {'width': w, 'height': abs(h), 'bpp': bpp, 'mean': round(mean, 2),
+            'stdev': round(math.sqrt(var), 2), 'nonblack': round(nonblack, 3), 'distinct': distinct}
+
+
+def crash_report_for(client: 'TestClient'):
+    if not client.crash_new():
+        return None
+    p = crash_file(client.game_dir)
+    try:
+        text = p.read_text(encoding='utf-8', errors='replace')
+    except Exception:
+        return None
+    return {'text': text[:6000],
+            'symbols': symbolize_crash(text, client.dll_in_game, client.game_dir)}
 
 
 class TestClient:
@@ -369,9 +493,15 @@ def run_smoke_host(args):
         check('select_weapon', s.get('ok'))
 
         shot = c.screenshot(f'{stamp}_game.bmp', overlay=False, scale=2)
+        stats = bmp_stats(shot)
+        report['screenshot_stats'] = stats
         check('screenshot_written', shot.exists() and shot.stat().st_size > 1000, {'path': str(shot), 'size': shot.stat().st_size})
+        check('screenshot_has_rendered_world', stats['width'] >= 640 and stats['height'] >= 480 and stats['stdev'] > 4 and stats['distinct'] > 6, stats)
         shot_ov = c.screenshot(f'{stamp}_overlay.bmp', overlay=True, scale=2)
+        stats_ov = bmp_stats(shot_ov)
+        report['overlay_screenshot_stats'] = stats_ov
         check('overlay_screenshot_written', shot_ov.exists() and shot_ov.stat().st_size > 1000, shot_ov.stat().st_size)
+        check('overlay_screenshot_has_rendered_world', stats_ov['width'] >= 640 and stats_ov['height'] >= 480 and stats_ov['stdev'] > 4, stats_ov)
 
         final = c.state()
         report['final_state'] = final
@@ -381,13 +511,10 @@ def run_smoke_host(args):
     except Exception as e:
         report['ok'] = False
         report['error'] = repr(e)
-        report['crash'] = None
-        if c.crash_new():
-            try:
-                report['crash'] = crash_file(c.game_dir).read_text(encoding='utf-8', errors='replace')[:4000]
-            except Exception:
-                pass
+        report['crash'] = crash_report_for(c)
         c.log(f'SCENARIO FAILED: {e!r}')
+        if report.get('crash'):
+            c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
         raise
     finally:
         c.stop()
@@ -427,11 +554,7 @@ def run_two_client(args):
 
         # The new-game prologue holds the partner in the menu; clear the intro mission flag in the test build so the
         # host uploads its world and the partner can load it.
-        if host.state().get('in_prologue'):
-            hp = host.state()
-            hp['skip'] = host.send('skip_prologue', timeout=10.0)
-            report['skip_prologue'] = hp.get('skip')
-        host.wait_for(lambda st: not st.get('in_prologue'), 'host prologue cleared', timeout=30)
+        report['skip_prologue'] = clear_prologue(host)
         host_state = host.wait_for(lambda st: st.get('in_host_world'), 'host in shared flow', timeout=30)
         check('host_world_flow', host_state.get('in_host_world'), {k: host_state.get(k) for k in ('flow_phase', 'on_mission', 'in_prologue')})
 
@@ -515,11 +638,10 @@ def run_two_client(args):
         report['ok'] = False
         report['error'] = repr(e)
         for cl in (host, partner):
-            if cl.crash_new():
-                try:
-                    report[f'{cl.name}_crash'] = crash_file(cl.game_dir).read_text(encoding='utf-8', errors='replace')[:4000]
-                except Exception:
-                    pass
+            cr = crash_report_for(cl)
+            if cr:
+                report[f'{cl.name}_crash'] = cr
+                log(f'[two] {cl.name} CRASH SYMBOLS: ' + '; '.join(cr.get('symbols', [])), run_dir / 'run.log')
         log(f'[two] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
         raise
     finally:
@@ -529,9 +651,467 @@ def run_two_client(args):
         log(f'report: {rp}', run_dir / 'run.log')
 
 
+
+def clear_prologue(client: 'TestClient'):
+    """Wait for the auto-started prologue mission to appear, then clear its mission flag (test-only)."""
+    time.sleep(3.0)
+    r = client.send('skip_prologue', timeout=10.0)
+    client.wait_for(lambda s: not s.get('in_prologue'), 'prologue cleared', timeout=30)
+    return r
+
+def _wait_partner_shared(host: TestClient, partner: TestClient, report: dict, check, prefix: str = 'pair'):
+    """Wait until the partner is stably in the host's shared world (using load_anyway if the test's prologue skip
+    makes the save check refuse the host snapshot)."""
+    deadline = time.time() + 120
+    stable_since = None
+    pst = None
+    used_anyway = False
+    while time.time() < deadline:
+        pst = partner.state()
+        if pst.get('can_load_anyway'):
+            r = partner.send('load_anyway', timeout=10.0)
+            check(f'{prefix}_partner_load_anyway', r.get('ok') and r.get('started'), r)
+            used_anyway = True
+            stable_since = None
+            time.sleep(1.0)
+            continue
+        if (pst.get('in_shared_world') and pst.get('in_host_world') and pst.get('player_ready') and pst.get('online')
+                and pst.get('peers', 0) >= 1):
+            if stable_since is None:
+                stable_since = time.time()
+            elif time.time() - stable_since >= 3.0:
+                break
+        else:
+            stable_since = None
+        time.sleep(0.5)
+    else:
+        raise TimeoutError(f'partner did not stay in host world; last={pst}')
+    pst = partner.state()
+    check(f'{prefix}_partner_in_host_world', pst.get('in_shared_world') and pst.get('online'),
+          {k: pst.get(k) for k in ('flow_phase', 'in_host_world', 'player_ready', 'online', 'peers')})
+    host.wait_for(lambda st: st.get('peers', 0) >= 1 and st.get('online'), 'host sees partner after world load', timeout=60)
+    return pst, used_anyway
+
+
+def _start_pair(args, run_dir: Path, report: dict, check, prefix: str = 'pair'):
+    host = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    partner = TestClient('partner', Path(args.partner), Path(args.dll), Path(args.injector), run_dir)
+    host.start()
+    host.wait_ping(timeout=90)
+    hs = host.wait_for(lambda st: st.get('player_ready') and st.get('in_coop'), 'host in game and online', timeout=120)
+    check(f'{prefix}_host_ready_and_online', True, {k: hs.get(k) for k in ('in_coop', 'is_host', 'my_id', 'peers')})
+    partner.start()
+    partner.wait_ping(timeout=90)
+    ps = partner.wait_for(lambda st: st.get('online') and st.get('in_coop'), 'partner online', timeout=90)
+    check(f'{prefix}_partner_online', True, {k: ps.get(k) for k in ('in_coop', 'online', 'is_host', 'my_id', 'peers')})
+    time.sleep(1.0)
+    host.wait_for(lambda st: st.get('peers', 0) >= 1, 'host sees partner peer', timeout=60)
+    partner.wait_for(lambda st: st.get('peers', 0) >= 1, 'partner sees host peer', timeout=60)
+    check(f'{prefix}_peers_connected', True, {'host': host.state().get('peers'), 'partner': partner.state().get('peers')})
+    report['skip_prologue'] = clear_prologue(host)
+    hs = host.wait_for(lambda st: st.get('in_host_world'), 'host in shared flow', timeout=30)
+    check(f'{prefix}_host_world_flow', hs.get('in_host_world'), {k: hs.get(k) for k in ('flow_phase', 'on_mission', 'in_prologue')})
+    _wait_partner_shared(host, partner, report, check, prefix)
+    return host, partner
+
+
+def run_feature_host(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_feature_host'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'feature_host', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        c.start()
+        c.wait_ping(timeout=90)
+        st = c.wait_for(lambda s: s.get('player_ready'), 'player ready', timeout=120)
+        clear_prologue(c)
+        st = c.state()
+        check('host_ready', st.get('player_ready') and st.get('game_state') == 9, {k: st.get(k) for k in ('game_state', 'player_ready', 'ped_handle')})
+        check('renderer_ready', st.get('renderer_ready'), {'w': st.get('screen_w'), 'h': st.get('screen_h')})
+        ov0 = st.get('overlay_draws', 0)
+        time.sleep(1.0)
+        st = c.state()
+        check('overlay_draws_frames', st.get('overlay_draws', 0) > ov0, (ov0, st.get('overlay_draws')))
+        check('state_has_world_counts', st.get('ped_pool_count', 0) > 0 and st.get('vehicle_pool_count', 0) >= 0, {k: st.get(k) for k in ('ped_pool_count', 'vehicle_pool_count', 'pickup_count', 'blip_count')})
+
+        home = [2495.0, -1665.0, 13.5]
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        st = c.wait_for(lambda s: math.hypot(s['x'] - home[0], s['y'] - home[1]) < 12, 'teleported home', timeout=15)
+        check('teleported_home', True, [round(st['x'], 2), round(st['y'], 2), round(st['z'], 2)])
+
+        snap = c.send('save_snapshot', timeout=90.0)
+        check('world_snapshot_save', snap.get('ok') and snap.get('saved') and snap.get('bytes', 0) > 1024, snap)
+
+        # Movement via the pad state: this goes through the game's own control and physics code.
+        c.send('pad_reset'); time.sleep(0.3)
+        p0 = c.state()
+        c.send('pad_set LeftStickY=255'); time.sleep(1.3); c.send('pad_clear'); time.sleep(0.3)
+        p1 = c.state()
+        dist = math.hypot(p1['x'] - p0['x'], p1['y'] - p0['y'])
+        report['pad_move'] = {'from': [p0['x'], p0['y']], 'to': [p1['x'], p1['y']], 'dist': dist}
+        check('pad_walk_moves_player', dist > 0.5, round(dist, 2))
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        c.wait_for(lambda s: math.hypot(s['x'] - home[0], s['y'] - home[1]) < 12, 'back home', timeout=15)
+
+        h0 = c.state().get('heading', 0.0)
+        c.send('set_heading 90'); time.sleep(0.4)
+        h1 = c.state().get('heading', 0.0)
+        check('set_heading_changes_heading', abs(h1 - h0) > 0.05, {'before': h0, 'after': h1})
+
+        c.send('set_health 75')
+        st = c.wait_for(lambda s: 60 <= s.get('health', 0) <= 90, 'health set to 75', timeout=10)
+        check('set_health_command', 60 <= st.get('health', 0) <= 90, st.get('health'))
+        c.send('set_health 100')
+
+        c.send('give_weapon 24 999'); c.send('select_weapon 24')
+        st = c.wait_for(lambda s: s.get('weapon_type') == 24 and s.get('weapon_ammo', 0) > 0, 'weapon equipped', timeout=10)
+        check('weapon_equipped', st.get('weapon_type') == 24 and st.get('weapon_ammo', 0) > 0,
+              {'weapon': st.get('weapon_type'), 'ammo': st.get('weapon_ammo')})
+
+        # Health pickup: create it, collect it by walking onto its spot, count and health must change.
+        c.send('set_health 50'); time.sleep(0.3)
+        before_pick = c.state().get('pickup_count', 0)
+        pk = c.send(f'spawn_pickup_health {home[0] + 2.0} {home[1]} {home[2]}', timeout=15.0)
+        check('spawn_pickup_command', pk.get('ok') and pk.get('handle', -1) >= 0, pk)
+        c.wait_for(lambda s: s.get('pickup_count', 0) >= before_pick + 1, 'pickup appears', timeout=10)
+        c.send(f'teleport {home[0] + 2.0} {home[1]} {home[2]}')
+        st = c.wait_for(lambda s: s.get('health', 0) > 55, 'health pickup collected', timeout=12)
+        check('pickup_collected_heals', st.get('health', 0) > 55, st.get('health'))
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}'); time.sleep(0.3)
+
+        # Vehicle creation, entry, and driving via the pad.
+        v = c.send(f'spawn_vehicle 411 {home[0] + 4.0} {home[1]} {home[2]} 0', timeout=15.0)
+        veh = v.get('handle', -1)
+        check('spawn_vehicle', v.get('ok') and veh >= 0, v)
+        found = c.wait_for(lambda s: s.get('vehicle_pool_count', 0) > 0, 'vehicle pool populated', timeout=5)
+        fv = c.send(f'find_vehicle 411 {home[0] + 4.0} {home[1]} 20')
+        check('find_vehicle_command', fv.get('count', 0) >= 1, fv)
+        c.send(f'warp_vehicle {veh}')
+        st = c.wait_for(lambda s: s.get('in_vehicle') and s.get('veh_handle') == veh, 'player in vehicle', timeout=20)
+        check('warp_into_vehicle', st.get('in_vehicle') and st.get('veh_handle') == veh, st.get('veh_handle'))
+        vi = c.send(f'vehicle_info {veh}')
+        check('vehicle_info', vi.get('ok') and vi.get('data', {}).get('model') == 411, vi.get('data'))
+        c.send('pad_reset'); time.sleep(0.3)
+        v0 = c.state()
+        c.send('pad_set ButtonCross=255'); time.sleep(1.4); c.send('pad_clear'); time.sleep(0.2)
+        v1 = c.state()
+        vmove = math.hypot(v1.get('vx', 0) - v0.get('vx', 0), v1.get('vy', 0) - v0.get('vy', 0))
+        vmaxspeed = max(v0.get('vspeed', 0), v1.get('vspeed', 0))
+        report['pad_drive'] = {'move': vmove, 'speed0': v0.get('vspeed'), 'speed1': v1.get('vspeed')}
+        check('pad_drive_moves_vehicle', vmove > 0.3 or vmaxspeed > 0.5, report['pad_drive'])
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        c.wait_for(lambda s: not s.get('in_vehicle'), 'out of vehicle', timeout=15)
+        check('left_vehicle', True)
+
+        gp = c.send('gps_route 2495 -1665 13.5 2400 -1620', timeout=15.0)
+        check('gps_route_found', gp.get('ok') and gp.get('nodes', 0) >= 2, gp)
+
+        cm = c.send('connect_menu 1')
+        st = c.wait_for(lambda s: s.get('connect_menu'), 'connect menu shown', timeout=5)
+        check('connect_menu_open', st.get('connect_menu'), cm)
+        c.send('connect_menu 0')
+        st = c.wait_for(lambda s: not s.get('connect_menu'), 'connect menu hidden', timeout=5)
+        check('connect_menu_close', not st.get('connect_menu'))
+
+        c.send('chat_open'); time.sleep(0.2)
+        check('chat_open', c.state().get('chat_open'))
+        c.send('chat_close'); time.sleep(0.2)
+        check('chat_close', not c.state().get('chat_open'))
+
+        shot = c.screenshot(f'{stamp}_game.bmp', overlay=False, scale=2)
+        stats = bmp_stats(shot)
+        check('screenshot_has_rendered_world', stats['width'] >= 640 and stats['height'] >= 480 and stats['stdev'] > 4 and stats['distinct'] > 6, stats)
+        shot_ov = c.screenshot(f'{stamp}_overlay.bmp', overlay=True, scale=2)
+        sov = bmp_stats(shot_ov)
+        check('overlay_screenshot_has_rendered_world', sov['width'] >= 640 and sov['height'] >= 480 and sov['stdev'] > 4, sov)
+
+        final = c.state()
+        report['final_state'] = final
+        check('alive_and_ready_final', c.alive and final.get('player_ready') and not c.crash_new())
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        if report.get('crash'):
+            c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
+        raise
+    finally:
+        c.stop()
+        rp = write_report(run_dir, 'feature_host', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
+def run_feature_paired(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_feature_paired'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    report = {'scenario': 'feature_paired', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        log(f'[pair] CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''), run_dir / 'run.log')
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    host = partner = None
+    try:
+        host, partner = _start_pair(args, run_dir, report, check, 'pair')
+        hpos = [2495.0, -1665.0, 13.5]
+        ppos = [2497.5, -1665.0, 13.5]
+        host.send(f'teleport {hpos[0]} {hpos[1]} {hpos[2]}')
+        partner.send(f'teleport {ppos[0]} {ppos[1]} {ppos[2]}')
+        time.sleep(1.0)
+
+        def remote_of(st, rid):
+            for r in st.get('remote', []):
+                if r.get('id') == rid:
+                    return r
+            return None
+
+        def near_remote(rid, pos, radius=12.0):
+            def pred(s):
+                r = remote_of(s, rid)
+                return r is not None and math.hypot(r.get('x', 1e9) - pos[0], r.get('y', 1e9) - pos[1]) < radius
+            return pred
+
+        ps = partner.wait_for(near_remote(0, hpos), 'partner sees host copy near position', timeout=30)
+        rc = remote_of(ps, 0)
+        d = math.hypot(rc['x'] - hpos[0], rc['y'] - hpos[1]) if rc else 1e9
+        check('partner_sees_host_position', rc is not None and d < 12, {'dist': round(d, 2), 'copy': rc})
+        hs = host.wait_for(near_remote(1, ppos), 'host sees partner copy near position', timeout=30)
+        rc1 = remote_of(hs, 1)
+        d1 = math.hypot(rc1['x'] - ppos[0], rc1['y'] - ppos[1]) if rc1 else 1e9
+        check('host_sees_partner_position', rc1 is not None and d1 < 12, {'dist': round(d1, 2), 'copy': rc1})
+
+        # Pad walk on the host: the partner's copy must follow.
+        host.send('pad_reset'); time.sleep(0.2)
+        h0 = host.state()
+        host.send('pad_set LeftStickY=255'); time.sleep(1.3); host.send('pad_clear'); time.sleep(0.7)
+        h1 = host.state()
+        hmove = math.hypot(h1['x'] - h0['x'], h1['y'] - h0['y'])
+        ps = partner.wait_for(lambda s: (lambda r: r is not None and math.hypot(r['x'] - h1['x'], r['y'] - h1['y']) < 10)(remote_of(s, 0)),
+                              'partner follows host walk', timeout=20)
+        rc = remote_of(ps, 0)
+        follow = math.hypot(rc['x'] - h1['x'], rc['y'] - h1['y']) if rc else 1e9
+        check('movement_sync', hmove > 0.4 and follow < 10, {'host_move': round(hmove, 2), 'copy_dist': round(follow, 2)})
+
+        # Health state on the host replica.
+        host.send('set_health 77')
+        ps = partner.wait_for(lambda s: (lambda r: r is not None and 60 <= r.get('health', 0) <= 95)(remote_of(s, 0)),
+                              'partner sees host health', timeout=15)
+        rc = remote_of(ps, 0)
+        check('health_sync', rc is not None and 60 <= rc.get('health', 0) <= 95, rc.get('health') if rc else None)
+
+        # Vehicle spawned on the host appears as a copy on the partner near the same spot.
+        hx, hy, hz = h1['x'] + 4.0, h1['y'], 13.5
+        v = host.send(f'spawn_vehicle 411 {hx} {hy} {hz} 0', timeout=15.0)
+        check('host_spawn_vehicle_pair', v.get('ok') and v.get('handle', -1) >= 0, v)
+        partner.wait_for(lambda s: True, 'settle', timeout=1)
+        deadline = time.time() + 30
+        fv = {'count': 0}
+        while time.time() < deadline:
+            fv = partner.send(f'find_vehicle 411 {hx} {hy} 15', timeout=10.0)
+            if fv.get('count', 0) >= 1:
+                break
+            time.sleep(0.4)
+        check('vehicle_sync_copy', fv.get('count', 0) >= 1, fv)
+
+        # Pickup created on the host reaches the partner.
+        before = partner.state().get('pickup_count', 0)
+        pk = host.send(f'spawn_pickup_health {h1["x"] + 2.0} {h1["y"] + 2.0} {hz}', timeout=15.0)
+        check('host_spawn_pickup_pair', pk.get('ok') and pk.get('handle', -1) >= 0, pk)
+        try:
+            partner.wait_for(lambda s: s.get('pickup_count', 0) > before, 'partner gains pickup copy', timeout=15)
+            check('pickup_sync', True, {'before': before, 'after': partner.state().get('pickup_count')})
+        except Exception as e:
+            check('pickup_sync', False, repr(e))
+
+        # Chat in both directions is delivered through the server.
+        tag = stamp[-6:]
+        partner.send(f'chat pair-ping-{tag}')
+        deadline = time.time() + 10
+        host_seen = False
+        while time.time() < deadline:
+            txt = (host.game_dir / 'coop' / 'coop.log').read_text(encoding='utf-8', errors='ignore')
+            if f'pair-ping-{tag}' in txt:
+                host_seen = True
+                break
+            time.sleep(0.3)
+        check('chat_partner_to_host', host_seen)
+        host.send(f'chat pair-pong-{tag}')
+        deadline = time.time() + 10
+        part_seen = False
+        while time.time() < deadline:
+            txt = (partner.game_dir / 'coop' / 'coop.log').read_text(encoding='utf-8', errors='ignore')
+            if f'pair-pong-{tag}' in txt:
+                part_seen = True
+                break
+            time.sleep(0.3)
+        check('chat_host_to_partner', part_seen)
+
+        # UI overlays in the paired world.
+        host.send('connect_menu 1'); host.wait_for(lambda s: s.get('connect_menu'), 'connect menu', timeout=5)
+        host.send('connect_menu 0'); host.wait_for(lambda s: not s.get('connect_menu'), 'connect menu off', timeout=5)
+        check('overlay_menu_pair', True)
+
+        try:
+            shot_p = partner.screenshot(f'{stamp}_partner.bmp', overlay=True, scale=2, timeout=6.0)
+            report['screenshot_partner_stats'] = bmp_stats(shot_p)
+            check('partner_screenshot_nonblank', report['screenshot_partner_stats']['stdev'] > 4, report['screenshot_partner_stats'])
+        except Exception as e:
+            report['screenshot_partner_error'] = repr(e)
+
+        final_h = host.state(); final_p = partner.state()
+        report['final_host'] = final_h; report['final_partner'] = final_p
+        check('pair_still_connected', final_h.get('peers', 0) >= 1 and final_p.get('peers', 0) >= 1 and final_h.get('online') and final_p.get('online'))
+        check('no_crash_logs', not host.crash_new() and not partner.crash_new())
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        for cl in (host, partner):
+            if cl is not None:
+                cr = crash_report_for(cl)
+                if cr:
+                    report[f'{cl.name}_crash'] = cr
+                    log(f'[pair] {cl.name} CRASH SYMBOLS: ' + '; '.join(cr.get('symbols', [])), run_dir / 'run.log')
+        log(f'[pair] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
+        raise
+    finally:
+        if host is not None: host.stop()
+        if partner is not None: partner.stop()
+        rp = write_report(run_dir, 'feature_paired', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
+def run_fuzz_host(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_fuzz_host_s{args.seed}'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    c = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'fuzz_host', 'seed': args.seed, 'steps': args.steps, 'checks': [], 'actions': []}
+    rng = random.Random(args.seed)
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        c.log(f'CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''))
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    vehicles = []
+    peds = []
+    try:
+        c.start(); c.wait_ping(timeout=90)
+        st = c.wait_for(lambda s: s.get('player_ready'), 'player ready', timeout=120)
+        clear_prologue(c)
+        cx, cy, cz = 2495.0, -1665.0, 13.5
+        c.send(f'teleport {cx} {cy} {cz}'); time.sleep(0.5)
+        actions = ['teleport', 'spawn_vehicle', 'spawn_ped', 'give_weapon', 'pad', 'health', 'pickup', 'object', 'chat', 'menu', 'snapshot', 'gps']
+        for step in range(args.steps):
+            act = rng.choice(actions)
+            detail = {}
+            try:
+                if act == 'teleport':
+                    x = rng.uniform(2350, 2550); y = rng.uniform(-1800, -1600)
+                    r = c.send(f'teleport {x:.1f} {y:.1f} 13.5', timeout=10.0)
+                    detail = {'x': round(x, 1), 'y': round(y, 1), 'ok': r.get('ok')}
+                elif act == 'spawn_vehicle':
+                    model = rng.choice([400, 404, 411, 481, 492, 522, 567])
+                    x = rng.uniform(2450, 2520); y = rng.uniform(-1750, -1650)
+                    r = c.send(f'spawn_vehicle {model} {x:.1f} {y:.1f} 13.5 {rng.uniform(0, 359):.0f}', timeout=15.0)
+                    if r.get('handle', -1) >= 0:
+                        vehicles.append(r['handle'])
+                        if rng.random() < 0.5:
+                            c.send(f'set_vehicle_health {r["handle"]} {rng.choice([300, 800, 1000])}')
+                    detail = r
+                elif act == 'spawn_ped':
+                    model = rng.choice([7, 9, 10, 12, 20, 23, 28, 29])
+                    x = rng.uniform(2450, 2520); y = rng.uniform(-1750, -1650)
+                    r = c.send(f'spawn_ped 4 {model} {x:.1f} {y:.1f} 13.5', timeout=15.0)
+                    if r.get('handle', -1) >= 0:
+                        peds.append(r['handle'])
+                    detail = r
+                elif act == 'give_weapon':
+                    w = rng.choice([22, 24, 25, 29, 30, 31])
+                    c.send(f'give_weapon {w} {rng.choice([100, 999])}'); c.send(f'select_weapon {w}')
+                    detail = {'weapon': w}
+                elif act == 'pad':
+                    c.send('pad_reset')
+                    vals = {k: rng.choice([-128, 128, 255]) for k in rng.sample(['LeftStickX', 'LeftStickY', 'RightStickX', 'RightStickY', 'ButtonCross', 'ButtonCircle', 'LeftShoulder1'], 2)}
+                    r = c.send('pad_set ' + ' '.join(f'{k}={v}' for k, v in vals.items()))
+                    time.sleep(rng.uniform(0.2, 0.6))
+                    c.send('pad_clear')
+                    detail = {'pad': vals, 'ok': r.get('ok')}
+                elif act == 'health':
+                    v = rng.randint(40, 100); r = c.send(f'set_health {v}'); detail = {'health': v, 'ok': r.get('ok')}
+                elif act == 'pickup':
+                    r = c.send(f'spawn_pickup_health {cx + rng.uniform(-5, 5):.1f} {cy + rng.uniform(-5, 5):.1f} 13.5', timeout=15.0)
+                    detail = r
+                elif act == 'object':
+                    model = rng.choice([1484, 1485, 1297, 1315])
+                    r = c.send(f'spawn_object {model} {cx + rng.uniform(-5, 5):.1f} {cy + rng.uniform(-5, 5):.1f} 13.5', timeout=15.0)
+                    detail = r
+                elif act == 'chat':
+                    c.send(f'chat fuzz-{args.seed}-{step}')
+                    if rng.random() < 0.5:
+                        c.send('chat_open'); c.send('chat_close')
+                    detail = {'ok': True}
+                elif act == 'menu':
+                    v = rng.choice([0, 1]); c.send(f'connect_menu {v}'); time.sleep(0.2); c.send('connect_menu 0')
+                    detail = {'menu': v}
+                elif act == 'snapshot':
+                    r = c.send('save_snapshot', timeout=60.0); detail = r
+                elif act == 'gps':
+                    r = c.send(f'gps_route {cx} {cy} 13.5 {cx + rng.uniform(-300, 300):.0f} {cy + rng.uniform(-300, 300):.0f}', timeout=15.0)
+                    detail = r
+                if len(vehicles) > 8:
+                    h = vehicles.pop(0); c.send(f'delete_vehicle {h}')
+                if len(peds) > 8:
+                    h = peds.pop(0); c.send(f'delete_ped {h}')
+            except Exception:
+                raise
+            report['actions'].append({'step': step, 'action': act, 'detail': detail})
+            st = c.state()
+            if not st.get('player_ready') and args.strict:
+                raise AssertionError(f'not player-ready after step {step} {act}')
+            time.sleep(0.15)
+        final = c.state()
+        report['final_state'] = final
+        check('fuzz_kept_running', c.alive and final.get('player_ready') and not c.crash_new())
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        report['crash'] = crash_report_for(c)
+        c.log(f'SCENARIO FAILED: {e!r}')
+        if report.get('crash'):
+            c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
+        raise
+    finally:
+        c.stop()
+        rp = write_report(run_dir, 'fuzz_host', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'fuzz-host', 'suite'])
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--steps', type=int, default=25)
+    ap.add_argument('--strict', action='store_true')
     ap.add_argument('--host', default=str(DEFAULT_HOST))
     ap.add_argument('--partner', default=str(DEFAULT_PARTNER))
     ap.add_argument('--injector', default=str(DEFAULT_INJECTOR))
@@ -548,6 +1128,23 @@ def main():
             run_smoke_host(args)
         elif args.scenario == 'two-client':
             run_two_client(args)
+        elif args.scenario == 'feature-host':
+            run_feature_host(args)
+        elif args.scenario == 'feature-paired':
+            run_feature_paired(args)
+        elif args.scenario == 'fuzz-host':
+            run_fuzz_host(args)
+        elif args.scenario == 'suite':
+            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired'):
+                print(f'=== scenario {name} ===', flush=True)
+                if name == 'smoke-host': run_smoke_host(args)
+                elif name == 'feature-host': run_feature_host(args)
+                elif name == 'two-client': run_two_client(args)
+                elif name == 'feature-paired': run_feature_paired(args)
+            for seed in (args.seed, args.seed + 1):
+                print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
+                args.seed = seed
+                run_fuzz_host(args)
         return 0
     except Exception as e:
         print(f'FAILED: {e!r}', flush=True)
