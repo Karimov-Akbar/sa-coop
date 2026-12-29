@@ -115,6 +115,9 @@ void __cdecl HookUpdatePads() {
         for (int i = 0; i < 2; ++i) game::GetPad(i)->NewState = game::CControllerState{};
         return;
     }
+#ifdef COOP_TESTBOT
+    core::TestBotOnUpdatePads();
+#endif
     core::PadAnswers();  // read, and not yet taken by the game
 }
 // F1 plays the last seconds again (CReplay), F3 a replay saved on the disk: in a session it stopped this world alone, and

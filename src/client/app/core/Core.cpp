@@ -205,6 +205,9 @@ void RenderOverlay() {
     ui::RenderSkinsMenu();
     ui::RenderConnectMenu();
     g.End();
+#ifdef COOP_TESTBOT
+    TestBotOnOverlay();
+#endif
     ui::In().EndFrame();
     if (!g_screenshotOverlayPath.empty() && NowMs() >= g_screenshotAt) {  // with our overlay
         if (!g.SaveFrame(g_screenshotOverlayPath, g_screenshotScale)) LOGW("Screenshot %s failed", g_screenshotOverlayPath.c_str());
@@ -400,6 +403,9 @@ void CommonFrame() {
     Heartbeat();
     if (g_lastCommonFrame == g_frameNo) return;
     g_lastCommonFrame = g_frameNo;
+#ifdef COOP_TESTBOT
+    TestBotFrame();
+#endif
 
     if (!ui::In().Installed()) {
         if (void* hwnd = game::GameWindow()) {
