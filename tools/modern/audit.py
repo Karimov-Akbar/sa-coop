@@ -293,6 +293,7 @@ def main():
     call_keys = defaultdict(list)
     raw_fields, raw_plus = [], []
     raw_patches = []
+    raw_ptrs = []
     legacy_markers = Counter()
     files = list(iter_source_files(src))
     macro_field_re = re.compile(r'GAME_FIELD_OFFSET\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"')
@@ -307,6 +308,7 @@ def main():
     field_call_re = re.compile(r'\bField\s*<[^;()]+>\s*\([^,]+,\s*0x([0-9A-Fa-f]+)')
     plus_hex_re = re.compile(r'\+\s*0x([0-9A-Fa-f]+)')
     patch_re = re.compile(r'\bmem::(?:Write|Nop|Jump|Ret|Check|SwapVTable|RedirectCall|RedirectCallFn)\s*\(')
+    raw_ptr_re = re.compile(r'(?:\(\s*(?:const\s+)?[A-Za-z_]\w*(?:::\w+)*\s*\*+\s*\)\s*0x[0-9A-Fa-f]{4,8}|reinterpret_cast\s*<[^>]*\*[^>]*>\s*\(\s*0x[0-9A-Fa-f]{4,8})')
     legacy_field_fallbacks = defaultdict(set)
     legacy_size_fallbacks = defaultdict(set)
     for f in files:
@@ -350,6 +352,8 @@ def main():
                     field_errors.append(f'{rel}:{no}: field {cls}::{mem} missing from layouts')
             for m in field_call_re.finditer(line):
                 raw_fields.append(f'{rel}:{no}: Field<...>(..., 0x{m.group(1)})')
+            for m in raw_ptr_re.finditer(line):
+                raw_ptrs.append(f'{rel}:{no}: {m.group(0)}')
             for m in plus_hex_re.finditer(line):
                 # ignore addresses/offsets that are part of macro args or obvious address expressions? report all code uses.
                 raw_plus.append(f'{rel}:{no}: +0x{m.group(1)}')
@@ -381,12 +385,13 @@ def main():
     errors = list(dict.fromkeys(errors))
     warnings.extend(sorted(set(raw_fields)))
     warnings.extend(sorted(set(raw_plus)))
+    warnings.extend(sorted(set(raw_ptrs)))
     report.update({
         'macro_refs': macro_refs, 'named_refs': len(named_refs),
         'layout_field_errors': len(field_errors), 'layout_class_errors': len(class_errors),
         'unresolved_numeric_keys': len(call_keys['unresolved']),
         'raw_field_count': len(raw_fields), 'raw_plus_count': len(raw_plus),
-        'raw_patch_sites': len(raw_patches), 'legacy_markers': dict(legacy_markers),
+        'raw_patch_sites': len(raw_patches), 'raw_pointer_casts': len(raw_ptrs), 'legacy_markers': dict(legacy_markers),
         'errors': len(errors), 'warnings': len(warnings),
     })
     if args.json_out:
@@ -399,7 +404,7 @@ def main():
     print(f"audit: catalog {len(catalog)} entries, symbols {len(symbols)} (+{extra_count} extra), "
           f"layouts {len(classes)} classes / {len(fields)} fields, macros {macro_refs}, named refs {named_refs.__len__()}")
     print(f"audit: errors {len(errors)}, raw Field {len(raw_fields)}, raw +0x {len(raw_plus)}, "
-          f"raw patch sites {len(raw_patches)}, unresolved numeric keys {len(call_keys['unresolved'])}")
+          f"raw patch sites {len(raw_patches)}, raw pointer casts {len(raw_ptrs)}, unresolved numeric keys {len(call_keys['unresolved'])}")
     for e in errors[:80]:
         print('ERROR', e)
     if len(errors) > 80:

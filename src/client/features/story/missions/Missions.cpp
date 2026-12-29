@@ -3773,7 +3773,11 @@ AddMsgFn g_origMsg, g_origMsgQ;
 AddMsgNumFn g_origMsgNum, g_origMsgQNum;
 AddBigFn g_origBig, g_origBigQ;
 AddBigNumFn g_origBigNum, g_origBigQNum;
+#ifdef _WIN64
+HelpFn g_origHelp = nullptr;  // set when HookHelpNow installs the hook
+#else
 HelpFn g_origHelp = (HelpFn)0x588BE0;  // CHud::SetHelpMessage, the game's own until HookHelpNow
+#endif
 ClearFn g_origClear;
 VoidFn g_origClearSmall;
 
@@ -4030,7 +4034,11 @@ void __cdecl HookHighlight(uint32_t id, float x1, float y1, float x2, float y2, 
 using PlaceMarkerSetFn = void(__cdecl*)(uint32_t, uint16_t, CVector*, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t,
                                         float, int16_t);
 // the game's own until redirected: a site another mod changed is left alone, and this is still called
+#ifdef _WIN64
+PlaceMarkerSetFn g_origDrawSphere = nullptr;  // set by RedirectCallIn below
+#else
 PlaceMarkerSetFn g_origDrawSphere = (PlaceMarkerSetFn)0x725BA0;
+#endif
 void __cdecl HookDrawSphere(uint32_t id, uint16_t type, CVector* pos, float radius, uint8_t r, uint8_t g, uint8_t b,
                             uint8_t a, uint16_t pulse, float pulseFraction, int16_t rotate) {
     if (Net().Online() && (Net().IsHost() || SideOwning()) && pos) {

@@ -178,7 +178,7 @@ void* __fastcall HookGetDataStream(void* loader, void* edx, uint32_t track) {  /
             name[size - 1] = 0;
             // CAEDataStream(track, name, start, length, encrypted): length 0 is the file's own (Initialise)
             CallMethod<0x4DC620, void*>(stream, (int32_t)track, name, 0u, 0u, 0);
-            Call<0x5387D0>((const char*)0x858B54);  // CFileMgr::SetDir("")
+            Call<0x5387D0>("");  // CFileMgr::SetDir("")
             if (CallMethod<0x4DC2B0, bool>(stream)) {
                 g_opened = true;
                 return stream;

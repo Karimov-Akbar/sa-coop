@@ -416,6 +416,23 @@ std::string Exec(const std::string& raw) {
     if (cmd == "audio_probe") return AudioProbeJson();
     if (cmd == "script_array_guard")
         return std::string("{\"ok\":true,\"clamped\":") + (CoopTestScriptArrayGuard() ? "true" : "false") + "}";
+    if (cmd == "true_area_probe") {
+        if (!p) return ErrorJson("no player");
+        auto* list = reinterpret_cast<game::CEntity**>(game::ResolveKey(0x96A738));  // CEntryExitManager::ms_visibleEntityList
+        int32_t& count = game::Ref<int32_t>(0x96A7DC);                              // ms_numVisibleEntities
+        int32_t& oldArea = game::Ref<int32_t>(0x96A734);                            // ms_oldAreaCode
+        if (!list) return ErrorJson("visible entity list unresolved");
+        int32_t wasCount = count, wasOld = oldArea;
+        game::CEntity* wasFirst = count > 0 ? list[0] : nullptr;
+        oldArea = 42;
+        count = 1;
+        list[0] = p;
+        int area = (int)game::TrueArea(p);
+        count = wasCount;
+        oldArea = wasOld;
+        if (wasCount > 0) list[0] = wasFirst;
+        return std::string("{\"ok\":true,\"area\":") + std::to_string(area) + "}";
+    }
 #endif
     if (cmd == "coverage") {
         std::ostringstream o;
@@ -457,7 +474,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);

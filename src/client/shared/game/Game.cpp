@@ -162,7 +162,8 @@ void RequestCopyModel(int model, bool mission) { RequestModel(model, mission ? 0
 // plainly an empty car by the door stood where no player is: it left the network, the other game took its copy over, and
 // after the fade both games had two (a car at Binco, found 04.11).
 int8_t TrueArea(CEntity* e) {
-    auto* list = (CEntity**)0x96A738;  // ms_visibleEntityList
+    auto* list = reinterpret_cast<CEntity**>(ResolveKey(0x96A738));  // ms_visibleEntityList
+    if (!list) return e ? e->AreaCode() : 0;
     for (int i = 0, n = std::min(Ref<int32_t>(0x96A7DC) /* ms_numVisibleEntities */, 32); i < n; ++i)
         if (list[i] == e) return (int8_t)Ref<int32_t>(0x96A734);  // ms_oldAreaCode
     return e->AreaCode();

@@ -785,6 +785,10 @@ def run_feature_host(args):
         report['script_array_guard'] = sag
         check('script_array_bounds_guard', sag.get('ok') and sag.get('clamped'), sag)
 
+        ta = c.send('true_area_probe')
+        report['true_area_probe'] = ta
+        check('visible_area_guard', ta.get('ok') and ta.get('area') == 42, ta)
+
         ap = c.send('audio_probe')
         report['audio_probe'] = ap
         check('audio_and_vorbis_calls',

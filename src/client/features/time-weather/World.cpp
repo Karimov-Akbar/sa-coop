@@ -55,7 +55,11 @@ void __cdecl HookPassTimeClock(uint8_t hours, uint8_t minutes, uint8_t day) {
 }
 
 using PassTimeFn = void(__cdecl*)(uint32_t);
+#ifdef _WIN64
+PassTimeFn g_origPassTime = nullptr;  // set by RedirectCallIn below
+#else
 PassTimeFn g_origPassTime = (PassTimeFn)0x4414C0;  // CClock::PassTime: all three sites call it
+#endif
 void __cdecl HookRespawnPassTime(uint32_t minutes) {
     g_respawning = true;
     g_origPassTime(minutes);
