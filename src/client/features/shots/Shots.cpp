@@ -125,7 +125,7 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
     bool fixed = b.weapon == 38;
     if (fixed) Call<0x723750>(&from, &to, 0.02f, 750u, (uint8_t)150);            // CBulletTraces::AddTrace
     else Call<0x726AF0>(&from, &to, (int)b.weapon, (CEntity*)rp.ped);           // CBulletTraces::AddTrace
-    CallMethod<0x4A0DE0>((void*)0xA9AE00, (CEntity*)nullptr, &from, &dir, true);  // g_fx.TriggerGunshot: the muzzle flash
+    CallMethod<0x4A0DE0>((void*)game::ResolveKey(0xA9AE00), (CEntity*)nullptr, &from, &dir, true);  // g_fx.TriggerGunshot: the muzzle flash
     if (uint64_t& told = g_gunsToldMs[rp.id]; fixed && NowMs() - told > 5000)
         LOGD("Player %d's vehicle guns fire: drawn here", rp.id);
     if (fixed) g_gunsToldMs[rp.id] = NowMs();
@@ -158,7 +158,7 @@ void StopStuckMinigun(CPed* ped, uint32_t& since) {
     LOGW("A minigun's loop went on with no shots: stopped (%s, gun %d, state %d, last fed %d ms ago)",
          ped == (CPed*)FindPlayerPed(0) ? "ours" : "a copy", ped->ActiveWeapon().type, Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7F),
          (int)(now - Field<uint32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x90)));
-    CallMethod<0x4EFCD0>((void*)0xB62CB0, (void*)((uint8_t*)ped + kAudio), (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
+    CallMethod<0x4EFCD0>((void*)game::ResolveKey(0xB62CB0), (void*)((uint8_t*)ped + kAudio), (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
     Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7D) = 0;
     Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7F) = 3;  // stopped
     since = 0;

@@ -802,10 +802,16 @@ bool SaveWorldSnapshot(std::vector<uint8_t>& out) {
     DWORD wasLen = ansi.size() < 2 || ansi[1] != ':' ? GetCurrentDirectoryW(MAX_PATH, was) : 0;
     if (wasLen) SetCurrentDirectoryW(Cfg().gameDir.c_str());
     // CGenericGameStorage::ms_SaveFileName — GenericSave writes to this path
+#ifdef _WIN64
+    char* saveName = (char*)game::binding::Symbol("?ms_ValidSaveName@CGenericGameStorage@@0PADA");
+#else
     char* saveName = (char*)0xC16DB8;
+#endif
     char backup[260];
+    if (!saveName) return false;
     memcpy(backup, saveName, sizeof(backup));
-    strcpy(saveName, ansi.c_str());
+    strncpy(saveName, ansi.c_str(), 259);
+    saveName[259] = 0;
     // GenericSave ends with CPad::UpdatePads (0x5D171F), a second update in this frame that ate the keys pressed just
     // now: the pads, the keyboard and the mouse are put back as they were (CPad::NewMouseControllerState and Old)
     const std::pair<uintptr_t, size_t> input[] = {{game::addr::Pads, 2 * sizeof(game::CPad)}, {game::addr::NewKeyState, 0x270},

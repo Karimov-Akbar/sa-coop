@@ -187,8 +187,8 @@ void __cdecl HookStartOffensiveGangWar() {
     if (!WarState()) return;  // not a district to fight for
     g_ownWar = {};
     g_ownWar.owner = Net().MyId();
-    g_ownWar.zone = (int)((Ref<uintptr_t>(0x96AB8C) - kZoneInfos) / 0x11);  // pZoneInfoToFightOver
-    int nav = (int)((Ref<uintptr_t>(0x96AB88) - 0xBA3798) / 0x20);       // pZoneToFightOver
+    g_ownWar.zone = (int)((Ref<uintptr_t>(0x96AB8C) - game::ResolveKey(kZoneInfos)) / GAME_CLASS_SIZE("CZoneInfo", 0x11));  // pZoneInfoToFightOver
+    int nav = (int)((Ref<uintptr_t>(0x96AB88) - game::ResolveKey(0xBA3798)) / GAME_CLASS_SIZE("CZone", 0x20));       // pZoneToFightOver
     uint8_t gang = (uint8_t)Ref<int32_t>(0x96AB84);
     SendTurf(TURF_START, g_ownWar.zone, [&](Writer& w) { w.U16((uint16_t)nav), w.U8(gang); });
     LOGI("Our gang war for zone %d (gang %u) starts here", g_ownWar.zone, gang);
@@ -332,7 +332,8 @@ void SendGangWar() {
     if (war == g_sentWar && flags == g_sentFlags && !(war && NowMs() - g_sentWarAt > 3000)) return;
     g_sentWar = war, g_sentFlags = flags, g_sentWarAt = NowMs();
     uintptr_t info = Ref<uintptr_t>(0x96AB8C);  // CGangWars::pZoneInfoToFightOver
-    int zone = war && info >= kZoneInfos && info < kZoneInfos + (uintptr_t)Count() * 0x11 ? (int)((info - kZoneInfos) / 0x11) : 0xFFFF;
+    uintptr_t infos = game::ResolveKey(kZoneInfos);
+    int zone = war && info >= infos && info < infos + (uintptr_t)Count() * GAME_CLASS_SIZE("CZoneInfo", 0x11) ? (int)((info - infos) / GAME_CLASS_SIZE("CZoneInfo", 0x11)) : 0xFFFF;
     Writer w(proto::G_GANG_WAR);
     w.U8(war ? 1 : 0);
     w.U8(flags);

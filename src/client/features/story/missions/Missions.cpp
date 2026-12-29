@@ -2192,7 +2192,7 @@ void GymMenuFrames(void* script, uint16_t op, const uint8_t* ip) {
 constexpr uint32_t kTorenoStars = 0x1A3C89 - 0x1A07D6;
 void TorenoStars(void* script, uint16_t op, const uint8_t* ip) {
     uint8_t& yes = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5));  // m_bCondResult, of an IF with this one condition
-    if (op != 0x010F || (uintptr_t)ip != 0xA7A6A0 + kTorenoStars || _strnicmp(ScriptLabel(script), "driv3", 8) ||
+    if (op != 0x010F || (uintptr_t)ip != (uintptr_t)(addr::ScriptSpace + (0xA7A6A0 - 0xA49960) + kTorenoStars) || _strnicmp(ScriptLabel(script), "driv3", 8) ||
         yes || MissionLocal(108))
         return;
     yes = 1;
@@ -3500,7 +3500,7 @@ StartScriptFn g_origStartScript = nullptr;
 void StartParallel();  // below
 void* __cdecl HookStartNewScript(uint8_t* ip) {
     // LOAD_AND_LAUNCH_MISSION_INTERNAL starts the mission at CTheScripts' mission block (0x4899FA, 0x489A7A): its launcher
-    if (ip == (uint8_t*)0xA7A6A0) {
+    if (ip == (uint8_t*)(addr::ScriptSpace + (0xA7A6A0 - 0xA49960))) {
         g_launcher[0] = 0;
         if (g_currentScript) memcpy(g_launcher, ScriptLabel(g_currentScript), 8);
         // a taxi job of our own in the other's: each drives its own fares (Side::parallel), before its first command
@@ -3980,9 +3980,9 @@ void TurnMarked() {
 std::vector<Marked> HostMarked() {
     std::vector<Marked> out;
     for (int i = 0; i < 20; ++i) {
-        uintptr_t e = kScriptCheckpoints + (uintptr_t)i * 8;
-        auto cp = Ref<uintptr_t>(e + 4);  // CCheckpoint*
-        if (!Ref<uint8_t>(e) || !cp) continue;
+        uintptr_t e = game::ResolveKey(kScriptCheckpoints) + (uintptr_t)i * GAME_CLASS_SIZE("script_checkpoint_struct", 8);
+        auto cp = Ref<uintptr_t>(e + GAME_FIELD_OFFSET("script_checkpoint_struct", "pCheckpoint", 4));  // CCheckpoint*
+        if (!Ref<uint8_t>(e + GAME_FIELD_OFFSET("script_checkpoint_struct", "bUsed", 0)) || !cp) continue;
         Marked m;
         m.slot = (uint8_t)i;
         m.type = Ref<uint16_t>(cp);  // the type it was made with, unless the player is in it right now (no matter here)
@@ -3993,7 +3993,7 @@ std::vector<Marked> HostMarked() {
         out.push_back(m);
     }
     for (int i = 0; i < 16; ++i) {
-        uintptr_t s = kScriptSpheres + (uintptr_t)i * GAME_CLASS_SIZE("script_sphere_struct", 0x18);
+        uintptr_t s = game::ResolveKey(kScriptSpheres) + (uintptr_t)i * GAME_CLASS_SIZE("script_sphere_struct", 0x18);
         if (!Ref<uint8_t>(s + GAME_FIELD_OFFSET("script_sphere_struct", "bUsed", 0x0))) continue;
         Marked m;
         m.slot = (uint8_t)(32 + i);
@@ -4069,7 +4069,7 @@ void HandleMarked(uint8_t from, Reader& r) {
         // the engine writes past its arrays when they are full (CTheScripts::AddScriptCheckpoint): a free slot first
         bool sphere = m.slot >= 32, room = false;
         for (int i = 0; i < (sphere ? 16 : 20) && !room; ++i)
-            room = !Ref<uint8_t>((sphere ? kScriptSpheres : kScriptCheckpoints) + (uintptr_t)i * (sphere ? 0x18 : 8));
+            room = !Ref<uint8_t>((sphere ? game::ResolveKey(kScriptSpheres) + (uintptr_t)i * GAME_CLASS_SIZE("script_sphere_struct", 0x18) : game::ResolveKey(kScriptCheckpoints) + (uintptr_t)i * GAME_CLASS_SIZE("script_checkpoint_struct", 8)));
         if (!room) continue;
         int h = -1;
         // the checkpoint keeps the direction to the point it was made to face (CCheckpoints::PlaceMarker normalises

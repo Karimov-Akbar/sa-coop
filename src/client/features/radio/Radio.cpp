@@ -34,7 +34,7 @@ constexpr uintptr_t kAudioEngine = 0xB6BC90;  // AudioEngine
 // the settings of the car this game's player rides in (tVehicleAudioSettings*): set by
 // CAEVehicleAudioEntity::TurnOnRadioForVehicle (0x4F5B20) for the driver and the passengers alike, cleared as they get out
 constexpr uintptr_t kRadioCarSettings = 0xB6B99C;
-constexpr uintptr_t kUserTracksCount = 0xB6B970 + 0x06;  // AEUserRadioTrackManager.m_nUserTracksCount
+uint16_t& UserTracksCount() { return Field<uint16_t>((const void*)game::ResolveKey(0xB6B970), GAME_FIELD_OFFSET("CAEUserRadioTrackManager", "m_nNumTracks", 0x06)); }  // AEUserRadioTrackManager.m_nNumTracks
 
 // CAERadioTrackManager
 constexpr int kMode = 0x68;             // m_nMode (eRadioTrackMode)
@@ -67,7 +67,7 @@ constexpr uint64_t kStaleMs = 10000;    // the driver's radio is not known any m
 constexpr int32_t kToleranceMs = 1000;  // a passenger this far from the driver's point starts the track again
 constexpr uint64_t kSettleMs = 5000;    // a retune of ours gets this long to start playing
 
-uint8_t* Radio() { return (uint8_t*)kRadio; }
+uint8_t* Radio() { return (uint8_t*)game::ResolveKey(kRadio); }
 template <typename T> T& Requested(int off) { return Field<T>(Radio(), kRequested + off); }
 template <typename T> T& Active(int off) { return Field<T>(Radio(), kActive + off); }
 
@@ -292,7 +292,7 @@ void PassengerUpdate() {
         g_toldUserTracks = false;
     } else if (!g_toldUserTracks) {
         g_toldUserTracks = true;
-        ui::TheChat().AddSystem(Ref<uint16_t>(kUserTracksCount)
+        ui::TheChat().AddSystem(UserTracksCount()
                                     ? TR("Водитель слушает свою музыку, поэтому у вас играет ваша.",
                                          "The driver is listening to their own music, so you hear yours.")
                                     : TR("Водитель слушает свою музыку. У вас своей музыки нет, поэтому радио "
@@ -301,7 +301,7 @@ void PassengerUpdate() {
                                          "off."));
     }
     int8_t want = s.station;
-    if (want == RADIO_USER_TRACKS && !Ref<uint16_t>(kUserTracksCount)) want = RADIO_OFF;  // no tracks of our own
+    if (want == RADIO_USER_TRACKS && !UserTracksCount()) want = RADIO_OFF;  // no tracks of our own
     int8_t mine = Requested<int8_t>(kStation);
     if (g_pending && mine == want) return;
     if (want == RADIO_OFF || want == RADIO_USER_TRACKS || s.n == 0) {

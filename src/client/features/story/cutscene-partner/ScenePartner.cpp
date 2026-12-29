@@ -106,10 +106,10 @@ constexpr uintptr_t kIkChainMan = 0xC15448;  // g_ikChainMan
 void LookAt(CPed* ped, const CVector& at) {   // IKChainManager_c::LookAt: head and upper body to a world point
     static const char kPurpose[] = "coop partner";
     CVector p = at;
-    CallMethod<0x618970, void>((void*)kIkChainMan, kPurpose, ped, (CEntity*)nullptr, 1500, -1, &p, true, 0.2f, 500, 3, true);
+    CallMethod<0x618970, void>((void*)game::ResolveKey(kIkChainMan), kPurpose, ped, (CEntity*)nullptr, 1500, -1, &p, true, 0.2f, 500, 3, true);
 }
 void StopLooking(CPed* ped) {
-    if (CallMethod<0x6181A0, bool>((void*)kIkChainMan, ped)) CallMethod<0x618280, void>((void*)kIkChainMan, ped, 400u);  // IsLooking, AbortLookAt
+    if (CallMethod<0x6181A0, bool>((void*)game::ResolveKey(kIkChainMan), ped)) CallMethod<0x618280, void>((void*)game::ResolveKey(kIkChainMan), ped, 400u);  // IsLooking, AbortLookAt
 }
 enum Face { FACE_CURIOUS = 2, FACE_CHEWING = 8 };  // eFacialExpression
 void SetFace(CPed* ped, Face f, int ms) {          // CTaskComplexFacial::SetRequest on the ped's facial task
@@ -2589,7 +2589,7 @@ void Live(CPed* ped, Held& h, const Act* a) {
         if (h.lookOn) StopLooking(ped), h.lookOn = false;
     } else if (now - h.lookedAt > 200) {  // it follows the head as it moves
         LookAt(ped, g_talk[target].head);
-        if (!h.lookOn) LOGD("Cutscene partner: look-at %s", CallMethod<0x6181A0, bool>((void*)kIkChainMan, ped) ? "on" : "refused");
+        if (!h.lookOn) LOGD("Cutscene partner: look-at %s", CallMethod<0x6181A0, bool>((void*)game::ResolveKey(kIkChainMan), ped) ? "on" : "refused");
         h.lookedAt = now, h.lookOn = true;
     }
     if (clock >= 0) {  // gum now and then: in a third of every 15 s
