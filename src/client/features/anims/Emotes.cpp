@@ -393,7 +393,7 @@ void BuildList() {
 
 void* FindTask(CPed* ped, int type) {
     void* intel = ped ? ped->Intelligence() : nullptr;
-    return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, type) : nullptr;  // CTaskManager::FindActiveTaskByType
+    return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type) : nullptr;  // CTaskManager::FindActiveTaskByType
 }
 
 // our CJ's script animation of that name, primary or the upper body's
@@ -509,7 +509,7 @@ bool Hold(CPlayerPed* me, const Prop& p, int model, const char* anim, const char
         CallMethod<0x691470>(t, (CEntity*)o, &off, p.node, (uint8_t)0x10, anim, block, 0x1 | 0x8);
     else  // ANIM_ID_NO_ANIMATION_SET, ANIM_GROUP_DEFAULT, kept when an animation ends
         CallMethod<0x6913A0>(t, (CEntity*)o, &off, p.node, (uint8_t)0x10, 191, 0, true);
-    CallMethod<0x681B60>((uint8_t*)me->Intelligence() + 4, t, 4);  // CTaskManager::SetTaskSecondary(TASK_SECONDARY_PARTIAL_ANIM)
+    CallMethod<0x681B60>(game::TaskManagerOf(me->Intelligence()), t, 4);  // CTaskManager::SetTaskSecondary(TASK_SECONDARY_PARTIAL_ANIM)
     g_held = {o, h};
     LOGI("Emote %u: %s in the %s hand", g_run.id, p.model, p.node == 5 ? "left" : "right");
     return true;

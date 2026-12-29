@@ -85,7 +85,7 @@ CEntity* Held(CPed* ped) {
     void* intel = ped ? ped->Intelligence() : nullptr;
     if (!intel) return nullptr;
     for (int type : {307, 308, 309})  // TASK_SIMPLE_HOLD_ENTITY, _PICKUP_ENTITY, _PUTDOWN_ENTITY
-        if (void* t = CallMethod<0x681740, void*>((uint8_t*)intel + 4, type)) return Field<CEntity*>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08));
+        if (void* t = CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type)) return Field<CEntity*>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08));
     return nullptr;
 }
 
@@ -116,7 +116,7 @@ void PutDown(CPed* ped) {
 }
 bool PuttingDown(CPed* ped) {  // TASK_SIMPLE_PUTDOWN_ENTITY
     void* intel = ped ? ped->Intelligence() : nullptr;
-    return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 309);
+    return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), 309);
 }
 
 // a copy lets go of the crate where it is (DROP_OBJECT: CTaskSimpleHoldEntity::DropEntity without the put down's move)
@@ -319,8 +319,8 @@ void HostScan() {
     std::vector<int> handles;
     if (HostReplicating())
         for (int i = 0; i < 75; ++i)
-            if (uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8; Ref<uint8_t>(e) == 3)  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
-                handles.push_back(Ref<int32_t>(e + 4));
+            if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3)  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
+                handles.push_back(Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)));
     // the cash bags Big Smoke's courier dropped (Courier.cpp): no mission's, the courier runs outside missions
     int bags[8];
     for (int i = 0, n = CourierObjects(bags, 8); i < n; ++i) handles.push_back(bags[i]);
@@ -1168,7 +1168,7 @@ void AnnounceScmObject(int handle) {
     game::CObject* o = game::GetObject(handle);
     if (!o || FindByObject(g_owned, o)) return;
     for (int i = 0; i < 75; ++i)  // the mission's own (a bottle of "Nines and AKs" turned by SET_OBJECT_HEADING): HostScan's
-        if (uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8; Ref<uint8_t>(e) == 3 && Ref<int32_t>(e + 4) == handle) return;
+        if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 && Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == handle) return;
     Announce(handle, o, true);
 }
 

@@ -163,7 +163,7 @@ bool IsAlive(const NetPed& np) { return np.ped && IsPedValid(np.ped) && GetPedRe
 // CTaskManager::FindActiveTaskByType: searches the active primary chain and the secondary tasks
 void* FindTask(CPed* ped, int type) {
     void* intel = ped->Intelligence();
-    return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, type) : nullptr;
+    return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type) : nullptr;
 }
 
 // a player getting in at the wheel of this vehicle here, ours or the other one's copy (its enter task's car at +0x0C):
@@ -1152,7 +1152,7 @@ static bool GoDownRope(NetPed& np, const CVector& target) {
     if (!(task = Call<0x61A5A0, void*>(0x1C))) return false;                  // CTask::operator new
     Cmd(0x0792).I(np.handle).Run();                                            // CLEAR_CHAR_TASKS_IMMEDIATELY: a fall it began
     CallMethod<0x659410>(task, (uint32_t)np.netId);                            // CTaskComplexUseSwatRope: the rope's id
-    CallMethod<0x681AF0>((uint8_t*)ped->Intelligence() + 4, task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
+    CallMethod<0x681AF0>(game::TaskManagerOf(ped->Intelligence()), task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
     np.ropeHandle = np.handle;
     np.hanging = false;
     LOGI("Mirror %04X goes down a rope from %.1f", np.netId, np.ropeTop);

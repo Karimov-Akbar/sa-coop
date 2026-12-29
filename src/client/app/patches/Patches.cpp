@@ -139,7 +139,12 @@ void __cdecl HookStartUserPause() {
 using StopRadioFn = void(__fastcall*)(void*, void*, void*, bool);
 StopRadioFn g_origMenuStopRadio = nullptr;
 void __fastcall HookMenuStopRadio(void* audio, void* edx, void* settings, bool duringPause) {
-    if (Cfg().noPauseMenu && core::IsInCoopSession() && game::Call<0x4E9800, bool>()) return;  // IsVehicleRadioActive
+#ifdef _WIN64
+    bool radioOn = game::CallMethod<0x4E9800, bool>(audio);  // CAudioEngine::IsVehicleRadioActive
+#else
+    bool radioOn = game::Call<0x4E9800, bool>();             // IsVehicleRadioActive
+#endif
+    if (Cfg().noPauseMenu && core::IsInCoopSession() && radioOn) return;
     g_origMenuStopRadio(audio, edx, settings, duringPause);
 }
 

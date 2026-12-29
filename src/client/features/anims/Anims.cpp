@@ -101,7 +101,7 @@ constexpr int TASK_COMPLEX_IN_AIR_AND_LAND = 240;
 
 void* FindTask(CPed* ped, int type) {
     void* intel = ped->Intelligence();
-    return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, type) : nullptr;  // CTaskManager::FindActiveTaskByType
+    return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type) : nullptr;  // CTaskManager::FindActiveTaskByType
 }
 
 // The activity animation the player plays now, the strongest of: one of those blocks; a script's TASK_PLAY_ANIM of any
@@ -567,7 +567,7 @@ private:
         auto event = [](void* e) { return e ? CallVirtual<1, int>(e) : -1; };  // CEvent::GetEventType
         int primary[5];
         for (int i = 0; i < 5; ++i) primary[i] = task(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasks", 0x00) + i * sizeof(void*)));  // CTaskManager::m_aPrimaryTasks
-        int simplest = task(CallMethod<0x6819D0, void*>((uint8_t*)intel + 4));             // GetSimplestActiveTask
+        int simplest = task(CallMethod<0x6819D0, void*>(game::TaskManagerOf(intel)));             // GetSimplestActiveTask
         int near = 0;
         for (auto& [id, rp] : Players::Instance().All())
             if (rp.ped && (rp.ped->GetPosition() - me->GetPosition()).Length() < 3.0f) ++near;

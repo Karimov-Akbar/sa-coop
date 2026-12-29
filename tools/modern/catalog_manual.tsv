@@ -373,3 +373,8 @@
 0x0096F050	ThePaths	# CPathFind ThePaths
 0x00C38014	?NumTrackNodes@@3PAHA	# NumTrackNodes
 0x00C38024	?pTrackNodes@@3PAPEAVCTrainNode@@A	# pTrackNodes
+0x00573330	?DoSettingsBeforeStartingAGame@CMenuManager@@QEAAXXZ	# CMenuManager::DoSettingsBeforeStartingAGame
+0x005D1380	?CheckSlotDataValid@CGenericGameStorage@@SA_NH@Z	# CGenericGameStorage::CheckSlotDataValid
+0x00B71AE0	?ms_rootDirName@CFileMgr@@0PADA	# CFileMgr::ms_rootDirName
+0x004E9800	?IsVehicleRadioActive@CAudioEngine@@QEAAEXZ	# CAudioEngine::IsVehicleRadioActive
+0x00C891A8	?gaProjectileInfo@@3PAVCProjectileInfo@@A	# gaProjectileInfo

@@ -293,9 +293,9 @@ void SendObjects() {
     std::vector<Entry> list;
     int ourCue = Local(kOurCue), theirCue = Local(kTheirCue);
     for (int i = 0; i < 75; ++i) {
-        uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8;
-        int h = Ref<int32_t>(e + 4);
-        CObject* o = Ref<uint8_t>(e) == 3 ? GetObject(h) : nullptr;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
+        uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8);
+        int h = Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4));
+        CObject* o = Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 ? GetObject(h) : nullptr;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
         if (!o || h == ourCue) continue;
         // Shown as here. The aiming line's ten small cue balls (347@, SET_OBJECT_SCALE 0.3) are made anew each frame and
         // have no model in place yet when sent: asked for one too, they went out hidden and the second player aimed

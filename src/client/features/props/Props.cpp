@@ -145,8 +145,8 @@ bool IsCopy(CObject* o);  // one of the other game's things here
 // the host's mission objects go over as such (mission-objects), with their moves
 bool MissionObject(int handle) {
     for (int i = 0; i < 75; ++i) {
-        uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8;
-        if (Ref<uint8_t>(e) == 3 && Ref<int32_t>(e + 4) == handle) return true;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
+        uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8);
+        if (Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 && Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == handle) return true;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
     }
     return false;
 }
@@ -159,7 +159,7 @@ std::vector<void*> HoldTasks(CPed* ped) {
     std::vector<void*> out;
     void* intel = ped->Intelligence();
     if (!intel) return out;
-    auto** slots = (void**)((uint8_t*)intel + 4);  // CTaskManager: 5 primary tasks, then 6 secondary ones
+    auto** slots = (void**)(game::TaskManagerOf(intel));  // CTaskManager: 5 primary tasks, then 6 secondary ones
     auto walk = [&](void* task) {
         for (; task; task = CallVirtual<2, void*>(task)) {  // CTask::GetSubTask
             int type = CallVirtual<4, int>(task);           // CTask::GetTaskType
@@ -251,7 +251,7 @@ void Scan() {
     std::vector<int32_t> activity;
     if (!(Net().IsHost() && HostReplicating()))
         for (int i = 0; i < 75; ++i)
-            if (uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8; Ref<uint8_t>(e) == 3) activity.push_back(Ref<int32_t>(e + 4));
+            if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3) activity.push_back(Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)));
 
     std::vector<std::pair<CObject*, Prop>> found;
     for (auto& [ped, who] : holders)

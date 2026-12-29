@@ -173,7 +173,7 @@ void Handle(uint8_t from, Reader& r) {
             int32_t sample = r.I32();
             if (!r.Ok() || sample < 0) return;
             // our own player on the phone: its call's lines are in these slots (the host's line is not played here)
-            if (void* intel = FindPlayerPed(0)->Intelligence(); intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 1600)) {
+            if (void* intel = FindPlayerPed(0)->Intelligence(); intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), 1600)) {
                 s = Slot{};
                 return;
             }

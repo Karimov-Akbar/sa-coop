@@ -49,13 +49,13 @@ constexpr int kHouses = 20;  // CGarages::aCarsInSafeHouse
 uint8_t TypeOf(void* g) { return Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C)); }  // CGarage::m_nType
 bool IsHideout(uint8_t t) { return (t >= 16 && t <= 18) || (t >= 24 && t <= 32) || (t >= 39 && t <= 42) || t == 45; }
 void* GarageAt(int i) {
-    return i >= 0 && i < 50 && i < Ref<int32_t>(kNumGarages) ? (void*)(kGarages + (uintptr_t)i * kGarageSize) : nullptr;
+    return i >= 0 && i < 50 && i < Ref<int32_t>(kNumGarages) ? (void*)(game::ResolveKey(kGarages) + (uintptr_t)i * GAME_CLASS_SIZE("CGarage", kGarageSize)) : nullptr;
 }
 // for the network: the host's number of it (flow::HostGarage)
-uint8_t IndexOf(void* g) { return (uint8_t)flow::HostGarage((int)(((uintptr_t)g - kGarages) / kGarageSize)); }
+uint8_t IndexOf(void* g) { return (uint8_t)flow::HostGarage((int)(((uintptr_t)g - game::ResolveKey(kGarages)) / GAME_CLASS_SIZE("CGarage", kGarageSize))); }
 std::string NameOf(void* g) { return std::string(Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44)), strnlen(Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44)), 8)); }
 uint8_t* StoreOf(void* g) {  // CGarages::FindSafeHouseIndexForGarageType
-    return (uint8_t*)(kStoredCars + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
+    return (uint8_t*)(game::ResolveKey(kStoredCars) + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
 }
 bool Inside(void* g, const CVector& p) { return CallMethod<0x448740, bool>(g, p); }  // CGarage::IsPointInsideGarage
 
@@ -301,7 +301,7 @@ bool Restorable(const uint8_t* car) {
 std::array<int8_t, kHouses> g_sentCount, g_hostCount;  // host: as sent; partner: as the host's game told; -1: not known
 void SendCount(void* g) {
     uint8_t* store = StoreOf(g);
-    int house = (int)((uintptr_t)store - kStoredCars) / 0x100;
+    int house = (int)((uintptr_t)store - game::ResolveKey(kStoredCars)) / 0x100;
     if (house < 0 || house >= kHouses) return;
     int n = 0;
     for (int k = 0; k < 4; ++k) n += RecordModel(store + k * kStoredCarSize) != 0;

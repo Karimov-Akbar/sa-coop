@@ -361,7 +361,7 @@ bool DriverAiming(CPed* ped) {
 }
 bool InDriveBy(CPed* ped) {
     void* intel = ped->Intelligence();
-    return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 1022);  // CTaskManager::FindActiveTaskByType: GANG_DRIVEBY
+    return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), 1022);  // CTaskManager::FindActiveTaskByType: GANG_DRIVEBY
 }
 bool DriverDriveBy(CPed* ped) {  // the driver processed: ours, or the other player's copy under its own pad and camera
     if (Ref<uint8_t>(game::ResolveKey(0x969130) + 73)) return ped->Weapons()[4].type && ped->Weapons()[4].ammoTotal > 0;  // the cheat on: its SMG slot
@@ -1198,7 +1198,7 @@ bool TaskWalks(CPed* ped) {
     int t = ActivePrimaryTaskType(ped);
     // a step of a script's sequence (a scene's walk to the van) lies under the sequence: its simplest active task
     void* intel = ped ? ped->Intelligence() : nullptr;
-    void* leaf = intel ? CallMethod<0x6819D0, void*>((uint8_t*)intel + 4) : nullptr;  // CTaskManager::GetSimplestActiveTask
+    void* leaf = intel ? CallMethod<0x6819D0, void*>(game::TaskManagerOf(intel)) : nullptr;  // CTaskManager::GetSimplestActiveTask
     int l = leaf ? CallVirtual<4, int>(leaf) : -1;                                    // CTask::GetTaskType
     return (t >= 900 && t < 940) || (l >= 900 && l < 940) || (ped == FindPlayerPed(0) && Ref<int32_t>(0x96A7CC) != 0);
 }
@@ -2454,7 +2454,7 @@ void Players::ApplyState(RemotePlayer& rp) {
     // A climb puts the copy on its wall's handholds by itself, a moment before or after its owner: pulled to its owner's
     // last spot meanwhile, it was dragged back over the edge it had just climbed and fell (FALL_glide) onto the top
     void* intel = ped->Intelligence();
-    if (intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 254)) rp.climbMs = NowMs();  // TASK_SIMPLE_CLIMB
+    if (intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), 254)) rp.climbMs = NowMs();  // TASK_SIMPLE_CLIMB
     bool climbing = NowMs() - rp.climbMs < 500 && dist2d < 2.0f && std::fabs(err.z) < 2.5f;
     if (!ped->AttachedTo()) rp.aboardTask = -2;
     if (CPhysical* on = ped->AttachedTo()) {
@@ -2599,7 +2599,7 @@ void Players::GroupRides(CPlayerPed* me) {
             continue;
         bool follows = false;  // TASK_COMPLEX_FOLLOW_LEADER_IN_FORMATION, _ANY_MEANS, TASK_COMPLEX_GANG_FOLLOWER
         for (int type : {913, 923, 1207})
-            follows = follows || CallMethod<0x681740, void*>((uint8_t*)p->Intelligence() + 4, type);  // FindActiveTaskByType
+            follows = follows || CallMethod<0x681740, void*>(game::TaskManagerOf(p->Intelligence()), type);  // FindActiveTaskByType
         if (!follows) continue;
         int seat = -1;
         for (int s = 0; s < v->MaxPassengers() && s < 8 && seat < 0; ++s)
@@ -2733,7 +2733,7 @@ void Players::DetectCarTasks() {
     // the enter or leave task anywhere in what it does: a script's sequence holds it under the sequence (the walk to the
     // van and in at the start of "Home Invasion"), and the other game's copy got in without the door's animation
     void* intel = me->Intelligence();
-    auto find = [intel](int t) { return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, t) : nullptr; };  // FindActiveTaskByType
+    auto find = [intel](int t) { return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), t) : nullptr; };  // FindActiveTaskByType
     void* task = nullptr;
     int type = -1;
     for (int t : {TASK_ENTER_CAR_AS_DRIVER, TASK_ENTER_CAR_AS_PASSENGER, TASK_ENTER_CAR_AS_PASSENGER_TIMED})
@@ -2921,7 +2921,7 @@ void Players::KeepApart(RemotePlayer& rp) {
 // (28.10). Put away as the task does; only that task puts model 330 in a hand.
 void Players::PutAwayStuckPhone(CPlayerPed* me) {
     if (Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "WeaponModelInHand", 0x740)) != kCellphone || Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_eStoredWeapon", 0x70C)) == 55 || !me->Intelligence() ||  // m_nSavedWeapon
-        CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, 1600))  // FindActiveTaskByType: the phone task
+        CallMethod<0x681740, void*>(game::TaskManagerOf(me->Intelligence()), 1600))  // FindActiveTaskByType: the phone task
         return;
     CallStd<0x6348F0>((CPed*)me);  // CPed__removeCellphone: the model off, the saved gun back
     LOGI("The phone stayed in hand after a call: put away");
@@ -2934,7 +2934,7 @@ bool OwnPersonWants(CVehicle* v, int seat, CPed* me) {
         if (pool->byteMap[i] < 0) continue;
         auto* p = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
         if (p == me || p->IsPlayer() || !p->Intelligence()) continue;
-        void* t = CallMethod<0x681740, void*>((uint8_t*)p->Intelligence() + 4, TASK_ENTER_CAR_AS_PASSENGER);  // FindActiveTaskByType
+        void* t = CallMethod<0x681740, void*>(game::TaskManagerOf(p->Intelligence()), TASK_ENTER_CAR_AS_PASSENGER);  // FindActiveTaskByType
         if (!t || Field<CVehicle*>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) != v) continue;  // CTaskComplexEnterCar::m_Car
         int door = Field<int32_t>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) ? Field<int32_t>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) : Field<int32_t>(t, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetSeat", 0x1C));  // m_TargetDoor, m_TargetSeat
         if (door && SeatOfTargetDoor(door) == seat) return true;
@@ -2980,7 +2980,7 @@ constexpr int TASK_CAR_DRIVE_TO_POINT = 710;
 void Players::TakeWheelForScript(CPlayerPed* me) {
     CVehicle* v = me->InVehicle() ? me->Vehicle() : nullptr;
     void* task = v && v->Driver() != me && me->Intelligence()
-                     ? CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, TASK_CAR_DRIVE_TO_POINT)  // FindActiveTaskByType
+                     ? CallMethod<0x681740, void*>(game::TaskManagerOf(me->Intelligence()), TASK_CAR_DRIVE_TO_POINT)  // FindActiveTaskByType
                      : nullptr;
     NetVehicle* nv = task && Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexCarDrive", "m_pVehicle", 0x0C)) == v ? Vehicles::Instance().Find(v) : nullptr;  // CTaskComplexCarDrive::m_Veh
     if (!nv) {
@@ -3123,7 +3123,7 @@ void Players::OnPostProcess() {
     if (me->Health() > 0.0f) {
         m_deathSent = false;
     } else if (!m_deathSent && me->Intelligence()) {
-        void* die = CallMethod<0x681740, void*>((uint8_t*)me->Intelligence() + 4, 217);  // FindActiveTaskByType: COMPLEX_DIE
+        void* die = CallMethod<0x681740, void*>(game::TaskManagerOf(me->Intelligence()), 217);  // FindActiveTaskByType: COMPLEX_DIE
         if (die && Field<int32_t>(die, GAME_FIELD_OFFSET("CTaskComplexDie", "m_animGroup", 0x10)) == 0) {
             Writer w(proto::G_PLAYER_DEATH);
             w.I16((int16_t)Field<int32_t>(die, GAME_FIELD_OFFSET("CTaskComplexDie", "m_animID", 0x14)));
@@ -3206,7 +3206,7 @@ void Players::FollowHost() {
     // It goes straight in, so not out of what
     // holds it now: a script or a scene, its turret, a jetpack, the car it is walking to. It waits for the next try.
     void* intel = me->Intelligence();
-    auto doing = [intel](int t) { return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, t); };  // FindActiveTaskByType
+    auto doing = [intel](int t) { return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), t); };  // FindActiveTaskByType
     if (me->Health() <= 0.0f || me->AttachedTo() || HasJetpack(me) || GetPad(0)->DisablePlayerControls || cam::WideScreenOn() ||
         Ref<uint8_t>(0xA444A8) /* CTheScripts::bMiniGameInProgress */ || doing(TASK_ENTER_CAR_AS_DRIVER) ||
         doing(TASK_ENTER_CAR_AS_PASSENGER) || doing(TASK_ENTER_CAR_AS_PASSENGER_TIMED))

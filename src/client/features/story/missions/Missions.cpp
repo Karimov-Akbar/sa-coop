@@ -1580,7 +1580,7 @@ void NoteHunters(CPlayerPed* me) {
     for (int i = 0; pool && i < pool->size; ++i) {
         auto* p = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
         if (pool->byteMap[i] < 0 || p->IsPlayer() || p->CreatedBy() != 2 || !p->Intelligence()) continue;  // PED_MISSION
-        void* kill = CallMethod<0x681740, void*>((uint8_t*)p->Intelligence() + 4, 1000);  // FindActiveTaskByType
+        void* kill = CallMethod<0x681740, void*>(game::TaskManagerOf(p->Intelligence()), 1000);  // FindActiveTaskByType
         if (kill && Field<CPed*>(kill, GAME_FIELD_OFFSET("CTaskComplexKillPedOnFoot", "m_pTargetPed", 0x10)) == (CPed*)me) g_hunters.push_back(GetPedRef(p));
     }
 }

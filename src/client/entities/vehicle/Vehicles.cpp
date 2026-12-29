@@ -50,7 +50,7 @@ bool ScriptHolds(CVehicle* v) {
     int h = GetVehicleRef(v);
     if (h == Ref<int32_t>(0xA447EC)) return true;
     for (int i = 0; i < 75; ++i)
-        if (Ref<uint8_t>(0xA90850 + (uintptr_t)i * 8) == 1 && Ref<int32_t>(0xA90850 + (uintptr_t)i * 8 + 4) == h) return true;
+        if (Ref<uint8_t>(game::ResolveKey(0xA90850) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8) + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 1 && Ref<int32_t>(game::ResolveKey(0xA90850) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8) + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == h) return true;
     return false;
 }
 

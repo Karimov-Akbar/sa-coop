@@ -704,7 +704,7 @@ static std::string ToAnsiPath(const std::wstring& w) {
 // The game opens its files by relative paths (CGame::Init2 reads ANIM\PED.IFP and crashes in RwStreamRead when it
 // can't): a current folder left elsewhere by a plugin or a dialog crashed every start of a game on its loading screen
 void KeepGameFolder() {
-    std::string root = (const char*)0xB71AE0;  // CFileMgr::ms_rootDirName: the folder the game started in, with '\'
+    std::string root = (const char*)game::ResolveKey(0xB71AE0);  // CFileMgr::ms_rootDirName: the folder the game started in, with '\'
     while (root.size() > 3 && root.back() == '\\') root.pop_back();
     char cur[MAX_PATH];
     DWORD n = GetCurrentDirectoryA(MAX_PATH, cur);

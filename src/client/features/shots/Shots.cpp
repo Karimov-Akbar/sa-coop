@@ -147,7 +147,7 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
 void StopStuckMinigun(CPed* ped, uint32_t& since) {
     constexpr int kAudio = 0x394;  // resolved below via CPed::m_PedWeaponAudioEntity  // CAEPedWeaponAudioEntity: the loop is on +0x7D, its state +0x7F, its last shot +0x90
     void* intel = ped->Intelligence();
-    auto task = [intel](int type) { return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, type); };  // FindActiveTaskByType
+    auto task = [intel](int type) { return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type); };  // FindActiveTaskByType
     if (!Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7D) || ped->AttachedTo() || task(1017) || task(1022)) {  // USE_GUN, GANG_DRIVEBY
         since = 0;
         return;

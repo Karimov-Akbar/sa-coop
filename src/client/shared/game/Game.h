@@ -682,6 +682,9 @@ coop::save::Room SaveRoom();
 std::vector<std::string> GarageNames();  // CGarages::aGarages, in the game's order
 // Bytes of the loaded main.scm's global variables (its first GOTO's target), 0 before one is loaded. Past them is its
 // code: an offset from the network or a world goes no further.
+inline uint8_t* TaskManagerOf(void* intelligence) {
+    return intelligence ? reinterpret_cast<uint8_t*>(intelligence) + GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) : nullptr;
+}
 inline int32_t* ScriptParams() { return reinterpret_cast<int32_t*>(ResolveKey(0xA43C78)); }  // CTheScripts::ScriptParams
 inline int32_t* StatsInt() { return reinterpret_cast<int32_t*>(ResolveKey(0xB79000)); }    // CStats::StatTypesInt
 inline float* StatsFloat() { return reinterpret_cast<float*>(ResolveKey(0xB79380)); }      // CStats::StatTypesFloat

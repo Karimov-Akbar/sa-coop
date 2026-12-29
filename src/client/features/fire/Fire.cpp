@@ -351,8 +351,8 @@ bool Thrown(int weapon) { return (weapon >= 16 && weapon <= 21) || weapon == WEA
 // without a blast
 void DropCharges(CEntity* creator, const CVector& at, float within) {
     for (int i = 0; i < 32; ++i) {
-        uintptr_t info = kProjectileInfos + (uintptr_t)i * 0x24;
-        auto* obj = Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4);
+        uintptr_t info = game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24);
+        auto* obj = Ref<CPhysical*>(game::ResolveKey(kProjectiles) + (uintptr_t)i * sizeof(void*));
         if (obj && Ref<int32_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_eProjectileType", 0x00)) == WEAPON_SATCHEL && Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) && Ref<CEntity*>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_pEntProjectileOwner", 0x04)) == creator &&
             (obj->GetPosition() - at).Length() <= within)
             Call<0x739A40, bool>(obj);  // CProjectileInfo::RemoveIfThisIsAProjectile
@@ -367,7 +367,7 @@ UseDetonatorFn g_origUseDetonator = nullptr;
 void __cdecl HookUseDetonator(CEntity* user) {
     uint32_t others = 0;
     for (int i = 0; i < 32; ++i) {
-        uintptr_t info = kProjectileInfos + (uintptr_t)i * 0x24;
+        uintptr_t info = game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24);
         if (Ref<int32_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_eProjectileType", 0x00)) == WEAPON_SATCHEL && Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) && Ref<CEntity*>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_pEntProjectileOwner", 0x04)) != user) {
             others |= 1u << i;
             Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 0;  // m_bActive: passed over this once
@@ -375,19 +375,19 @@ void __cdecl HookUseDetonator(CEntity* user) {
     }
     g_origUseDetonator(user);
     for (int i = 0; i < 32; ++i)
-        if (others & (1u << i)) Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 1;
+        if (others & (1u << i)) Ref<uint8_t>(game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 1;
 }
 
 uint32_t ActiveProjectiles() {
     uint32_t mask = 0;
     for (int i = 0; i < 32; ++i)
-        if (Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10))) mask |= 1u << i;
+        if (Ref<uint8_t>(game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10))) mask |= 1u << i;
     return mask;
 }
 CPhysical* NewProjectile(uint32_t before) {
     uint32_t added = ActiveProjectiles() & ~before;
     for (int i = 0; i < 32; ++i)
-        if (added & (1u << i)) return Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4);
+        if (added & (1u << i)) return Ref<CPhysical*>(game::ResolveKey(kProjectiles) + (uintptr_t)i * sizeof(void*));
     return nullptr;
 }
 
@@ -478,7 +478,7 @@ void HandleProjectile(uint8_t from, Reader& r) {
     // 0x738F3D), and the copy of the thrower can be deleted before the charge: a copy never looks
     if (weapon == WEAPON_SATCHEL)
         for (int i = 0; i < 32; ++i)
-            if (Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4) == obj) Ref<uint32_t>(kProjectileInfos + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_fTimeExpires", 0x0C)) = 0;
+            if (Ref<CPhysical*>(game::ResolveKey(kProjectiles) + (uintptr_t)i * sizeof(void*)) == obj) Ref<uint32_t>(game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_fTimeExpires", 0x0C)) = 0;
     LOGD("Projectile of player %d thrown (weapon %d, by %d %04X)", from, weapon, kind, id);
 }
 

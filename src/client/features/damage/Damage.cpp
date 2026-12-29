@@ -353,7 +353,7 @@ void __fastcall HookKillPedWithCar(CPed* ped, void* edx, CVehicle* car, float im
         if (driver && Players::Instance().FindByPed(driver)) {
             // With friendly fire the other player's car hits ours, but not one that lies where it was pulled out, or gets
             // up: the jacker's copy drove off at once (its owner's gas held) over our player and killed it.
-            auto busy = [&](int type) { return CallMethod<0x681740, void*>((uint8_t*)ped->Intelligence() + 4, type) != nullptr; };
+            auto busy = [&](int type) { return CallMethod<0x681740, void*>(game::TaskManagerOf(ped->Intelligence()), type) != nullptr; };
             bool down = ped->Intelligence() && (busy(823) || busy(824) || busy(825) || busy(818) || busy(821) ||  // be dragged out
                                                 busy(205) || busy(208));                                          // get up
             if (Net().FriendlyFire() && ped == FindPlayerPed(0) && !down) g_origKillWithCar(ped, edx, car, impulse, flag);
@@ -442,7 +442,7 @@ bool __fastcall HookTestForStealthKill(void* intel, void* edx, CPed* target, boo
 }
 
 void* StealthTask(CPed* ped) {  // CTaskManager::FindActiveTaskByType
-    return ped && ped->Intelligence() ? CallMethod<0x681740, void*>((uint8_t*)ped->Intelligence() + 4, TASK_SIMPLE_STEALTH_KILL) : nullptr;
+    return ped && ped->Intelligence() ? CallMethod<0x681740, void*>(game::TaskManagerOf(ped->Intelligence()), TASK_SIMPLE_STEALTH_KILL) : nullptr;
 }
 
 void SendStealth() {
@@ -477,7 +477,7 @@ void SendStealth() {
 void GiveVictimsPart(CPed* victim, CPed* attacker, int group) {
     if (void* task = Call<0x61A5A0, void*>(0x20)) {          // CTask::operator new
         CallMethod<0x6225F0>(task, false, attacker, group);   // CTaskSimpleStealthKill
-        CallMethod<0x681AF0>((uint8_t*)victim->Intelligence() + 4, task, 0, false);  // CTaskManager::SetTask
+        CallMethod<0x681AF0>(game::TaskManagerOf(victim->Intelligence()), task, 0, false);  // CTaskManager::SetTask
     }
 }
 
