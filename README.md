@@ -450,6 +450,12 @@ python tools/i18n_check.py
 files for the supported build. Layout and symbol files are generated inside this fork from the files released with
 sa_modern; the sa_modern repository is not modified.
 
+The launcher (`SA-COOP.exe`) recognises an x86-64 sa_modern folder (by its PE machine type), installs and updates
+the same package, and starts the game through `SA-COOP-x64.exe`; modern folders need no ASI loader. Windowed mode
+from `coop.ini` is applied by setting `WindowMode=windowed` in the sa_modern `sa.ini` of the configured user
+directory, and the window/device size follows `coop.ini`'s width and height. The legacy 32-bit target keeps its
+existing ASI loader and `SA-COOP.exe` launch path.
+
 ## Project layout
 
 The sources follow Feature-Sliced Design. Each of the four programs is a separate application with the layers
