@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -53,6 +54,7 @@ uint64_t g_overlays = 0;
 bool g_padActive = false;
 int16_t g_padValues[sizeof(kPadFields) / sizeof(kPadFields[0])] = {};
 bool g_init = false;
+std::map<std::string, int> g_cmdCounts;
 
 std::string Trim(std::string s) {
     while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
@@ -384,12 +386,33 @@ std::string Exec(const std::string& raw) {
     game::CPlayerPed* p = game::FindPlayerPed(0);
     int ph = p ? game::GetPedRef(p) : -1;
 
+    g_cmdCounts[cmd]++;
     if (cmd == "ping") return "{\"ok\":true,\"pong\":true}";
 #ifdef _WIN64
     if (cmd == "audio_probe") return AudioProbeJson();
 #endif
+    if (cmd == "coverage") {
+        std::ostringstream o;
+        o << "{\"ok\":true,\"frames\":" << g_frames << ",\"overlays\":" << g_overlays << ",\"commands\":{";
+        bool first = true;
+        for (auto& [k, v] : g_cmdCounts) {
+            if (!first) o << ",";
+            first = false;
+            o << "\"" << JsonEscape(k) << "\":" << v;
+        }
+        o << "}}";
+        return o.str();
+    }
+    if (cmd == "leave") { flow::Leave(); return "{\"ok\":true}"; }
+    if (cmd == "join") {
+        auto a = positional();
+        std::string host = a.size() > 0 ? a[0] : "127.0.0.1";
+        int port = a.size() > 1 ? Iarg(a[1]) : 7788;
+        flow::Join(host, (uint16_t)port, "", 0);
+        return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
+    }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help audio_probe new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage audio_probe leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);

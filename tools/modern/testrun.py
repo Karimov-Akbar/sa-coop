@@ -371,6 +371,12 @@ class TestClient:
             raise RuntimeError(f'{self.name}: state error {r}')
         return r.get('data', {})
 
+    def coverage(self) -> dict:
+        try:
+            return self.send('coverage', timeout=5.0)
+        except Exception as e:
+            return {'ok': False, 'error': repr(e)}
+
     def wait_for(self, pred, desc: str, timeout: float = 90.0, interval: float = 0.25):
         deadline = time.time() + timeout
         last = None
@@ -526,6 +532,7 @@ def run_smoke_host(args):
             c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
         raise
     finally:
+        report['coverage'] = c.coverage()
         c.stop()
         rp = write_report(run_dir, 'smoke_host', report)
         log(f'report: {rp}', run_dir / 'run.log')
@@ -654,6 +661,8 @@ def run_two_client(args):
         log(f'[two] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
         raise
     finally:
+        report['coverage_host'] = host.coverage()
+        report['coverage_partner'] = partner.coverage()
         host.stop()
         partner.stop()
         rp = write_report(run_dir, 'two_client', report)
@@ -863,6 +872,7 @@ def run_feature_host(args):
             c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
         raise
     finally:
+        report['coverage'] = c.coverage()
         c.stop()
         rp = write_report(run_dir, 'feature_host', report)
         log(f'report: {rp}', run_dir / 'run.log')
@@ -1006,9 +1016,71 @@ def run_feature_paired(args):
         log(f'[pair] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
         raise
     finally:
+        if host is not None: report['coverage_host'] = host.coverage()
+        if partner is not None: report['coverage_partner'] = partner.coverage()
         if host is not None: host.stop()
         if partner is not None: partner.stop()
         rp = write_report(run_dir, 'feature_paired', report)
+        log(f'report: {rp}', run_dir / 'run.log')
+
+
+def run_reconnect(args):
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    run_dir = RUNS_DIR / f'{stamp}_reconnect'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    kill_workspace_games()
+    host = TestClient('host', Path(args.host), Path(args.dll), Path(args.injector), run_dir)
+    partner = TestClient('partner', Path(args.partner), Path(args.dll), Path(args.injector), run_dir)
+    report = {'scenario': 'reconnect', 'stamp': stamp, 'checks': []}
+
+    def check(name, ok, detail=None):
+        report['checks'].append({'name': name, 'ok': bool(ok), 'detail': detail})
+        log(f'[reconnect] CHECK {name}: {"OK" if ok else "FAIL"}' + (f' {detail}' if detail else ''), run_dir / 'run.log')
+        if not ok:
+            raise AssertionError(f'{name}: {detail}')
+
+    try:
+        host.start(); host.wait_ping(timeout=90)
+        hs = host.wait_for(lambda st: st.get('player_ready') and st.get('in_coop'), 'host online', timeout=120)
+        partner.start(); partner.wait_ping(timeout=90)
+        ps = partner.wait_for(lambda st: st.get('online') and st.get('in_coop'), 'partner online', timeout=90)
+        host.wait_for(lambda st: st.get('peers', 0) >= 1, 'host sees partner', timeout=60)
+        partner.wait_for(lambda st: st.get('peers', 0) >= 1, 'partner sees host', timeout=60)
+        check('initial_join', hs.get('in_coop') and ps.get('online') and partner.state().get('peers', 0) >= 1,
+              {'host_peers': host.state().get('peers'), 'partner_peers': partner.state().get('peers')})
+
+        leave = partner.send('leave')
+        check('leave_command', leave.get('ok'), leave)
+        partner.wait_for(lambda st: not st.get('online') and not st.get('in_coop'), 'partner offline after leave', timeout=15)
+        host.wait_for(lambda st: st.get('peers', 0) == 0, 'host sees partner leave', timeout=30)
+        check('partner_left_cleanly', host.state().get('in_coop') and not partner.state().get('online'),
+              {'host_peers': host.state().get('peers'), 'partner_online': partner.state().get('online')})
+
+        rejoin = partner.send('join 127.0.0.1 7788')
+        check('join_command', rejoin.get('ok'), rejoin)
+        ps = partner.wait_for(lambda st: st.get('online') and st.get('in_coop') and st.get('peers', 0) >= 1,
+                              'partner reconnected', timeout=60)
+        hs = host.wait_for(lambda st: st.get('online') and st.get('in_coop') and st.get('peers', 0) >= 1,
+                           'host sees reconnected partner', timeout=30)
+        check('partner_reconnected', ps.get('online') and hs.get('peers', 0) >= 1,
+              {'host_peers': hs.get('peers'), 'partner_peers': ps.get('peers'), 'partner_id': ps.get('my_id')})
+        check('no_crash_logs', not host.crash_new() and not partner.crash_new())
+        report['ok'] = True
+    except Exception as e:
+        report['ok'] = False
+        report['error'] = repr(e)
+        for cl in (host, partner):
+            cr = crash_report_for(cl)
+            if cr:
+                report[f'{cl.name}_crash'] = cr
+                log(f'[reconnect] {cl.name} CRASH SYMBOLS: ' + '; '.join(cr.get('symbols', [])), run_dir / 'run.log')
+        log(f'[reconnect] SCENARIO FAILED: {e!r}', run_dir / 'run.log')
+        raise
+    finally:
+        report['coverage_host'] = host.coverage()
+        report['coverage_partner'] = partner.coverage()
+        host.stop(); partner.stop()
+        rp = write_report(run_dir, 'reconnect', report)
         log(f'report: {rp}', run_dir / 'run.log')
 
 
@@ -1117,6 +1189,7 @@ def run_fuzz_host(args):
             c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
         raise
     finally:
+        report['coverage'] = c.coverage()
         c.stop()
         rp = write_report(run_dir, 'fuzz_host', report)
         log(f'report: {rp}', run_dir / 'run.log')
@@ -1208,6 +1281,7 @@ def run_legacy_smoke(args):
             c.log('CRASH SYMBOLS: ' + '; '.join(report['crash'].get('symbols', [])))
         raise
     finally:
+        report['coverage'] = c.coverage()
         c.stop()
         rp = write_report(run_dir, 'legacy_smoke', report)
         log(f'report: {rp}', run_dir / 'run.log')
@@ -1215,7 +1289,7 @@ def run_legacy_smoke(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'fuzz-host', 'legacy-smoke', 'suite'])
+    ap.add_argument('scenario', choices=['smoke-host', 'two-client', 'feature-host', 'feature-paired', 'reconnect', 'fuzz-host', 'legacy-smoke', 'suite'])
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--steps', type=int, default=25)
     ap.add_argument('--strict', action='store_true')
@@ -1241,17 +1315,20 @@ def main():
             run_feature_host(args)
         elif args.scenario == 'feature-paired':
             run_feature_paired(args)
+        elif args.scenario == 'reconnect':
+            run_reconnect(args)
         elif args.scenario == 'fuzz-host':
             run_fuzz_host(args)
         elif args.scenario == 'legacy-smoke':
             run_legacy_smoke(args)
         elif args.scenario == 'suite':
-            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired'):
+            for name in ('smoke-host', 'feature-host', 'two-client', 'feature-paired', 'reconnect'):
                 print(f'=== scenario {name} ===', flush=True)
                 if name == 'smoke-host': run_smoke_host(args)
                 elif name == 'feature-host': run_feature_host(args)
                 elif name == 'two-client': run_two_client(args)
                 elif name == 'feature-paired': run_feature_paired(args)
+                elif name == 'reconnect': run_reconnect(args)
             for seed in (args.seed, args.seed + 1):
                 print(f'=== scenario fuzz-host seed={seed} ===', flush=True)
                 args.seed = seed
