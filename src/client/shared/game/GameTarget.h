@@ -49,7 +49,8 @@ bool LoadModern(const std::wstring& exePath, uintptr_t moduleBase, const std::ws
                 const std::wstring& layoutsPath, GameTarget& out);
 
 // Identifies the game this DLL is loaded into. For the modern target it reads the symbols file next to the
-// executable, hashes the executable, and loads layoutsDir + "<sha256>.txt" (the layout file shipped for that build);
+// executable, hashes the executable, and loads layoutsDir + "<sha256>.txt" (the layout file shipped for that build) or
+// <exe>.layouts.txt beside the executable (written by a build that ships its own layout metadata);
 // on a 32-bit build it falls back to the original 1.0 US signature.
 bool DetectTarget(GameTarget& out, const std::wstring& layoutsDir);
 

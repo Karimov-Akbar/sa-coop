@@ -93,6 +93,8 @@ def main():
         if 'x86-64' not in header:
             errors.append('symbols header kind is not x86-64')
     layout_path = gd / 'coop' / 'layouts' / f'{sha}.txt'
+    if not layout_path.exists() and (gd / 'gta_sa.layouts.txt').exists():
+        layout_path = gd / 'gta_sa.layouts.txt'
     layout_classes = {}
     layout_bases = {}
     layout_fields = {}

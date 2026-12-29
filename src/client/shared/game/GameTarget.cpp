@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cctype>
+#include <vector>
 
 #include "common/lib/util/Util.h"
 
@@ -22,6 +23,16 @@ std::wstring SymbolsPathFor(const std::wstring& exePath) {
     std::wstring name = slash == std::wstring::npos ? exePath : exePath.substr(slash + 1);
     if (name.size() > 4 && Lower(coop::WideToUtf8(name.substr(name.size() - 4))) == ".exe") name.resize(name.size() - 4);
     return dir + name + L".symbols.txt";
+}
+
+// A build's own layout file can sit next to its executable (sa_modern's tools/windows.py writes gta_sa.layouts.txt), so
+// a new build of the game works without adding a copy under coop\layouts first.
+std::wstring LayoutsBesideExe(const std::wstring& exePath) {
+    size_t slash = exePath.find_last_of(L"\\/");
+    std::wstring dir = slash == std::wstring::npos ? L"" : exePath.substr(0, slash + 1);
+    std::wstring name = slash == std::wstring::npos ? exePath : exePath.substr(slash + 1);
+    if (name.size() > 4 && Lower(coop::WideToUtf8(name.substr(name.size() - 4))) == ".exe") name.resize(name.size() - 4);
+    return dir + name + L".layouts.txt";
 }
 
 bool FitsProcess(const std::string& kind) {
@@ -101,13 +112,20 @@ bool DetectTarget(GameTarget& out, const std::wstring& layoutsDir) {
     if (!hashed) {
         modern.error = "cannot hash the game executable: " + hashError;
     } else {
-        std::wstring layoutsPath = layoutsDir;
-        if (!layoutsPath.empty() && layoutsPath.back() != L'\\' && layoutsPath.back() != L'/') layoutsPath += L'\\';
-        layoutsPath += coop::Utf8ToWide(Lower(hash)) + L".txt";
-        if (LoadModernWithHash(Lower(hash), moduleBase, SymbolsPathFor(exePath), layoutsPath, modern)) {
-            out = std::move(modern);
-            return true;
+        std::wstring packaged = layoutsDir;
+        if (!packaged.empty() && packaged.back() != L'\\' && packaged.back() != L'/') packaged += L'\\';
+        packaged += coop::Utf8ToWide(Lower(hash)) + L".txt";
+        std::vector<std::wstring> candidates = {packaged, LayoutsBesideExe(exePath)};
+        std::string firstError;
+        for (const auto& layoutsPath : candidates) {
+            GameTarget candidate;
+            if (LoadModernWithHash(Lower(hash), moduleBase, SymbolsPathFor(exePath), layoutsPath, candidate)) {
+                out = std::move(candidate);
+                return true;
+            }
+            if (firstError.empty()) firstError = candidate.error;
         }
+        modern.error = firstError.empty() ? modern.error : firstError;
     }
     std::string modernError = modern.error;
 #ifndef _WIN64
