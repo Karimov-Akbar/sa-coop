@@ -130,7 +130,7 @@ void FreeThing() {
         if (Field<uint8_t>(g_thing.obj, 0) == 2) {
             Call<0x74A310>(g_thing.obj);  // RpClumpDestroy, its frames with it
         } else {
-            void* frame = Field<void*>(g_thing.obj, 0x04);  // RwObject::parent
+            void* frame = Field<void*>(g_thing.obj, GAME_FIELD_OFFSET("RwObject", "parent", 0x04));  // RwObject::parent
             Call<0x749DC0>(g_thing.obj);                     // RpAtomicDestroy
             if (frame) Call<0x7F05A0>(frame);                // RwFrameDestroy
         }
@@ -201,7 +201,8 @@ bool MakeBody(Body& b, void* src) {  // a copy of that clump: a ped's, or a mode
     // the root as a ped's: its data points at a moving shift (CPed::SetModelIndex, CCutsceneObject's too), so the root
     // goes through the velocity extraction (0x4D1680). Without it an emote laid over the standing took the root's place
     // from the sum of both weights (FrameUpdateCallBackSkinned 0x4D2B90) and a sitting CJ sank twice as deep
-    Field<CVector*>(Field<void*>(c, Ref<uint32_t>(0xB5F878)), 0x0C) = &b.shift;  // CAnimBlendClumpData::m_PedPosition
+    Field<CVector*>(Field<void*>(c, Ref<uint32_t>(0xB5F878)),
+                    GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pExtractedVelocity", 0x0C)) = &b.shift;  // CAnimBlendClumpData::m_pExtractedVelocity
     b.clump = c, b.hier = h, b.from = src;
     // turned as the game turns CJ's only on a skin rigged as his: on anyone else's (a skin worn) the turn pulled the chest
     // up to the shoulders (11.11), and without the bones it writes before the bones' matrices
@@ -238,7 +239,7 @@ void FreeCamera() {
     void* frame = Field<void*>(g_cam, GAME_FIELD_OFFSET("RwObject", "parent", 0x04));  // RwObject::parent
     Call<0x804EF0>(g_cam, nullptr);
     if (frame) Call<0x7F05A0>(frame);
-    for (int at : {0x60, 0x64})
+    for (int at : {GAME_FIELD_OFFSET("RwCamera", "frameBuffer", 0x60), GAME_FIELD_OFFSET("RwCamera", "zBuffer", 0x64)})
         if (void* r = std::exchange(Field<void*>(g_cam, at), nullptr)) Call<0x7FB020>(r);
     Call<0x7EE4B0>(g_cam);
     g_cam = nullptr;
@@ -476,7 +477,7 @@ void Draw() {
         } else {
             RwMat at = m[i];
             at.pos = at.pos + at.right * g_thing.offset[0] + at.up * g_thing.offset[1] + at.at * g_thing.offset[2];
-            SetFrame(Field<void*>(thing, 0x04), at);  // the atomic's frame, the clump's
+            SetFrame(Field<void*>(thing, GAME_FIELD_OFFSET("RwObject", "parent", 0x04)), at);  // the atomic's frame, the clump's
         }
     }
 
