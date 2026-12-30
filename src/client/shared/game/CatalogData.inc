@@ -608,6 +608,7 @@
 {0x00B6EC18u, "CCamera::m_fMouseAccelVertical"},  // catalog_manual.tsv
 {0x00B6EC1Cu, "CCamera::m_fMouseAccelHorzntl"},  // catalog_manual.tsv
 {0x00B6EC2Eu, "CCamera::m_bUseMouse3rdPerson"},  // catalog_manual.tsv
+{0x00B6EC48u, "?ACQUIRED_FREEAIM_INCAR_IDLE_COUNTER@@3HA"},  // catalog_manual.tsv
 {0x00B6F028u, "?TheCamera@@3VCCamera@@A"},  // catalog_manual.tsv
 {0x00B7014Au, "?ms_Stored_nGameClockMinutes@CClock@@2EA"},  // auto
 {0x00B7014Bu, "?ms_Stored_nGameClockHours@CClock@@2EA"},  // auto

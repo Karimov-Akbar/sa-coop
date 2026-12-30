@@ -53,6 +53,7 @@ constexpr PadField kPadFields[] = {
     {"ButtonSquare", &game::CControllerState::ButtonSquare}, {"ButtonTriangle", &game::CControllerState::ButtonTriangle},
     {"ButtonCross", &game::CControllerState::ButtonCross}, {"ButtonCircle", &game::CControllerState::ButtonCircle},
     {"ShockButtonL", &game::CControllerState::ShockButtonL}, {"ShockButtonR", &game::CControllerState::ShockButtonR},
+    {"m_bVehicleMouseLook", &game::CControllerState::m_bVehicleMouseLook},
 };
 
 std::wstring g_dir;
