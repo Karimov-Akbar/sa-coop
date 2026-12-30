@@ -25,6 +25,10 @@
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
 #include "features/waypoint/Gps.h"
+#include "pages/anims-menu/AnimsMenu.h"
+#include "pages/connect-menu/ConnectMenu.h"
+#include "pages/players-menu/PlayersMenu.h"
+#include "pages/skins-menu/SkinsMenu.h"
 
 #ifdef _WIN64
 extern "C" bool CoopTestScriptArrayGuard();
@@ -357,6 +361,13 @@ std::string StateJson() {
       << ",\"peers\":" << Net().Peers().size()
       << ",\"chat_open\":" << (ui::TheChat().IsOpen() ? "true" : "false")
       << ",\"connect_menu\":" << (ConnectMenuVisible() ? "true" : "false")
+      << ",\"connect_page\":" << (ConnectMenuVisible() ? ui::TestConnectPage() : -1)
+      << ",\"players_menu\":" << (ui::IsPlayersMenuVisible() ? "true" : "false")
+      << ",\"players_gift_to\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersGiftTo() : -1)
+      << ",\"players_voice_for\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersVoiceFor() : -1)
+      << ",\"anims_menu\":" << (ui::IsAnimsMenuVisible() ? "true" : "false")
+      << ",\"skins_menu\":" << (ui::IsSkinsMenuVisible() ? "true" : "false")
+      << ",\"chat_lines\":" << ui::TheChat().TestLineCount()
       << ",\"interface_hidden\":" << (InterfaceHidden() ? "true" : "false")
       << ",\"overlay_draws\":" << g_overlays
       << ",\"renderer_ready\":" << (gfx.Ready() ? "true" : "false")
@@ -475,7 +486,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_voice anims_menu skins_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -750,6 +761,53 @@ std::string Exec(const std::string& raw) {
         bool show = !a.empty() && Iarg(a[0]) != 0;
         ShowConnectMenu(show);
         return "{\"ok\":true,\"visible\":" + std::string(ConnectMenuVisible() ? "true" : "false") + "}";
+    }
+    if (cmd == "connect_tab") {
+        std::string tab;
+        if (!kv("tab", tab)) return ErrorJson("connect_tab needs tab=");
+        if (!ConnectMenuVisible()) ShowConnectMenu(true);
+        ui::TestConnectTab(Iarg(tab));
+        return "{\"ok\":true,\"page\":" + std::to_string(ui::TestConnectPage()) + "}";
+    }
+    if (cmd == "connect_open_games") {
+        ShowConnectMenu(true);
+        ui::TestConnectOpenGames();
+        return "{\"ok\":true,\"page\":" + std::to_string(ui::TestConnectPage()) + "}";
+    }
+    if (cmd == "players_menu") {
+        auto a = positional();
+        bool show = !a.empty() && Iarg(a[0]) != 0;
+        ui::SetPlayersMenuVisible(show);
+        return "{\"ok\":true,\"visible\":" + std::string(ui::IsPlayersMenuVisible() ? "true" : "false") + "}";
+    }
+    if (cmd == "players_gift") {
+        std::string to, amount;
+        if (!kv("to", to) || !kv("amount", amount)) return ErrorJson("players_gift needs to= amount=");
+        std::wstring wa(amount.begin(), amount.end());
+        ui::TestGift((uint8_t)Iarg(to), wa);
+        return "{\"ok\":true,\"gift_to\":" + std::to_string(ui::TestPlayersGiftTo()) + "}";
+    }
+    if (cmd == "players_voice") {
+        std::string to, pct;
+        if (!kv("to", to) || !kv("pct", pct)) return ErrorJson("players_voice needs to= pct=");
+        ui::TestVoiceStrip((uint8_t)Iarg(to), Iarg(pct));
+        return "{\"ok\":true,\"voice_for\":" + std::to_string(ui::TestPlayersVoiceFor()) + "}";
+    }
+    if (cmd == "anims_menu") {
+        std::string emote;
+        if (!kv("emote", emote)) return ErrorJson("anims_menu needs emote=");
+        ui::TestAnimsMenu((uint16_t)Iarg(emote));
+        return "{\"ok\":true,\"visible\":" + std::string(ui::IsAnimsMenuVisible() ? "true" : "false") + "}";
+    }
+    if (cmd == "anims_close") {
+        ui::SetAnimsMenuVisible(false);
+        return "{\"ok\":true,\"visible\":false}";
+    }
+    if (cmd == "skins_menu") {
+        std::string item;
+        if (!kv("item", item)) return ErrorJson("skins_menu needs item=");
+        ui::TestSkinsMenu(item);
+        return "{\"ok\":true,\"visible\":" + std::string(ui::IsSkinsMenuVisible() ? "true" : "false") + "}";
     }
     if (cmd == "chat_open") { ui::TheChat().Open(); return "{\"ok\":true}"; }
     if (cmd == "chat_close") { ui::TheChat().Close(); return "{\"ok\":true}"; }

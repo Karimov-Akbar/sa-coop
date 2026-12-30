@@ -17,6 +17,9 @@ public:
     void Open();
     void Close();
     bool IsOpen() const { return m_open; }
+#ifdef COOP_TESTBOT
+    int TestLineCount() const { return (int)m_lines.size(); }
+#endif
 
     // Feeds per-frame input while open. Returns true if the chat should close.
     void ProcessInput();

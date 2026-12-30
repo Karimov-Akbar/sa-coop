@@ -17,5 +17,10 @@ bool OpenInviteLink(const std::string& text);
 bool ConnectMenuKey(int vk);
 void ProcessConnectMenu();  // per frame, before rendering
 void RenderConnectMenu();
+#ifdef COOP_TESTBOT
+int TestConnectPage();          // 0 join form, 1 host form, 2 keys page, 3 open games, 4 session/busy
+void TestConnectTab(int tab);   // 0 join, 1 host
+void TestConnectOpenGames();
+#endif
 
 }  // namespace coop::ui

@@ -212,6 +212,11 @@ void TestVoiceStrip(uint8_t of, int percent) {
     if (percent >= 0) SetVoiceVolumeOf(Net().PeerName(of), percent);
 }
 
+#ifdef COOP_TESTBOT
+int TestPlayersGiftTo() { return g_giveTo == 0xFF ? -1 : (int)g_giveTo; }
+int TestPlayersVoiceFor() { return g_mixFor == 0xFF ? -1 : (int)g_mixFor; }
+#endif
+
 void TogglePlayersMenu() {
     if (g_visible) return SetPlayersMenuVisible(false);
     if (Net().Online() && core::IsPlayerReady() && !game::MenuActive() && !core::ConnectMenuVisible()) SetPlayersMenuVisible(true);

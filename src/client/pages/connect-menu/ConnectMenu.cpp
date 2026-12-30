@@ -243,6 +243,21 @@ void ProcessConnectMenu() {
     if (g_visible && NowMs() - g_slotsTime > 3000) RefreshSlots();
 }
 
+#ifdef COOP_TESTBOT
+int TestConnectPage() {
+    if (g_keysPage) return 2;
+    if (g_gamesPage) return 3;
+    if (Net().Online() || flow::GetPhase() != flow::Phase::Idle) return 4;
+    return g_tab ? 1 : 0;
+}
+void TestConnectTab(int tab) {
+    g_tab = tab ? 1 : 0;
+    g_formError.clear();
+    RefreshSlots();
+}
+void TestConnectOpenGames() { ShowOpenGames(); }
+#endif
+
 void RenderConnectMenu() {
     if (!g_visible) return;
     auto& g = Gfx();

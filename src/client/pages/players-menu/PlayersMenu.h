@@ -17,5 +17,9 @@ bool ClosePlayersMenuStrip();
 void TestGift(uint8_t to, const std::wstring& amount);
 // the window open with that player's voice strip, its volume set (none: below 0)
 void TestVoiceStrip(uint8_t of, int percent);
+#ifdef COOP_TESTBOT
+int TestPlayersGiftTo();
+int TestPlayersVoiceFor();
+#endif
 
 }  // namespace coop::ui
