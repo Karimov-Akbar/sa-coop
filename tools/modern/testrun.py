@@ -960,6 +960,13 @@ def run_feature_paired(args):
         rc = remote_of(ps, 0)
         check('health_sync', rc is not None and 60 <= rc.get('health', 0) <= 95, rc.get('health') if rc else None)
 
+        # A remote weapon draws the weapon icon from its model's TXD (TxdDef.pTxd at the x64 stride): joining a server
+        # with a host holding a weapon used to crash in RwTexDictionaryFindHashNamedTexture.
+        host.send('give_weapon 22 100'); host.send('select_weapon 22')
+        time.sleep(2.0)
+        check('host_weapon_icon_no_crash', host.alive and partner.alive and not host.crash_new() and not partner.crash_new())
+        host.send('select_weapon 0')
+
         # Vehicle spawned on the host appears as a copy on the partner near the same spot.
         hx, hy, hz = h1['x'] + 4.0, h1['y'], 13.5
         v = host.send(f'spawn_vehicle 411 {hx} {hy} {hz} 0', timeout=15.0)

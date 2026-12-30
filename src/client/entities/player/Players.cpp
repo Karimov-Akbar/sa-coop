@@ -823,7 +823,9 @@ void DrawWeaponIcon(int weapon, float x, float y, float w, float h, uint8_t alph
         auto* txds = Ref<CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool
         int slot = mi ? Field<int16_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) : -1;  // m_nTxdIndex
         if (!txds || slot < 0 || slot >= txds->size || txds->byteMap[slot] < 0) return;
-        void* dict = Ref<void*>((uintptr_t)txds->objects + (uintptr_t)slot * 0xC);  // TxdDef::m_pRwDictionary
+        void* dict = txds ? Ref<void*>((uintptr_t)txds->objects + (uintptr_t)slot * GAME_CLASS_SIZE("TxdDef", 0xC) +
+                                       GAME_FIELD_OFFSET("TxdDef", "pTxd", 0x0))  // TxdDef::m_pRwDictionary
+                           : nullptr;
         uint32_t key = Call<0x53CF70, uint32_t>(Field<uint32_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_hashKey", 0x04)), "ICON");  // CKeyGen::AppendStringToKey
         if (dict) sprite.texture = Call<0x734E50, void*>(dict, key);               // RwTexDictionaryFindHashNamedTexture
     }

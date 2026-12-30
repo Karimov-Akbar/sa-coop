@@ -431,7 +431,8 @@ void* __cdecl HookTxdTexture(void* dst, int txd, uint32_t nextKey, int* nextTxd)
         game::Call<0x40EA10>(true);  // CStreaming::LoadAllRequestedModels, as the game's own does first
         auto* txds = game::Ref<game::CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool
         bool there = txds && txd >= 0 && txd < txds->size && txds->byteMap[txd] >= 0 &&
-                     game::Ref<void*>((uintptr_t)txds->objects + (uintptr_t)txd * 0xC);  // TxdDef::m_pRwDictionary
+                     game::Ref<void*>((uintptr_t)txds->objects + (uintptr_t)txd * GAME_CLASS_SIZE("TxdDef", 0xC) +
+                                      GAME_FIELD_OFFSET("TxdDef", "pTxd", 0x0));  // TxdDef::m_pRwDictionary
         if (!there) {
             static int told = 0;
             if (told++ < 5) LOGW("A clothing texture of the player did not load (TXD slot %d): left out (the game would have crashed)", txd);
@@ -480,7 +481,8 @@ void __cdecl HookConstructPedModel(uint32_t model, void* clothes, const void* ol
     auto* txds = game::Ref<game::CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool
     int slot = mi ? game::Field<int16_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) : -1;   // m_nTxdIndex
     void* dict = txds && slot >= 0 && slot < txds->size && txds->byteMap[slot] >= 0
-                     ? game::Ref<void*>((uintptr_t)txds->objects + (uintptr_t)slot * 0xC)  // TxdDef::m_pRwDictionary
+                     ? game::Ref<void*>((uintptr_t)txds->objects + (uintptr_t)slot * GAME_CLASS_SIZE("TxdDef", 0xC) +
+                                        GAME_FIELD_OFFSET("TxdDef", "pTxd", 0x0))  // TxdDef::m_pRwDictionary
                      : nullptr;
     if (!dict) {
         static bool told = false;

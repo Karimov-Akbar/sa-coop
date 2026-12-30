@@ -75,7 +75,7 @@ std::wstring PathOf(const std::string& key) {
 }
 std::string NameOf(const std::string& key) { return key.substr(key.find('/') + 1); }  // npos + 1: all of it
 
-void*& InfoSlot(int model) { return Ref<void*>(ModelInfoTable() + (uintptr_t)model * 4); }
+void*& InfoSlot(int model) { return Ref<void*>(ModelInfoTable() + (uintptr_t)model * sizeof(void*)); }
 
 
 std::string Lower(std::wstring w) {
@@ -187,9 +187,9 @@ int FreeModel() {
 }
 
 bool TxdRoom() {
-    auto* pool = Ref<uint8_t*>(0xC8800C);  // CTxdStore::ms_pTxdPool: New() of a full one gives null, AddTxdSlot writes to it
-    auto* flags = pool ? Field<uint8_t*>(pool, 4) : nullptr;
-    int n = pool ? Field<int32_t>(pool, 8) : 0;
+    auto* pool = Ref<CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool: New() of a full one gives null, AddTxdSlot writes to it
+    auto* flags = pool ? pool->byteMap : nullptr;
+    int n = pool ? pool->size : 0;
     for (int i = 0; flags && i < n; ++i)
         if (flags[i] & 0x80) return true;
     return false;
