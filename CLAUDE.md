@@ -8,3 +8,5 @@
 - **Verify with real runs.** Quote actual check output; mark anything not directly observed as unverified and name what would prove it. Never touch the user's original game folder or saves; tests use isolated test directories and restore configs.
 - **Protect and clean the environment.** Kill launched processes in `finally`; after a batch, `tasklist` must match only the still-active tasks (normally zero), respecting the user's instance limit and memory.
 - **Keep a living adaptive roadmap.** Update priorities when new failures or discoveries appear instead of sticking to a stale linear plan.
+- **Timeout units and hard cap (incident 2026-12-31).** Tool/bash timeouts are in **seconds** in this environment; a number like `180000` means ~50 hours. Never pass large raw numbers. Cap ordinary commands at 120 s (maximum 180 s), streamed/parallel jobs at <=5 minutes with per-lane timeouts, and verify no child processes remain. An accidental hours-long timeout is an incident: kill/verify children, log it, and fix the helper.
+
