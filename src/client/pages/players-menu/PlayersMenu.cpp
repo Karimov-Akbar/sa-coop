@@ -213,8 +213,25 @@ void TestVoiceStrip(uint8_t of, int percent) {
 }
 
 #ifdef COOP_TESTBOT
+bool TestGiveMoney(uint8_t to, const std::wstring& amount) {
+    if (!g_visible) TogglePlayersMenu();
+    if (!g_visible) return false;
+    g_giveTo = to, g_giveGun = false, g_amount = amount, g_mixFor = 0xFF;
+    Submit();
+    return g_giveTo == 0xFF;
+}
+
+bool TestGiveWeapon(uint8_t to, int gun, const std::wstring& amount) {
+    if (!g_visible) TogglePlayersMenu();
+    if (!g_visible) return false;
+    g_giveTo = to, g_giveGun = true, g_gun = gun, g_amount = amount, g_mixFor = 0xFF;
+    Submit();
+    return g_giveTo == 0xFF;
+}
+
 int TestPlayersGiftTo() { return g_giveTo == 0xFF ? -1 : (int)g_giveTo; }
 int TestPlayersVoiceFor() { return g_mixFor == 0xFF ? -1 : (int)g_mixFor; }
+int TestPlayersVoicePct() { return g_mixFor == 0xFF ? -1 : VoiceVolumeOf(Net().PeerName(g_mixFor)); }
 #endif
 
 void TogglePlayersMenu() {

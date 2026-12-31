@@ -365,6 +365,7 @@ std::string StateJson() {
       << ",\"players_menu\":" << (ui::IsPlayersMenuVisible() ? "true" : "false")
       << ",\"players_gift_to\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersGiftTo() : -1)
       << ",\"players_voice_for\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersVoiceFor() : -1)
+      << ",\"players_voice_pct\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersVoicePct() : -1)
       << ",\"anims_menu\":" << (ui::IsAnimsMenuVisible() ? "true" : "false")
       << ",\"skins_menu\":" << (ui::IsSkinsMenuVisible() ? "true" : "false")
       << ",\"chat_lines\":" << ui::TheChat().TestLineCount()
@@ -486,7 +487,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_voice anims_menu skins_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu skins_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -677,6 +678,11 @@ std::string Exec(const std::string& raw) {
         if (p && !a.empty()) game::script::Cmd(0x0223).I(ph).I(Iarg(a[0])).Run();  // SET_CHAR_HEALTH
         return "{\"ok\":true}";
     }
+    if (cmd == "add_money") {
+        auto a = positional();
+        if (!a.empty()) game::script::Cmd(0x0109).I(0).I(Iarg(a[0])).Run();  // ADD_SCORE
+        return "{\"ok\":true}";
+    }
     if (cmd == "set_heading") {
         auto a = positional();
         if (p && !a.empty()) game::script::Cmd(0x0173).I(ph).F(Farg(a[0])).Run();  // SET_CHAR_HEADING (degrees)
@@ -786,6 +792,20 @@ std::string Exec(const std::string& raw) {
         std::wstring wa(amount.begin(), amount.end());
         ui::TestGift((uint8_t)Iarg(to), wa);
         return "{\"ok\":true,\"gift_to\":" + std::to_string(ui::TestPlayersGiftTo()) + "}";
+    }
+    if (cmd == "players_give_money") {
+        std::string to, amount;
+        if (!kv("to", to) || !kv("amount", amount)) return ErrorJson("players_give_money needs to= amount=");
+        std::wstring wa(amount.begin(), amount.end());
+        bool ok = ui::TestGiveMoney((uint8_t)Iarg(to), wa);
+        return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
+    }
+    if (cmd == "players_give_weapon") {
+        std::string to, gun, amount;
+        if (!kv("to", to) || !kv("gun", gun) || !kv("amount", amount)) return ErrorJson("players_give_weapon needs to= gun= amount=");
+        std::wstring wa(amount.begin(), amount.end());
+        bool ok = ui::TestGiveWeapon((uint8_t)Iarg(to), Iarg(gun), wa);
+        return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
     }
     if (cmd == "players_voice") {
         std::string to, pct;
