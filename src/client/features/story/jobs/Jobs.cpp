@@ -55,13 +55,11 @@ bool Within(const CVector& a, const CVector& b, float x, float y, float z) {
 
 // AMBULAN's patients the other player's ambulance came for: the patient, the copy of that ambulance here
 std::map<int, int> g_taken;
-bool g_seatsOfTheirs = false;  // a patient was just called to theirs: the seat count the script asks next is of that one
 
 int Ambulance(uint16_t op, CPlayerPed* me, CPed* helper) {
     int my = GetPedRef(me), patient = Local(kPatient);
     CVehicle* theirs = CarOf(helper);
     if (op == 0x0106 && Int(0) == my) {  // LOCATE_CHAR_IN_CAR_CHAR_3D $PLAYER patient: 50 m wakes it, 10 m calls it in
-        g_seatsOfTheirs = false;
         CPed* who = GetPed(Int(1));
         if (!who) return -1;
         float x = Float(2), y = Float(3), z = Float(4);
@@ -80,7 +78,6 @@ int Ambulance(uint16_t op, CPlayerPed* me, CPed* helper) {
             LOGI("Joint ambulance: patient %d goes to the other player's ambulance", patient);
         }
         g_taken[patient] = GetVehicleRef(theirs);
-        g_seatsOfTheirs = true;
         return 1;
     }
     auto it = g_taken.find(patient);
@@ -98,9 +95,10 @@ int Ambulance(uint16_t op, CPlayerPed* me, CPed* helper) {
     return -1;
 }
 
-// The ambulance variable (34@) of the command, set to theirs: GET_(MAXIMUM_)NUMBER_OF_PASSENGERS right after the patient
-// was called (is there room for it) and TASK_ENTER_CAR_AS_PASSENGER of that patient. A task given again after the
-// script's own would be a second script event of the frame for the patient, and which one wins is not certain.
+// The ambulance variable (34@) of the command, set to theirs while the patient stands called in to theirs (g_taken):
+// GET_(MAXIMUM_)NUMBER_OF_PASSENGERS of that ambulance (is there room for the patient) and TASK_ENTER_CAR_AS_PASSENGER
+// of that patient, looked up anew on every command. A task given again after the script's own would be a second script
+// event of the frame for the patient, and which one wins is not certain.
 int32_t* AmbulanceBefore(uint16_t op, const uint8_t* ip, CPed* helper) {
     bool seats = op == 0x01E9 || op == 0x01EA;
     if (!seats && op != 0x05CA) return nullptr;
@@ -108,11 +106,7 @@ int32_t* AmbulanceBefore(uint16_t op, const uint8_t* ip, CPed* helper) {
     auto it = g_taken.find(patient);
     CVehicle* car = it != g_taken.end() ? GetVehicle(it->second) : nullptr;
     const uint8_t* arg = ip + 2;
-    if (seats) {
-        bool asked = g_seatsOfTheirs;
-        if (op == 0x01EA) g_seatsOfTheirs = false;  // the second of the pair
-        if (!asked) return nullptr;
-    } else {
+    if (!seats) {  // TASK_ENTER_CAR_AS_PASSENGER: its first argument is the patient
         int32_t who = -1;
         if (!game::script::ArgValue(arg, who) || who != patient) return nullptr;
         arg = game::script::NextArg(arg);
