@@ -102,6 +102,15 @@ std::string Narrow(const std::wstring& w) {
     return s;
 }
 
+std::string Utf8(const std::wstring& w) {
+    if (w.empty()) return {};
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (n <= 1) return {};
+    std::string s(n - 1, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr);
+    return s;
+}
+
 bool ReadFileAll(const std::wstring& path, std::string& out) {
     FILE* f = _wfopen(path.c_str(), L"rb");
     if (!f) return false;
@@ -373,6 +382,8 @@ std::string StateJson() {
       << ",\"anims_menu\":" << (ui::IsAnimsMenuVisible() ? "true" : "false")
       << ",\"skins_menu\":" << (ui::IsSkinsMenuVisible() ? "true" : "false")
       << ",\"chat_lines\":" << ui::TheChat().TestLineCount()
+      << ",\"chat_last\":\"" << JsonEscape(Utf8(ui::TheChat().TestLastLine())) << "\""
+      << ",\"chat_last_color\":" << (unsigned)ui::TheChat().TestLastColor()
       << ",\"side_leading\":" << (coop::SideLeading() ? "true" : "false")
       << ",\"side_leader\":" << (int)coop::SideLeader()
       << ",\"side_call_open\":" << (coop::SideCallOpen() ? "true" : "false")
@@ -515,7 +526,7 @@ std::string Exec(const std::string& raw) {
         coop::SideCallWithdraw();
         return "{\"ok\":true}";
     }
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_wear chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -732,6 +743,36 @@ std::string Exec(const std::string& raw) {
           << ",\"health\":" << q->Health() << ",\"state\":" << (int)q->PedState() << ",\"area\":" << (int)q->AreaCode() << "}}";
         return o.str();
     }
+    if (cmd == "radio_type") {
+        auto a = positional(); if (a.size() < 2) return ErrorJson("radio_type needs handle type");
+        game::CVehicle* v = game::GetVehicle(Iarg(a[0]));
+        if (!v || !game::IsVehicleValid(v)) return ErrorJson("no such vehicle");
+        uintptr_t audio = (uintptr_t)v + GAME_FIELD_OFFSET("CVehicle", "m_VehicleAudioEntity", 400) +
+                          GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_VehicleAudioSetting", 148);
+        int off = GAME_FIELD_OFFSET("tVehicleAudioSettings", "RadioType", 27);
+        int old = game::Field<uint8_t>((void*)audio, off);
+        game::Field<uint8_t>((void*)audio, off) = (uint8_t)Iarg(a[1]);
+        return std::string("{\"ok\":true,\"old\":") + std::to_string(old) + ",\"now\":" + std::to_string((int)game::Field<uint8_t>((void*)audio, off)) + "}";
+    }
+    if (cmd == "occupants") {
+        auto a = positional(); if (a.empty()) return ErrorJson("occupants needs handle");
+        game::CVehicle* v = game::GetVehicle(Iarg(a[0]));
+        if (!v || !game::IsVehicleValid(v)) return ErrorJson("no such vehicle");
+        auto pedObj = [&](game::CPed* pd) {
+            std::ostringstream q;
+            if (!pd) { q << "null"; return q.str(); }
+            q << "{\"ptr\":\"" << [&]{ char pb[32]; snprintf(pb,sizeof pb,"0x%llX",(unsigned long long)(uintptr_t)pd); return std::string(pb); }()
+              << "\",\"handle\":" << game::GetPedRef(pd) << ",\"model\":" << (int)pd->ModelIndex()
+              << ",\"type\":" << (int)pd->PedType() << ",\"intel\":" << (pd->Intelligence() ? "true" : "false")
+              << ",\"state\":" << (int)pd->PedState() << ",\"in_vehicle\":" << (pd->InVehicle() ? "true" : "false") << "}";
+            return q.str();
+        };
+        std::ostringstream o;
+        o << "{\"ok\":true,\"driver\":" << pedObj(v->Driver()) << ",\"passengers\":[";
+        for (int i = 0; i < 8; ++i) { if (i) o << ","; o << pedObj(v->Passengers()[i]); }
+        o << "]}";
+        return o.str();
+    }
     if (cmd == "vehicle_info") {
         auto a = positional();
         int h = a.empty() ? -1 : Iarg(a[0]);
@@ -856,6 +897,45 @@ std::string Exec(const std::string& raw) {
         if (!kv("emote", emote)) return ErrorJson("anims_play needs emote=");
         bool ok = ui::TestPlayEmote((uint16_t)Iarg(emote));
         return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
+    }
+    if (cmd == "skins_toggle") {
+        bool handled = OnKeyDown(VK_F4, false);
+        return std::string("{\"ok\":true,\"handled\":") + (handled ? "true" : "false") +
+               ",\"visible\":" + (ui::IsSkinsMenuVisible() ? "true" : "false") + "}";
+    }
+    if (cmd == "radio_probe") {
+        constexpr uintptr_t kRadio = 0x8CB6F8, kRadioCarSettings = 0xB6B99C, kUserTracksObj = 0xB6B970;
+        uint8_t* r = (uint8_t*)game::ResolveKey(kRadio);
+        int req = r ? (int)game::Field<int8_t>(r, 0x88 + 0x25) : -1;
+        int act = r ? (int)game::Field<int8_t>(r, 0xC4 + 0x25) : -1;
+        int mode = r ? game::Field<int32_t>(r, 0x68) : -1;
+        uint8_t* settings = game::Ref<uint8_t*>(kRadioCarSettings);
+        bool carRadio = settings && settings[0x1B] == 0;
+        uint16_t numTracks = (uint16_t)game::Field<uint16_t>((const void*)game::ResolveKey(kUserTracksObj),
+                                                             GAME_FIELD_OFFSET("CAEUserRadioTrackManager", "m_nNumTracks", 0x06));
+        std::ostringstream o;
+        o << "{\"ok\":true,\"requested_station\":" << req << ",\"active_station\":" << act
+          << ",\"mode\":" << mode << ",\"car_radio\":" << (carRadio ? "true" : "false")
+          << ",\"user_tracks\":" << numTracks << "}";
+        return o.str();
+    }
+    if (cmd == "warp_passenger") {
+        auto a = positional(); if (!p || a.empty()) return ErrorJson("warp_passenger needs handle [seat]");
+        int h = Iarg(a[0]); int seat = a.size() > 1 ? Iarg(a[1]) : 0;
+        game::script::Cmd(0x0430).I(ph).I(h).I(seat).Run();  // WARP_CHAR_INTO_CAR_AS_PASSENGER
+        return std::string("{\"ok\":true,\"vehicle\":") + std::to_string(h) + ",\"seat\":" + std::to_string(seat) + "}";
+    }
+    if (cmd == "try_passenger") {
+        if (!p) return ErrorJson("no player");
+        Players::Instance().TryEnterAsPassenger();
+        return "{\"ok\":true}";
+    }
+    if (cmd == "enter_passenger") {
+        auto a = positional();
+        if (!p || ph < 0 || a.empty()) return ErrorJson("enter_passenger needs vehicle handle [seat]");
+        int h = Iarg(a[0]); int seat = a.size() > 1 ? Iarg(a[1]) : 1;
+        game::script::Cmd(0x05CA).I(ph).I(h).I(10000).I(seat).Run();  // TASK_ENTER_CAR_AS_PASSENGER
+        return std::string("{\"ok\":true,\"vehicle\":") + std::to_string(h) + ",\"seat\":" + std::to_string(seat) + "}";
     }
     if (cmd == "skins_menu") {
         std::string item;

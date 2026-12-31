@@ -124,7 +124,10 @@ void SetVehicleMatrix(CVehicle* v, const CVector& pos, const Quat& q) {
     CallMethod<0x446F90>(v);  // CEntity::UpdateRW
     CallMethod<0x532B00>(v);  // CEntity::UpdateRwFrame
 }
-constexpr int kDamageManager = 0x5A0, kBikeTyres = 0x65C;  // CAutomobile::m_damageManager, CBike::m_nWheelStatus
+// CAutomobile::Damage, CBike::m_nWheelStatus: the 32-bit layout's offsets, the running build's on x86-64 (0x5A0 is
+// CVehicle::pPassengers there: writing the owner's damage over it put the owner's pointer bytes into the copy's seats)
+int DamageManagerOffset() { return GAME_FIELD_OFFSET("CAutomobile", "Damage", 0x5A0); }
+int BikeTyresOffset() { return GAME_FIELD_OFFSET("CBike", "m_nWheelStatus", 0x65C); }
 
 bool HasDamageManager(CVehicle* v) {  // CAutomobile and its subclasses
     switch (v->VehicleSubClass()) {
@@ -149,7 +152,7 @@ void SetupDamageAfterLoad(CVehicle* v) {  // of the exact class
 // lost since the last rebuild falls once; the ones lost before are only hidden: the spawn gives up with 150 temporary
 // objects about (CObject::nNoTempObjects).
 void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
-    uint8_t* dm = (uint8_t*)v + kDamageManager + 4;
+    uint8_t* dm = (uint8_t*)v + DamageManagerOffset() + 4;
     if (!memcmp(dm, damage, sizeof(damage))) return;
     uint8_t fresh[20];  // the new state with what the copy had lost already left on
     memcpy(fresh, damage, sizeof(fresh));
@@ -174,8 +177,8 @@ void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
 
 VehicleLook CaptureLook(CVehicle* v) {
     VehicleLook l;
-    if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + kDamageManager + 4, sizeof(l.damage));
-    if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy(l.bikeTyres, (uint8_t*)v + kBikeTyres, 2);
+    if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + DamageManagerOffset() + 4, sizeof(l.damage));
+    if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy(l.bikeTyres, (uint8_t*)v + BikeTyresOffset(), 2);
     memcpy(l.colors, v->Colors(), 4);
     memcpy(l.upgrades, v->Upgrades(), sizeof(l.upgrades));
     l.lock = (uint8_t)v->DoorLock();
@@ -464,7 +467,7 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
         ApplyDamage(v, nv.look.damage);
         memcpy(nv.damageShown, nv.look.damage, sizeof(nv.damageShown));
         nv.damageOn = v;
-    } else if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy((uint8_t*)v + kBikeTyres, nv.look.bikeTyres, 2);
+    } else if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy((uint8_t*)v + BikeTyresOffset(), nv.look.bikeTyres, 2);
     // the lock it had when it became known stayed: a mission car locked then held the partner who got in, after the
     // mission it was opened only in the owner's game (the Savanna of "Cesar Vialpando"); same rule as at the spawn
     v->DoorLock() = nv.look.lock == 2 && !nv.script ? 1 : nv.look.lock;
