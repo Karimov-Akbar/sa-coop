@@ -15,8 +15,10 @@
 
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
+#include "entities/mission/Mission.h"
 #include "entities/player/Players.h"
 #include "entities/session/Flow.h"
+#include "features/story/missions/Missions.h"
 #include "shared/api/net-session/Session.h"
 #include "shared/config/Config.h"
 #include "shared/game/Game.h"
@@ -371,6 +373,10 @@ std::string StateJson() {
       << ",\"anims_menu\":" << (ui::IsAnimsMenuVisible() ? "true" : "false")
       << ",\"skins_menu\":" << (ui::IsSkinsMenuVisible() ? "true" : "false")
       << ",\"chat_lines\":" << ui::TheChat().TestLineCount()
+      << ",\"side_leading\":" << (coop::SideLeading() ? "true" : "false")
+      << ",\"side_leader\":" << (int)coop::SideLeader()
+      << ",\"side_call_open\":" << (coop::SideCallOpen() ? "true" : "false")
+      << ",\"side_call_text\":\"" << JsonEscape([&]{ std::string h; return coop::SideCallText(h); }()) << "\""
       << ",\"interface_hidden\":" << (InterfaceHidden() ? "true" : "false")
       << ",\"overlay_draws\":" << g_overlays
       << ",\"renderer_ready\":" << (gfx.Ready() ? "true" : "false")
@@ -491,7 +497,25 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_wear chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "script_global") {
+        std::string ix, val;
+        if (!kv("index", ix)) return ErrorJson("script_global needs index=");
+        int g = Iarg(ix);
+        uintptr_t addr = (uintptr_t)game::addr::ScriptSpace + (uintptr_t)(g * 4);
+        if (kv("value", val)) game::Ref<int32_t>(addr) = Iarg(val);
+        return "{\"ok\":true,\"value\":" + std::to_string(game::Ref<int32_t>(addr)) + "}";
+    }
+    if (cmd == "side_call") {
+        std::string yes;
+        bool ans = !kv("yes", yes) || Iarg(yes) != 0;
+        bool r = coop::SideCallKey(ans);
+        return std::string("{\"ok\":true,\"answered\":") + (r ? "true" : "false") + "}";
+    }
+    if (cmd == "side_call_withdraw") {
+        coop::SideCallWithdraw();
+        return "{\"ok\":true}";
+    }
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_wear chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
