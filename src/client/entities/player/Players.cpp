@@ -848,8 +848,9 @@ void DrawWantedStars(int level, float right, float midY, uint8_t alpha) {
     Call<0x7195B0>(true);                  // CFont::SetProportional
     Call<0x719490>(0);                     // CFont::SetFontStyle: FONT_GOTHIC
     Call<0x719590>(1);                     // CFont::SetOutlinePosition
-    Call<0x719510>(CRGBA{0, 0, 0, alpha});  // CFont::SetDropColor
-    Call<0x719430>(gold);                  // CFont::SetColor
+    CRGBA drop{0, 0, 0, alpha};
+    Call<0x719510>((const void*)&drop);  // CFont::SetDropColor: CRGBA passed by reference (x64 needs an address)
+    Call<0x719430>((const void*)&gold);  // CFont::SetColor: CRGBA passed by reference
     char text[8] = {}, gxt[8] = {};
     memset(text, ']', (size_t)std::min(level, 6));
     Call<0x718600>((const char*)text, gxt);              // AsciiToGxtChar

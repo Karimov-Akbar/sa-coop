@@ -168,10 +168,21 @@ VehicleState VehicleState::Capture(game::CVehicle* v) {
     } else if (type == game::VEHICLE_TYPE_HELI) {
         // a script's (CREATE_SEARCHLIGHT_ON_VEHICLE, the police helicopter of "Reuniting the Families"): not the
         // helicopter's own, so the other games showed none (23.12)
-        for (uintptr_t l = 0xA94D68; l < 0xA94D68 + 8 * 0x7C; l += 0x7C) {  // CTheScripts::ScriptSearchLightArray
-            if (!game::Ref<uint8_t>(l) || game::Ref<void*>(l + 0x44) != v) continue;  // m_bUsed, m_AttachedEntity
+        // CTheScripts::ScriptSearchLightArray: resolve the symbol once; x64 has 8-byte pointers and a 0x98 stride
+        // (the legacy PC struct is 0x7C, pointer at 0x44, 32-bit).
+#ifdef _WIN64
+        constexpr uintptr_t kSearchLightStride = 0x98;
+        constexpr int kSearchLightSourceOff = 0x48;  // pSearchLightSourceEntity
+#else
+        constexpr uintptr_t kSearchLightStride = 0x7C;
+        constexpr int kSearchLightSourceOff = 0x44;
+#endif
+        uintptr_t lights = game::ResolveKey(0xA94D68);
+        for (int i = 0; lights && i < 8; ++i) {
+            uintptr_t l = lights + (uintptr_t)i * kSearchLightStride;
+            if (!game::Field<uint8_t>((void*)l, 0) || game::Field<void*>((void*)l, kSearchLightSourceOff) != v) continue;
             s.extras |= X_LIGHT;
-            s.lightTarget = game::Ref<CVector>(l + 0x14);  // m_Target
+            s.lightTarget = game::Field<CVector>((void*)l, 0x14);  // SearchLightPointAt
             s.lightPower = kScriptLight;
             break;
         }

@@ -526,7 +526,40 @@ std::string Exec(const std::string& raw) {
         coop::SideCallWithdraw();
         return "{\"ok\":true}";
     }
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "launch_mission") {
+        std::string ix;
+        if (!kv("index", ix)) return ErrorJson("launch_mission needs index=");
+        game::script::Cmd(0x0417).I(Iarg(ix)).Run();
+        return std::string("{\"ok\":true,\"index\":") + std::to_string(Iarg(ix)) + "}";
+    }
+    if (cmd == "mission_wait") {
+        std::string hint;
+        std::string text = coop::MissionWaitText(hint);
+        return "{\"ok\":true,\"text\":\"" + JsonEscape(text) + "\",\"hint\":\"" + JsonEscape(hint) + "\"}";
+    }
+    if (cmd == "contacts") {
+        uintptr_t base = game::ResolveKey(0xBA86F0);
+        std::ostringstream o;
+        o << "{\"ok\":true,\"contacts\":[";
+        bool first = true;
+        for (int i = 0; base && i < 175; ++i) {
+            uintptr_t t = base + (uintptr_t)i * GAME_CLASS_SIZE("sRadarTrace", 0x28);
+            uint8_t remain = game::Field<uint8_t>((void*)t, GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25));
+            uint8_t disp = game::Field<uint8_t>((void*)t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26));
+            uint8_t sprite = game::Field<uint8_t>((void*)t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
+            if (!(remain & 2) || ((disp >> 2) & 0xF) != 5) continue;
+            if (sprite == 31 || sprite == 32 || sprite == 35 || sprite == 54) continue;
+            int posOff = GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08);
+            float x = game::Field<float>((void*)t, posOff);
+            float y = game::Field<float>((void*)t, posOff + 4);
+            float z = game::Field<float>((void*)t, posOff + 8);
+            if (!first) o << ","; first = false;
+            o << "{\"i\":" << i << ",\"sprite\":" << (int)sprite << ",\"x\":" << x << ",\"y\":" << y << ",\"z\":" << z << "}";
+        }
+        o << "]}";
+        return o.str();
+    }
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
