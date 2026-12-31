@@ -384,7 +384,12 @@ using RetuneFn = void(__fastcall*)(void*, void*);
 RetuneFn g_origRetune = nullptr;
 void __fastcall HookCheckForStationRetune(void* radio, void* edx) {
     if (!RemoteDriver()) return g_origRetune(radio, edx);
-    if ((Field<int32_t>(radio, kStationsListed) || Field<int32_t>(radio, kStationsListDown)) && !g_toldButtons) {
+    // The original reads the pad here (NextStationJustUp/LastStationJustUp, on release) and fills the pending counts:
+    // skipped for a passenger, the press is read here for the one-time chat notice.
+    CPad* pad = GetPad(0);
+    bool pressed = pad && !pad->DisablePlayerControls &&
+                   ((pad->OldState.DPadUp && !pad->NewState.DPadUp) || (pad->OldState.DPadDown && !pad->NewState.DPadDown));
+    if ((pressed || Field<int32_t>(radio, kStationsListed) || Field<int32_t>(radio, kStationsListDown)) && !g_toldButtons) {
         g_toldButtons = true;
         ui::TheChat().AddSystem(TR("Радио переключает только водитель.", "Only the driver can change the station."));
     }
