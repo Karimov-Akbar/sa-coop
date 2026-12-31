@@ -12,5 +12,6 @@ bool IsSkinsMenuVisible();
 void RenderSkinsMenu();
 // the stand's frames (the debug bot): the window open on that skin, a model number or an own skin's name; "-" closes it
 void TestSkinsMenu(const std::string& item);
+bool TestWearSkin(const std::string& item);
 
 }  // namespace coop::ui

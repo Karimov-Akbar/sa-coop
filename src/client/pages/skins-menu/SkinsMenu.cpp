@@ -112,6 +112,19 @@ void TestSkinsMenu(const std::string& item) {
     }
 }
 
+bool TestWearSkin(const std::string& item) {
+    for (int k = 0; k < skins::GROUPS; ++k) {
+        auto items = Items((skins::Group)k);
+        for (size_t i = 0; i < items.size(); ++i) {
+            if (!(items[i]->file.empty() ? std::to_string(items[i]->model) == item : items[i]->file == item)) continue;
+            g_group = (skins::Group)k, g_sel[k] = (int)i, g_scroll = 0, g_view = 0.0f, g_reveal = true;
+            std::string why;
+            return skins::Wear(items[i], why);
+        }
+    }
+    return false;
+}
+
 void ToggleSkinsMenu() {
     if (g_visible) return SetSkinsMenuVisible(false);
     if (!core::IsPlayerReady() || game::MenuActive() || core::ConnectMenuVisible() || Gfx().Failed()) return;

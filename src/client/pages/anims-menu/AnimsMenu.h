@@ -12,7 +12,8 @@ bool IsAnimsMenuVisible();
 // when U opened it (0: closed): a cheat code beginning with U typed on closes it and goes to the game
 uint64_t AnimsMenuOpenedMs();
 void RenderAnimsMenu();
-// tests (the debug bot): the window open on that emote
+// tests (the debug bot): the window open on that emote, and the Play-button action on it
 void TestAnimsMenu(uint16_t emote);
+bool TestPlayEmote(uint16_t emote);
 
 }  // namespace coop::ui

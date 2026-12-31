@@ -24,6 +24,7 @@
 #include "shared/lib/core/Core.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
+#include "features/anims/Emotes.h"
 #include "features/waypoint/Gps.h"
 #include "pages/anims-menu/AnimsMenu.h"
 #include "pages/connect-menu/ConnectMenu.h"
@@ -331,7 +332,8 @@ std::string StateJson() {
         if (!rfirst) remote << ",";
         rfirst = false;
         game::CVehicle* rv = rp.ped->Vehicle();
-        remote << "{\"id\":" << (int)rid << ",\"ped\":" << rp.pedHandle << ",\"x\":" << rpos.x << ",\"y\":" << rpos.y << ",\"z\":" << rpos.z
+        remote << "{\"id\":" << (int)rid << ",\"ped\":" << rp.pedHandle << ",\"model\":" << (int)rp.ped->ModelIndex()
+               << ",\"x\":" << rpos.x << ",\"y\":" << rpos.y << ",\"z\":" << rpos.z
                << ",\"health\":" << rp.ped->Health() << ",\"area\":" << (int)rp.ped->AreaCode()
                << ",\"in_vehicle\":" << (rp.ped->InVehicle() ? "true" : "false")
                << ",\"veh\":" << (rv ? game::GetVehicleRef(rv) : -1) << "}";
@@ -383,6 +385,8 @@ std::string StateJson() {
       << ",\"can_load_anyway\":" << (flow::CanLoadAnyway() ? "true" : "false")
       << ",\"ped_handle\":" << pedHandle
       << ",\"x\":" << x << ",\"y\":" << y << ",\"z\":" << z
+      << ",\"model\":" << (p ? (int)p->ModelIndex() : 0)
+      << ",\"emote_id\":" << (unsigned)anims::PlayingId()
       << ",\"health\":" << health << ",\"armour\":" << armour << ",\"heading\":" << heading
       << ",\"ped_state\":" << pedState << ",\"move_state\":" << moveState << ",\"area\":" << area
       << ",\"money\":" << money
@@ -487,7 +491,7 @@ std::string Exec(const std::string& raw) {
         return "{\"ok\":true,\"host\":\"" + JsonEscape(host) + "\",\"port\":" + std::to_string(port) + "}";
     }
     if (cmd == "state") return StateJson();
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu skins_menu chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_wear chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -823,11 +827,23 @@ std::string Exec(const std::string& raw) {
         ui::SetAnimsMenuVisible(false);
         return "{\"ok\":true,\"visible\":false}";
     }
+    if (cmd == "anims_play") {
+        std::string emote;
+        if (!kv("emote", emote)) return ErrorJson("anims_play needs emote=");
+        bool ok = ui::TestPlayEmote((uint16_t)Iarg(emote));
+        return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
+    }
     if (cmd == "skins_menu") {
         std::string item;
         if (!kv("item", item)) return ErrorJson("skins_menu needs item=");
         ui::TestSkinsMenu(item);
         return "{\"ok\":true,\"visible\":" + std::string(ui::IsSkinsMenuVisible() ? "true" : "false") + "}";
+    }
+    if (cmd == "skins_wear") {
+        std::string item;
+        if (!kv("item", item)) return ErrorJson("skins_wear needs item=");
+        bool ok = ui::TestWearSkin(item);
+        return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
     }
     if (cmd == "chat_open") { ui::TheChat().Open(); return "{\"ok\":true}"; }
     if (cmd == "chat_close") { ui::TheChat().Close(); return "{\"ok\":true}"; }

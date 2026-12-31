@@ -114,6 +114,13 @@ void TestAnimsMenu(uint16_t emote) {
         if (items[i]->id == emote) g_sel[g_kind] = (int)i, g_scroll = 0, g_view = 0.0f, g_reveal = true;
 }
 
+bool TestPlayEmote(uint16_t emote) {
+    const Emote* e = anims::Find(emote);
+    if (!e) return false;
+    std::string why;
+    return anims::Play(*e, why);
+}
+
 void RenderAnimsMenu() {
     if (!g_visible) return;
     if (!core::IsPlayerReady() || game::MenuActive() || core::ConnectMenuVisible() || game::Ref<uint8_t>(0xB5F851))  // a cutscene

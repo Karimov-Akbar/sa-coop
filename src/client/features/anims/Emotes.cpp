@@ -999,6 +999,8 @@ const Emote* Find(uint16_t id) {
     return nullptr;
 }
 
+uint16_t PlayingId() { return g_run.stage == Run::OFF ? 0 : g_run.id; }
+
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
     if (!me) return TR("Игра ещё не началась.", "The game has not started yet.");
