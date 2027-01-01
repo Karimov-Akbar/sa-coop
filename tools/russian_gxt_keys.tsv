@@ -1,0 +1,141 @@
+# Russian translations for keys added by sa_modern (UTF-8).
+# key<TAB>text
+FED_SCN	Экран
+FED_KTR	СОХРАНЯТЬ ТРАФИК ПРИ ПОВОРОТАХ
+FED_FPC	ТЕМП КАДРОВ
+FED_HPG	HUD
+FED_DTF	РИСОВАТЬ В ТУМАНЕ
+FED_IFC	Интерфейс
+FEM_SLE	Нет сохранений
+FED_CL8	Тёмно-синий
+FED_HSC	МАСШТАБ HUD
+FED_CL4	Оранжевый
+FED_CL0	Белый
+FED_RSC	МАСШТАБ РЕНДЕРА
+FED_HAS	ФОРМАТ HUD
+FED_TRV	РАЗНООБРАЗИЕ ТРАНСПОРТА
+FED_SWS	Показывать
+FED_SSZ	РАЗМЕР
+FED_SOP	НЕПРОЗРАЧНОСТЬ
+FED_SKI	ПРОПУСКАТЬ ЗАСТАВКУ
+FED_DNX	ИГРА ОТКРОЕТСЯ НА ЭТОМ ДИСПЛЕЕ ПРИ СЛЕДУЮЩЕМ ЗАПУСКЕ
+FED_CL1	Жёлтый
+FED_PSV	ГРАФИКА PS2
+FED_CL5	Розовый
+FED_SWK	Пропускать
+FED_SBG	ФОН
+FEJ_SNS	ЧУВСТВИТЕЛЬНОСТЬ СТИКА
+FET_STF	НЕ УДАЛОСЬ СОХРАНИТЬ СТАТИСТИКУ В 'STATS.HTML'
+FED_SUW	ОКНО ЗАПУСКА
+FED_WMD	РЕЖИМ ЭКРАНА
+FEM_SLN	Новое сохранение
+FED_WMB	Без рамки
+FED_GFX	Графика
+FED_WMF	Полноэкранный
+FED_GRD	ДАЛЬНОСТЬ ТРАВЫ
+FED_PSD	ДАЛЬНОСТЬ ПОЯВЛЕНИЯ ЛЮДЕЙ
+FED_DDP	Дальность прорисовки
+FED_DRP	СТАТУС В DISCORD
+FED_CL7	Серый
+FEC_PLY	ИГРОК
+FED_CL3	Зелёный
+FED_CSD	ДАЛЬНОСТЬ ПОЯВЛЕНИЯ МАШИН
+FED_MON	МОНИТОР
+FED_MNS	СТИЛЬ МЕНЮ
+FED_CL2	Голубой
+FED_CL6	Чёрный
+GOODBOY	$50 за примерное поведение!
+FED_VSY	ВЕРТИКАЛЬНАЯ СИНХРОНИЗАЦИЯ
+FED_SMG	ПЛАВНЫЕ ГРАДИЕНТЫ
+FEC_SSV	Скриншот сохранён:
+FED_SCL	ЦВЕТ
+FED_WMW	Оконный
+FED_STP	СУБТИТРЫ
+
+# sa_modern v0.5.0 added keys
+POV_ADL	Отрисовано последними
+FED_SHD	ОТКЛЮЧЕНО
+POV_VEH	Транспорт
+FED_SMM	ПАМЯТЬ СТРИМИНГА
+POV_SST	Сохранённые тени
+POV_INV	Объекты вне экрана
+POV_PED	Педы
+FED_SMA	АВТО
+POV_EVI	Вытеснения
+POV_USD	Использовано
+POV_WAI	Ожидания
+FED_CLQ	КАЧЕСТВО ОБЛАКОВ
+POV_COR	Короны
+POV_PSH	Постоянные тени
+POV_VIS	Видимые объекты
+POV_SHC	Источники карты теней
+POV_DUM	Пустышки
+FED_VEC	ВЕКТОРНАЯ КАРТА И ЗНАЧКИ
+FES_MMS	В этом сохранении отсутствует часть модового контента. Подробности — в окне «Моды» (F10).
+FED_OVS	ПРОСТОЙ
+POV_AUT	Авто
+POV_ABT	Прозрачные лодки
+POV_PIN	Интеллект педов
+POV_CPU	ЦП, главный поток
+POV_FIR	Пожары
+POV_THR	Вытеснено и запрошено снова
+POV_RTH	ЦП, поток рендера
+POV_PCH	Попадания в кэш конвейера
+FED_RND	РЕНДЕРЕР
+POV_SLW	Самый медленный кадр
+POV_EIN	Узлы информации о входах
+POV_BUD	Бюджет
+POV_REQ	Запросы
+POV_USE	Использовано
+POV_MEM	Память
+FED_PMX	МАКС.
+FED_FML	СРЕДНЕ-НИЗКОЕ
+POV_PNS	Указатели (одинарные)
+POV_EVT	События
+FED_GPR	ПРЕСЕТ ГРАФИКИ
+FED_SHQ	КАЧЕСТВО ТЕНЕЙ
+POV_FRM	Кадр
+POV_MAX	Макс.
+POV_TRI	Треугольники
+POV_INS	Инстансные вызовы
+POV_PEA	Пик
+FED_PMD	СРЕДНЕЕ (ОРИГИНАЛ)
+FED_PHI	ВЫСОКОЕ
+POV_TSK	Задачи
+FED_STY	Визуальный стиль
+FED_PCU	ПОЛЬЗОВАТЕЛЬСКИЙ
+FED_PTQ	КАЧЕСТВО ЧАСТИЦ
+POV_DRW	Вызовы отрисовки
+@94F91385	СРЕДНЕЕ (ОРИГИНАЛ)
+POV_FXM	Память эффектов (КБ)
+FED_SMB	МБ
+POV_RSS	Процесс (RSS)
+FED_SMN	ГБ
+POV_SHT	Карта теней, ЦП / ГП
+FED_TXF	ФИЛЬТРАЦИЯ ТЕКСТУР
+POV_PBN	Полигоны теней
+POV_STR	Потоковая загрузка
+POV_OBJ	Объекты
+FED_RST	ДЛЯ ПРИМЕНЕНИЯ ВСЕХ ИЗМЕНЕНИЙ ТРЕБУЕТСЯ ПЕРЕЗАПУСК
+POV_CLM	Модели столкновений
+POV_PIP	Новые конвейеры
+FED_POV	ПРОИЗВОДИТЕЛЬНОСТЬ
+FED_OVD	ПОДРОБНЫЙ
+FED_FVL	ОЧЕНЬ НИЗКОЕ
+POV_BLD	Здания
+POV_AUW	Альфа под водой
+POV_STS	Статичные тени
+FED_PVL	ОЧЕНЬ НИЗКОЕ
+POV_VLD	Видимые LOD
+POV_REN	Рендерер
+POV_PND	Указатели (двойные)
+FED_VGQ	РАСТИТЕЛЬНОСТЬ
+FED_PUL	УЛЬТРА
+FED_RFQ	ОТРАЖЕНИЯ
+FED_PLO	НИЗКОЕ
+POV_EXP	Взрывы
+POV_COP	Инстансные копии
+POV_AEN	Альфа-объекты
+POV_FXP	Частицы эффектов
+POV_ADR	Адресное пространство
+POV_POL	Пулы и списки
