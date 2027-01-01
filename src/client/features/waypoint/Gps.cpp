@@ -350,10 +350,24 @@ void gps::DrawRoute(const game::CVector2D* remote, const game::CRGBA* remoteColo
 
 #ifdef COOP_TESTBOT
 namespace coop::gps {
-int DebugRouteSize(float fromX, float fromY, float fromZ, float toX, float toY) {
+DebugRouteStats DebugRoute(float fromX, float fromY, float fromZ, float toX, float toY) {
     using namespace game;
     Search(CVector{fromX, fromY, fromZ}, CVector2D{toX, toY});
-    return (int)g_route.size();
+    DebugRouteStats out;
+    out.nodes = (int)g_route.size();
+    if (out.nodes) {
+        out.firstX = g_route.front().x, out.firstY = g_route.front().y;
+        out.lastX = g_route.back().x, out.lastY = g_route.back().y;
+        for (size_t i = 1; i < g_route.size(); ++i) {
+            float d = Dist(g_route[i - 1], g_route[i]);
+            out.maxStep = std::max(out.maxStep, d);
+            out.totalLength += d;
+        }
+    }
+    return out;
+}
+int DebugRouteSize(float fromX, float fromY, float fromZ, float toX, float toY) {
+    return DebugRoute(fromX, fromY, fromZ, toX, toY).nodes;
 }
 }  // namespace coop::gps
 #endif

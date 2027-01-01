@@ -59,6 +59,7 @@ The same review looked for every remaining instance of those classes of problem.
 | `Shots.cpp` | `CAEWeaponAudioEntity` minigun fields at `+0x7D/+0x7F/+0x90`; `CPed` audio entity `+0x394` | `+0x91/+0x93/+0xA4`; `CPed` offset from layout (`0x468`) | stuck-minigun handler read/wrote unrelated fields and passed wrong audio pointer | layout field offsets |
 | `Pickups.cpp` | `CPickup::MonetaryValue` at `+8` | `+16` (pointer at `+8`) | pickup event sent pointer low word as ammo | layout field offset |
 | `WorldObjects.cpp` | `CGlass::WindowRespondsToCollision` called with four scalar floats for two vectors | static function takes `(CEntity*, float, CVector, CVector, bool)` | broken glass shatter/collision call on x64 | x64 call passes `CVector` values; legacy branch unchanged |
+| `Pickups.cpp` + catalog | legacy key `0x49CD30` mapped to public `CTagManager::SetAlpha(CEntity*, uint8)`; `ApplyState` passed an `RpAtomic*` | private `SetAlpha(RpAtomic*, uint8)` is inlined in sa_modern into `CVisibilityPlugins::SetUserValue(RpAtomic*, uint16)` | partner crash in `ApplyState` when syncing painted tag state (run 20270102_011919; crash at gta_sa.exe, RAX=C0 RDX=FF) | call `?SetUserValue@CVisibilityPlugins@@SAXPEAURpAtomic@@G@Z` on x64; map legacy `0x49CD30` and catalog manual entry to it |
 | `Fire.cpp` | `Light(ON_SPOT)` called `CFireManager::StartFire` with `pos.x, pos.y, pos.z` | place overload takes `CVector` by value | remote ground fires called the fire manager with wrong registers | x64 call passes `CVector`; legacy branch unchanged |
 | `Radio.cpp`, `Garages.cpp`, `VehicleState.cpp`, `Vehicles.cpp`, `Aboard.cpp`, `ScenePartner.cpp`, `Missions.cpp` | raw field offsets/constants for `tVehicleAudioSettings`, `CStoredCar`, script searchlights, `HeliSearchLight`, `CBox`, `C2dEffect`, `IplDef` | layout values in v0.5.0 | consistency hardening; no behavioral change in v0.5.0 | layout macros |
 
@@ -83,6 +84,33 @@ Classes whose x64 size matches their legacy size were also verified and kept (fo
 `CColPoint` 44, `COnscreenTimer` 340, `COnscreenCounterEntry` 68, `IplDef` 52, `CStoredCar` 64,
 `CTrainNode` 10, `CControllerState` 48, `CPad` 308, `CWeapon` 32, `CPedClothesDesc` 120).
 
+## Why the earlier scenario suite missed these defects
+
+The original suite passed because the synthesized worlds did not contain the triggering categories:
+
+- **Tag state**: ordinary test worlds had no painted tags (`ms_numTags` empty or unpainted), so
+  `SendState`/`ApplyState` never touched `TagDesc` slots or `CTagManager::SetAlpha`. The first version of the
+  new two-tag regression check immediately crashed the partner in `ApplyState` and exposed the
+  `0x49CD30` overload mapping bug listed above, before the check passed after the fix.
+- **StartFire ABI**: tests exercised local/script explosions and one hook path, not the paired remote
+  rocket explosion that reaches `CFireManager::StartFire(CVector, ...)` with a by-value `CVector`.
+- **GPS route**: `gps_route_found` only asserted `nodes >= 2`; the wrong legacy `CPathNode` stride still
+  produced a plausible node count while the coordinates were garbage. The new geometry assertion checks the
+  first and last nodes against the requested endpoints plus step and total-length bounds.
+
+## Regression checks added to `testrun.py`
+
+- `feature-host`: `gps_route_geometry` (CPathNode stride/offsets; reports endpoints, max step and length;
+  current run: 81 nodes, start distance 5.6 m, target distance 8.1 m, max step 45.3 m, length 966.7 m).
+- `feature-paired`:
+  - `tag_objects_spawned`, `tag_layout_preconditions`, `tag_state_sync_layout`: two live `TagDesc` entries per
+    side, host paints (alpha 255), partner applies the host's world state through the real network event,
+    both alpha values become 255 and both clients remain alive.
+  - `remote_rocket_explosion_fire_abi`: eight host rocket explosions (`ADD_EXPLOSION` type 2) with partner
+    alive, both ready/online and no crash log.
+- Test-only `COOP_TESTBOT` commands: `tag_set`, `tag_get`, `tag_send_state`, and expanded `gps_route` stats.
+  No production behavior changes outside the `SetAlpha` quiet-call fix.
+
 ## Rules for future changes
 
 - Every game object field access goes through `GAME_FIELD_OFFSET(cls, field, legacyOffset)`;
@@ -104,6 +132,6 @@ Classes whose x64 size matches their legacy size were also verified and kept (fo
 - `python tools/modern/offline.py`: 0 errors, 0 warnings, missing refs 0.
 - `python tools/fsd_check.py`, `python tools/i18n_check.py`: ok.
 - Builds `client64`, `client`, `client64_test`, `client_test`, `dist`: OK.
-- Runtime on isolated v0.5.0 dirs: `smoke-host`, `two-client`, `feature-host` all passed
-  (including the GPS route check exercising `CPathNode` layout reads, vehicle enter/exit, pickup
-  collection, overlay and crash-log checks).
+- Runtime on isolated v0.5.0 dirs: `smoke-host`, `two-client`, `feature-host`, `feature-paired` all passed
+  (including `gps_route_geometry`, `tag_state_sync_layout`, `remote_rocket_explosion_fire_abi`, vehicle
+  enter/exit, pickup collection, overlay and crash-log checks).

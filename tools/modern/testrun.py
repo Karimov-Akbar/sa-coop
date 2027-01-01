@@ -872,6 +872,16 @@ def run_feature_host(args):
 
         gp = c.send('gps_route 2495 -1665 13.5 2400 -1620', timeout=15.0)
         check('gps_route_found', gp.get('ok') and gp.get('nodes', 0) >= 2, gp)
+        first = gp.get('first') or [1e9, 1e9]
+        last = gp.get('last') or [-1e9, -1e9]
+        d_start = math.hypot(first[0] - 2495.0, first[1] + 1665.0)
+        d_target = math.hypot(last[0] - 2400.0, last[1] + 1620.0)
+        route_detail = {'nodes': gp.get('nodes'), 'd_start': round(d_start, 1), 'd_target': round(d_target, 1),
+                        'max_step': round(gp.get('max_step', 0), 1), 'length': round(gp.get('length', 0), 1)}
+        report['gps_route'] = route_detail
+        check('gps_route_geometry',
+              gp.get('ok') and gp.get('nodes', 0) >= 2 and d_start < 80 and d_target < 80
+              and 0 < gp.get('max_step', 0) < 150 and 20 < gp.get('length', 0) < 3000, route_detail)
 
         cm = c.send('connect_menu 1')
         st = c.wait_for(lambda s: s.get('connect_menu'), 'connect menu shown', timeout=5)
@@ -1038,6 +1048,58 @@ def run_feature_paired(args):
             check('partner_screenshot_nonblank', report['screenshot_partner_stats']['stdev'] > 4, report['screenshot_partner_stats'])
         except Exception as e:
             report['screenshot_partner_error'] = repr(e)
+
+        # Layout/ABI regression: TagDesc is 16 bytes on x64 (pointer 0, alpha 8), not the legacy 8-byte stride.
+        # Two tag descriptors per side exercise both the first and second slot (the old stride crashed on slot 1).
+        hst = host.state()
+        tpts = [(hst.get('x', 2495.0) + 8.0, hst.get('y', -1665.0) + 2.0, 13.5),
+                (hst.get('x', 2495.0) + 10.0, hst.get('y', -1665.0) + 2.0, 13.5)]
+        ho, po = [], []
+        for tx, ty, tz in tpts:
+            r = host.send(f'spawn_object 1484 {tx:.2f} {ty:.2f} {tz:.2f}', timeout=15.0)
+            ho.append(r.get('handle', -1))
+            r = partner.send(f'spawn_object 1484 {tx:.2f} {ty:.2f} {tz:.2f}', timeout=15.0)
+            po.append(r.get('handle', -1))
+        check('tag_objects_spawned', all(h >= 0 for h in ho) and all(p >= 0 for p in po), {'host': ho, 'partner': po})
+        for i in range(2):
+            host.send(f'tag_set {i} {ho[i]} 255')
+            partner.send(f'tag_set {i} {po[i]} 0')
+        htags = [host.send(f'tag_get {i}') for i in range(2)]
+        ptags0 = [partner.send(f'tag_get {i}') for i in range(2)]
+        check('tag_layout_preconditions',
+              all(t.get('bound') and t.get('alpha') == 255 for t in htags)
+              and all(t.get('bound') and t.get('alpha') == 0 for t in ptags0), {'host': htags, 'partner': ptags0})
+        sent = host.send('tag_send_state')
+        ptags = []
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            ptags = [partner.send(f'tag_get {i}') for i in range(2)]
+            if all(t.get('alpha') == 255 for t in ptags):
+                break
+            time.sleep(0.25)
+        check('tag_state_sync_layout',
+              sent.get('ok') and all(t.get('alpha') == 255 for t in ptags)
+              and host.alive and partner.alive and not host.crash_new() and not partner.crash_new(),
+              {'sent': sent, 'host_after': [host.send(f'tag_get {i}') for i in range(2)],
+               'partner_after': ptags})
+
+        # ABI regression: remote rocket explosions create ground fires through CFireManager::StartFire(CVector,...),
+        # which passes CVector by value on Windows x64. Repeat enough times to hit the remote fire path.
+        hst = host.state()
+        ex, ey, ez = hst.get('x', 2495.0) + 3.0, hst.get('y', -1665.0), hst.get('z', 13.4) + 0.5
+        ex_results = []
+        for i in range(8):
+            ex_results.append(host.send(f'explosion {ex + i * 0.7:.2f} {ey:.2f} {ez:.2f} 2', timeout=10.0))
+            time.sleep(0.3)
+        time.sleep(2.0)
+        hs_after = host.state(); ps_after = partner.state()
+        check('remote_rocket_explosion_fire_abi',
+              all(r.get('ok') for r in ex_results) and host.alive and partner.alive
+              and not host.crash_new() and not partner.crash_new()
+              and hs_after.get('player_ready') and ps_after.get('player_ready')
+              and hs_after.get('online') and ps_after.get('online'),
+              {'explosions': len(ex_results), 'host_alive': host.alive, 'partner_alive': partner.alive,
+               'host_ready': hs_after.get('player_ready'), 'partner_ready': ps_after.get('player_ready')})
 
         final_h = host.state(); final_p = partner.state()
         report['final_host'] = final_h; report['final_partner'] = final_p

@@ -40,6 +40,17 @@ constexpr uintptr_t kNumTags = 0xA9AD70;  // CTagManager::ms_numTags
 uintptr_t TagSlot(int i) { return game::ResolveKey(kTags) + (uintptr_t)i * GAME_CLASS_SIZE("CTagManager::TagDesc", 0x08); }
 CEntity* TagEntity(int i) { return Ref<CEntity*>(TagSlot(i) + GAME_FIELD_OFFSET("CTagManager::TagDesc", "m_pEntity", 0x00)); }
 uint8_t& TagAlpha(int i) { return Ref<uint8_t>(TagSlot(i) + GAME_FIELD_OFFSET("CTagManager::TagDesc", "m_alpha", 0x04)); }
+// CTagManager::SetAlpha(RpAtomic*, uint8) is inlined into the public CEntity overload in sa_modern (no symbol);
+// call the underlying CVisibilityPlugins::SetUserValue(RpAtomic*, uint16) directly on x64.
+void SetTagAtomicAlpha(void* atomic, uint8_t alpha) {
+#ifdef _WIN64
+    static const auto fn = reinterpret_cast<void(__cdecl*)(void*, uint16_t)>(
+        game::binding::Symbol("?SetUserValue@CVisibilityPlugins@@SAXPEAURpAtomic@@G@Z"));
+    if (fn) fn(atomic, (uint16_t)alpha);
+#else
+    Call<0x49CD30>(atomic, alpha);
+#endif
+}
 enum : uint8_t {
     PU_ON_STREET = 2, PU_ONCE = 3, PU_ONCE_TIMEOUT = 4, PU_ONCE_TIMEOUT_SLOW = 5, PU_MONEY = 8, PU_ON_STREET_SLOW = 15,
     PU_ASSET_REVENUE = 16, PU_MONEY_DOESNTDISAPPEAR = 19, PU_SNAPSHOT = 20, PU_ONCE_FOR_MISSION = 22,
@@ -140,7 +151,7 @@ void KeepPartnerTags() {
         if (!tag || alpha > 228) continue;
         for (const CVector& v : g_partnerTags)
             if ((tag->GetPosition() - v).Length() < 1.0f) {
-                if (void* atomic = tag->RwObject()) Call<0x49CD30>(atomic, (uint8_t)255);  // CTagManager::SetAlpha(RpAtomic*): quietly
+                if (void* atomic = tag->RwObject()) SetTagAtomicAlpha(atomic, 255);  // quietly, as CTagManager::SetAlpha(RpAtomic*)
                 alpha = 255;
                 ++kept;
                 break;
@@ -356,7 +367,7 @@ void ApplyState(Reader& r) {
         if (!tag || alpha > 228) continue;
         for (const CVector& v : painted)
             if ((tag->GetPosition() - v).Length() < 1.0f) {
-                if (void* atomic = tag->RwObject()) Call<0x49CD30>(atomic, (uint8_t)255);  // CTagManager::SetAlpha(RpAtomic*): quietly
+                if (void* atomic = tag->RwObject()) SetTagAtomicAlpha(atomic, 255);  // quietly, as CTagManager::SetAlpha(RpAtomic*)
                 alpha = 255;
                 ++tags;
                 break;
@@ -561,5 +572,28 @@ struct Reg {
     Reg() { core::RegisterModule(&Pickups::Instance()); }
 } g_reg;
 }  // namespace
+
+#ifdef COOP_TESTBOT
+// Test-only helpers for the layout regression scenario: bind TagDesc entries through the same layout helpers the
+// production tag sync uses, and trigger the real SendState path from an online host.
+bool TestPickupTagSet(int index, void* entity, uint8_t alpha) {
+    if (index < 0 || index >= 150 || !entity) return false;
+    int32_t& count = Ref<int32_t>(kNumTags);
+    if (index + 1 > count) count = index + 1;
+    Ref<CEntity*>(TagSlot(index) + GAME_FIELD_OFFSET("CTagManager::TagDesc", "m_pEntity", 0x00)) = static_cast<CEntity*>(entity);
+    TagAlpha(index) = alpha;
+    return true;
+}
+int TestPickupTagAlpha(int index) {
+    if (index < 0 || index >= 150 || index >= Ref<int32_t>(kNumTags)) return -1;
+    if (!TagEntity(index)) return -1;
+    return (int)TagAlpha(index);
+}
+bool TestPickupSendState() {
+    if (!Net().Online() || !Net().IsHost() || !flow::InSharedWorld()) return false;
+    SendState();
+    return true;
+}
+#endif
 
 }  // namespace coop

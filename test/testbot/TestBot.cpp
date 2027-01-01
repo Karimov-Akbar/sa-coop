@@ -2,6 +2,7 @@
 // Commands are read from coop\test\cmd.txt on the game thread and answers written atomically to res.txt.
 // No production file includes this code unless COOP_TESTBOT is defined by tools/build.py.
 #include <windows.h>
+#undef GetObject  // Win32 GDI alias conflicts with game::GetObject in the test driver
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +38,11 @@
 extern "C" bool CoopTestScriptArrayGuard();
 #endif
 extern "C" void* CoopStartScriptProbe();
+namespace coop {
+bool TestPickupTagSet(int index, void* entity, uint8_t alpha);
+int TestPickupTagAlpha(int index);
+bool TestPickupSendState();
+}
 #ifdef COOP_COVERAGE
 extern "C" int __llvm_profile_write_file(void);
 #endif
@@ -566,7 +572,7 @@ std::string Exec(const std::string& raw) {
         o << "]}";
         return o.str();
     }
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health gps_route connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -868,8 +874,32 @@ std::string Exec(const std::string& raw) {
     if (cmd == "gps_route") {
         auto a = positional();
         if (a.size() < 5) return ErrorJson("gps_route needs fx fy fz tx ty");
-        int n = gps::DebugRouteSize(Farg(a[0]), Farg(a[1]), Farg(a[2]), Farg(a[3]), Farg(a[4]));
-        return "{\"ok\":true,\"nodes\":" + std::to_string(n) + "}";
+        auto r = gps::DebugRoute(Farg(a[0]), Farg(a[1]), Farg(a[2]), Farg(a[3]), Farg(a[4]));
+        std::ostringstream o;
+        o << "{\"ok\":true,\"nodes\":" << r.nodes
+          << ",\"first\":[" << r.firstX << "," << r.firstY << "]"
+          << ",\"last\":[" << r.lastX << "," << r.lastY << "]"
+          << ",\"max_step\":" << r.maxStep << ",\"length\":" << r.totalLength << "}";
+        return o.str();
+    }
+    if (cmd == "tag_set") {
+        auto a = positional();
+        if (a.size() < 3) return ErrorJson("tag_set needs index objectHandle alpha");
+        int index = Iarg(a[0]), handle = Iarg(a[1]), alpha = Iarg(a[2]);
+        game::CObject* o = game::GetObject(handle);
+        if (!o) return ErrorJson("tag_set: no live object for handle");
+        if (!coop::TestPickupTagSet(index, o, (uint8_t)alpha)) return ErrorJson("tag_set failed");
+        return std::string("{\"ok\":true,\"index\":") + std::to_string(index) + ",\"alpha\":" + std::to_string(alpha) + "}";
+    }
+    if (cmd == "tag_get") {
+        auto a = positional();
+        if (a.empty()) return ErrorJson("tag_get needs index");
+        int index = Iarg(a[0]), alpha = coop::TestPickupTagAlpha(index);
+        return std::string("{\"ok\":true,\"index\":") + std::to_string(index) + ",\"bound\":" + (alpha >= 0 ? "true" : "false") + ",\"alpha\":" + std::to_string(alpha) + "}";
+    }
+    if (cmd == "tag_send_state") {
+        if (!coop::TestPickupSendState()) return ErrorJson("tag_send_state: not an online host in the shared world");
+        return "{\"ok\":true,\"sent\":true}";
     }
     if (cmd == "connect_menu") {
         auto a = positional();

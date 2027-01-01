@@ -40,7 +40,9 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
 
 See [X64_LAYOUT_ABI_AUDIT.md](X64_LAYOUT_ABI_AUDIT.md) for the follow-up audit of raw legacy
 field offsets, structure strides/buffers, pointer arrays, and hook/call ABI signatures across the
-v0.5.0 codebase, including the concrete defects fixed and the reviewed remaining audit warnings.
+v0.5.0 codebase, including the concrete defects fixed, the regression checks added to
+`testrun.py` (`gps_route_geometry`, `tag_state_sync_layout`, `remote_rocket_explosion_fire_abi`),
+and the reviewed remaining audit warnings.
 
 ## Validation
 
