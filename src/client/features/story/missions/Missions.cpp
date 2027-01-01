@@ -75,7 +75,7 @@ constexpr uintptr_t kMainScriptSize = 0xA444C4;
 constexpr uintptr_t kRadarTraces = 0xBA86F0;    // CRadar::ms_RadarTrace[175], 0x28 bytes
 constexpr int kNumTraces = 175;  // vec2DRadarOrigin follows at 0xBAA248, then the HUD
 constexpr uintptr_t kOnscreenTimer = 0xBA1788;  // CUserDisplay::OnscnTimer (COnscreenTimer, 0x154 bytes)
-constexpr size_t kOnscreenSize = 0x154;
+inline size_t OnscreenSize() { return (size_t)GAME_CLASS_SIZE("COnscreenTimer", 0x154); }
 inline uint8_t* OnscreenTimerBase() { return reinterpret_cast<uint8_t*>(game::ResolveKey(kOnscreenTimer)); }
 constexpr uintptr_t kCutsceneRunning = 0xB5F851, kCutsceneLoadStatus = 0xB5F84C, kCutsceneOffset = 0xBC4034;
 constexpr int BLIP_CAR = 1, BLIP_CHAR = 2, BLIP_OBJECT = 3, BLIP_COORD = 4;
@@ -684,7 +684,7 @@ void SendWeaponChanges(const WeaponSlots& was, CPed* cj) {
     }
 }
 
-using ScriptProcessFn = void(__fastcall*)(void*, void*);
+using ScriptProcessFn = uint8_t(__fastcall*)(void*, void*);
 ScriptProcessFn g_origScriptProcess = nullptr;
 bool Replicating();
 // our player rides in the other player's car (a copy of it here)
@@ -709,13 +709,13 @@ bool g_movedOffVehicle = false;  // CJ rode a vehicle (ATTACH_CHAR_TO_CAR) befor
 CVector g_movedFrom;
 int8_t g_movedFromArea = 0;
 
-void __fastcall HookScriptProcess(void* script, void* edx) {
+uint8_t __fastcall HookScriptProcess(void* script, void* edx) {
     // a world load from inside the game: the old scripts would run frames without a player (null peds)
-    if (core::IsRestarting()) return;
-    if (flow::HoldsOwnStory(script)) return;  // our own story's threads under a phone host's story values
+    if (core::IsRestarting()) return 0;
+    if (flow::HoldsOwnStory(script)) return 0;  // our own story's threads under a phone host's story values
     // the mod shop's menu is the driver's: a passenger of the other player's car got one too (both paid, and the copy's
     // parts were the owner's again a moment later)
-    if (Net().Online() && !strncmp(ScriptLabel(script), "carmod", 6) && PassengerOfOther()) return;
+    if (Net().Online() && !strncmp(ScriptLabel(script), "carmod", 6) && PassengerOfOther()) return 0;
     void* prev = g_currentScript;
     g_currentScript = script;
     bool fading = Fading();
@@ -734,7 +734,7 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     bool onVehicle = cj && cj->AttachedTo();
     CVehicle* ride = cj && cj->InVehicle() ? cj->Vehicle() : nullptr;
     CVector rideBefore = ride ? ride->GetPosition() : CVector{};
-    g_origScriptProcess(script, edx);
+    uint8_t result = g_origScriptProcess(script, edx);
     g_tickWeapons = prevWeapons;
     if (!flag && core::IsOnMission()) memcpy(g_flagBy, ScriptLabel(script), 8);  // who raised it (SideFlag)
     g_currentScript = prev;
@@ -760,6 +760,7 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     // gym's) stays with the host
     if (Fading() && (!fading || FadeDirection() != dir || FadeDuration() != seconds) && !Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)))
         ScriptFaded(FadeDirection(), FadeDuration());
+    return result;
 }
 
 // The host's mission edits the map in its own game only: SET_USES_COLLISION_OF_CLOSEST_OBJECT_OF_TYPE opens the
@@ -1899,7 +1900,7 @@ bool TakeOwnEntry(uint32_t varOffset, uint8_t* entry, int& slot) {
     auto* t = OnscreenTimerBase();
     for (int i = 0; i < 4; ++i)
         if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == varOffset) {
-            memcpy(entry, t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), 0x44);
+            memcpy(entry, t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), (size_t)GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
             slot = i;
             return true;
         }
@@ -2670,7 +2671,7 @@ void RunPartnerEdit(const MapEdit& e) {
 uint8_t* IplDefAt(int slot) {
     uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);  // CIplStore::ms_pPool
     if (!pool || slot <= 0 || slot >= Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08)) || Ref<int8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04))[slot] < 0) return nullptr;
-    return Ref<uint8_t*>(pool) + (size_t)slot * 0x34;
+    return Ref<uint8_t*>(pool) + (size_t)slot * GAME_CLASS_SIZE("IplDef", 0x34);
 }
 
 void KeepOwnIpl(int slot) {
@@ -2838,7 +2839,7 @@ void ForEachIpl(F f) {  // CIplStore::ms_pPool: slot, name, IplDef (0x34 bytes: 
     int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08));
     for (int i = 1; defs && used && i < size && i < 4096; ++i) {  // the first is "generic", left out of a save as well
         if (used[i] < 0) continue;
-        uint8_t* def = defs + (size_t)i * 0x34;
+        uint8_t* def = defs + (size_t)i * GAME_CLASS_SIZE("IplDef", 0x34);
         char name[19] = {};
         memcpy(name, def + GAME_FIELD_OFFSET("IplDef", "name", 0x10), 18);
         if (name[0]) f(i, std::string(name), def);
@@ -4049,21 +4050,21 @@ void __cdecl HookHighlight(uint32_t id, float x1, float y1, float x2, float y2, 
 
 // DRAW_SPHERE: a red circle a script draws in the frames it wants it (OG Loc's at Freddy's door), C3dMarkers::
 // PlaceMarkerSet(id, type 1, position, radius, 255, 0, 0, 228, pulse 2048, 0.1, no rotation) from its command
-using PlaceMarkerSetFn = void(__cdecl*)(uint32_t, uint16_t, CVector*, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t,
-                                        float, int16_t);
+using PlaceMarkerSetFn = void*(__cdecl*)(uint32_t, uint16_t, CVector*, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t,
+                                         float, int16_t);
 // the game's own until redirected: a site another mod changed is left alone, and this is still called
 #ifdef _WIN64
 PlaceMarkerSetFn g_origDrawSphere = nullptr;  // set by RedirectCallIn below
 #else
 PlaceMarkerSetFn g_origDrawSphere = (PlaceMarkerSetFn)0x725BA0;
 #endif
-void __cdecl HookDrawSphere(uint32_t id, uint16_t type, CVector* pos, float radius, uint8_t r, uint8_t g, uint8_t b,
-                            uint8_t a, uint16_t pulse, float pulseFraction, int16_t rotate) {
+void* __cdecl HookDrawSphere(uint32_t id, uint16_t type, CVector* pos, float radius, uint8_t r, uint8_t g, uint8_t b,
+                             uint8_t a, uint16_t pulse, float pulseFraction, int16_t rotate) {
     if (Net().Online() && (Net().IsHost() || SideOwning()) && pos) {
         if (!g_areas.count(id)) LOGD("Script sphere %08X at %.1f,%.1f,%.1f", id, pos->x, pos->y, pos->z);
         g_areas[id] = {id, pos->x, pos->y, radius, 0.0f, pos->z, NowMs(), AREA_SPHERE, MissionScriptRuns()};
     }
-    g_origDrawSphere(id, type, pos, radius, r, g, b, a, pulse, pulseFraction, rotate);
+    return g_origDrawSphere(id, type, pos, radius, r, g, b, a, pulse, pulseFraction, rotate);
 }
 
 void DrawSphere(uint32_t id, const Area& a) {
@@ -5551,7 +5552,7 @@ void HandleScreen(uint8_t from, Reader& r) {
 
 void HostSendOnscreen() {
     // the timer block refers to script variables: their values travel with it
-    std::vector<uint8_t> block(OnscreenTimerBase(), OnscreenTimerBase() + kOnscreenSize);
+    std::vector<uint8_t> block(OnscreenTimerBase(), OnscreenTimerBase() + OnscreenSize());
     bool any = Ref<uint8_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "Clock", 0x38)) != 0;  // clock enabled
     for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "Counter", 0x3E)) != 0;
     if (!any && block == g_lastOnscreen) return;  // nothing shown and nothing changed
@@ -5571,11 +5572,11 @@ void HostSendOnscreen() {
 }
 
 void HandleOnscreen(uint8_t from, Reader& r) {
-    std::vector<uint8_t> block = r.Bytes(kOnscreenSize);
+    std::vector<uint8_t> block = r.Bytes(OnscreenSize());
     int32_t values[9];
     for (int32_t& v : values) v = r.I32();
     std::string table = r.Str(8);
-    if (!r.Ok() || block.size() != kOnscreenSize || !MissionSource(from) || !core::IsPlayerReady() || !flow::InHostWorld() ||
+    if (!r.Ok() || block.size() != OnscreenSize() || !MissionSource(from) || !core::IsPlayerReady() || !flow::InHostWorld() ||
         OwnActivity() || minigames::OwnDance())  // our own dance counts its own score
         return;
     UseMissionTable(table);
@@ -5610,18 +5611,18 @@ void HandleOnscreen(uint8_t from, Reader& r) {
         set(*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)), values[2 + i * 2]);
     }
     // Our noise meter goes back into the slot it had, as it was: added anew each time it flashed as a new counter
-    uint8_t own[GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)];
+    std::vector<uint8_t> own((size_t)GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), 0);
     int ownSlot = -1;
     uint32_t ownVar = g_noiseMission ? kNoiseVar : jobs::NoiseVar();
-    bool had = ownVar && TakeOwnEntry(ownVar, own, ownSlot);
-    memcpy(OnscreenTimerBase(), b, kOnscreenSize);
+    bool had = ownVar && TakeOwnEntry(ownVar, own.data(), ownSlot);
+    memcpy(OnscreenTimerBase(), b, OnscreenSize());
     g_onscreenSet = true;
     if (had && FindPlayerPed(0)->AreaCode() != 0) {
         auto* t = OnscreenTimerBase();
         int slot = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + ownSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0 ? ownSlot : -1;
         for (int i = 0; slot < 0 && i < 4; ++i)
             if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0) slot = i;
-        if (slot >= 0) memcpy(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + slot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), own, 0x44);
+        if (slot >= 0) memcpy(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + slot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), own.data(), (size_t)GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
     }
     if (g_noiseMission) ShowOwnNoise(FindPlayerPed(0)->AreaCode() != 0);
 }
@@ -5765,7 +5766,7 @@ void PlaceMissionMarkers() {
                 uint32_t c = (uint32_t)a.y2;
                 Call<0x6FC580>(a.id ^ 0x40000000u, (CEntity*)nullptr, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, (uint8_t)255, &at,
                                a.x2, 450.0f, (uint8_t)0, (uint8_t)0, (uint8_t)1, (uint8_t)0, (uint8_t)0, 0.0f, false, 1.5f, false, 15.0f,
-                               false, false);  // CCoronas::RegisterCorona, as DRAW_CORONA
+                               false, false, false);  // CCoronas::RegisterCorona, as DRAW_CORONA (last bFogDims default)
             } else {
                 g_origHighlight(a.id ^ 0x40000000u, a.x1, a.y1, a.x2, a.y2, a.z);
             }

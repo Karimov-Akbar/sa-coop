@@ -62,3 +62,18 @@ isolated game directories, including a four-instance 2x2 windowed run (`feature-
 `cutscene-skin`, `mission-playthrough`) with distinct `WindowRect` values and isolated user dirs; all passed.
 
 The regression suite now includes vehicle-entry/door-offset checks (`bike_anim_group_probe`, `tipped_bike_pickup_entry`, `bike_anim_group_preserved`), GPS geometry, tag state sync and remote rocket fire ABI checks, plus `tools/modern/abi_audit.py`.
+
+
+## Whole-program deep audit (2027-01-02)
+
+`tools/modern/deep_audit.py` adds generalized x86-64 contract checks over the whole client:
+hook and direct-vtable hook ABI against PDB/vtable-slot signatures, Call/CallMethod arity and
+return/sret, direct `binding::Symbol` casts, header-derived C API signatures for RenderWare/Vorbis,
+class-sized fixed literal memory operations, raw Field/+0x, ScriptSpace accesses, unbounded string
+calls across all src trees, and required semantic regression checks. `docs/DEFECT_LEDGER.json`
+records the defects found/fixed in this pass and the explicit reviewed exceptions. Run with:
+
+    python tools/modern/deep_audit.py --json ../../scratch/deep_audit.json
+
+It must report 0 errors and 0 unreviewed findings alongside `audit.py`, `abi_audit.py`,
+`offline.py`, `fsd_check.py`, `i18n_check.py`, and the toolkit layout contract (45 classes/109 fields).

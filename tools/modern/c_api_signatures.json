@@ -1,0 +1,655 @@
+{
+  "AtomicDefaultRenderCallBack": {
+    "kind": "free",
+    "param_text": [
+      "RpAtomic *atomic"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpAtomic *"
+  },
+  "Direct3DCreate9": {
+    "kind": "free",
+    "param_text": [
+      "UINT SDKVersion"
+    ],
+    "params": [
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "void *"
+  },
+  "RpAtomicClone": {
+    "kind": "free",
+    "param_text": [
+      "RpAtomic *atomic"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpAtomic *"
+  },
+  "RpAtomicDestroy": {
+    "kind": "free",
+    "param_text": [
+      "RpAtomic *atomic"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RpAtomicSetFrame": {
+    "kind": "free",
+    "param_text": [
+      "RpAtomic *atomic",
+      "RwFrame *frame"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpAtomic *"
+  },
+  "RpClumpClone": {
+    "kind": "free",
+    "param_text": [
+      "RpClump *clump"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpClump *"
+  },
+  "RpClumpDestroy": {
+    "kind": "free",
+    "param_text": [
+      "RpClump *clump"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RpClumpForAllAtomics": {
+    "kind": "free",
+    "param_text": [
+      "RpClump *clump",
+      "RpAtomicCallBack callback",
+      "void *pData"
+    ],
+    "params": [
+      "ptr",
+      "other",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpClump *"
+  },
+  "RpClumpStreamRead": {
+    "kind": "free",
+    "param_text": [
+      "RwStream *stream"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpClump *"
+  },
+  "RpHAnimHierarchyGetMatrixArray": {
+    "kind": "free",
+    "param_text": [
+      "RpHAnimHierarchy *hierarchy"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwMatrix *"
+  },
+  "RpHAnimHierarchyUpdateMatrices": {
+    "kind": "free",
+    "param_text": [
+      "RpHAnimHierarchy *hierarchy"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RpHAnimIDGetIndex": {
+    "kind": "free",
+    "param_text": [
+      "RpHAnimHierarchy *hierarchy",
+      "RwInt32 ID"
+    ],
+    "params": [
+      "ptr",
+      "scalar"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwInt32"
+  },
+  "RpSkinGeometryGetSkin": {
+    "kind": "free",
+    "param_text": [
+      "RpGeometry *geometry"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpSkin *"
+  },
+  "RpSkinGetNumBones": {
+    "kind": "free",
+    "param_text": [
+      "RpSkin *skin"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwUInt32"
+  },
+  "RpSkinGetSkinToBoneMatrices": {
+    "kind": "free",
+    "param_text": [
+      "RpSkin *skin"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "const RwMatrix *"
+  },
+  "RpWorldAddCamera": {
+    "kind": "free",
+    "param_text": [
+      "RpWorld *world",
+      "RwCamera *camera"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpWorld *"
+  },
+  "RpWorldRemoveCamera": {
+    "kind": "free",
+    "param_text": [
+      "RpWorld *world",
+      "RwCamera *camera"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RpWorld *"
+  },
+  "RtAnimInterpolatorSetCurrentAnim": {
+    "kind": "free",
+    "param_text": [
+      "RtAnimInterpolator *animI",
+      "RtAnimAnimation *anim"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwCameraBeginUpdate": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraClear": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera",
+      "RwRGBA *color",
+      "RwInt32 clearMode"
+    ],
+    "params": [
+      "ptr",
+      "ptr",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraCreate": {
+    "kind": "free",
+    "param_text": [],
+    "params": [],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraDestroy": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwCameraEndUpdate": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraSetFarClipPlane": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera",
+      "RwReal farClip"
+    ],
+    "params": [
+      "ptr",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraSetNearClipPlane": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera",
+      "RwReal nearClip"
+    ],
+    "params": [
+      "ptr",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraSetProjection": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera",
+      "RwCameraProjection projection"
+    ],
+    "params": [
+      "ptr",
+      "other"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwCameraSetViewWindow": {
+    "kind": "free",
+    "param_text": [
+      "RwCamera *camera",
+      "const RwV2d *viewWindow"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwCamera *"
+  },
+  "RwD3D9RasterIsCompressed": {
+    "kind": "free",
+    "param_text": [
+      "const RwRaster *raster"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwEngineGetCurrentVideoMode": {
+    "kind": "free",
+    "param_text": [],
+    "params": [],
+    "ret": "scalar",
+    "ret_text": "RwInt32"
+  },
+  "RwEngineGetNumVideoModes": {
+    "kind": "free",
+    "param_text": [],
+    "params": [],
+    "ret": "scalar",
+    "ret_text": "RwInt32"
+  },
+  "RwEngineGetVideoModeInfo": {
+    "kind": "free",
+    "param_text": [
+      "RwVideoMode *modeinfo",
+      "RwInt32 modeIndex"
+    ],
+    "params": [
+      "ptr",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwVideoMode *"
+  },
+  "RwEngineSetVideoMode": {
+    "kind": "free",
+    "param_text": [
+      "RwInt32 modeIndex"
+    ],
+    "params": [
+      "scalar"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwEngineStart": {
+    "kind": "free",
+    "param_text": [],
+    "params": [],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwFrameCreate": {
+    "kind": "free",
+    "param_text": [],
+    "params": [],
+    "ret": "ptr",
+    "ret_text": "RwFrame *"
+  },
+  "RwFrameDestroy": {
+    "kind": "free",
+    "param_text": [
+      "RwFrame *frame"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwFrameGetLTM": {
+    "kind": "free",
+    "param_text": [
+      "RwFrame *frame"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwMatrix *"
+  },
+  "RwFrameUpdateObjects": {
+    "kind": "free",
+    "param_text": [
+      "RwFrame *frame"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwFrame *"
+  },
+  "RwIm3DEnd": {
+    "kind": "free",
+    "param_text": [],
+    "params": [],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwIm3DRenderPrimitive": {
+    "kind": "free",
+    "param_text": [
+      "RwPrimitiveType primType"
+    ],
+    "params": [
+      "other"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwIm3DTransform": {
+    "kind": "free",
+    "param_text": [
+      "RwIm3DVertex *pVerts",
+      "RwUInt32 numVerts",
+      "RwMatrix *ltm",
+      "RwUInt32 flags"
+    ],
+    "params": [
+      "ptr",
+      "scalar",
+      "ptr",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "void *"
+  },
+  "RwRasterCreate": {
+    "kind": "free",
+    "param_text": [
+      "RwInt32 width",
+      "RwInt32 height",
+      "RwInt32 depth",
+      "RwInt32 flags"
+    ],
+    "params": [
+      "scalar",
+      "scalar",
+      "scalar",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwRaster *"
+  },
+  "RwRasterDestroy": {
+    "kind": "free",
+    "param_text": [
+      "RwRaster *raster"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwRasterLock": {
+    "kind": "free",
+    "param_text": [
+      "RwRaster *raster",
+      "RwUInt8 level",
+      "RwInt32 lockMode"
+    ],
+    "params": [
+      "ptr",
+      "scalar",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwUInt8 *"
+  },
+  "RwRasterUnlock": {
+    "kind": "free",
+    "param_text": [
+      "RwRaster *raster"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwRaster *"
+  },
+  "RwStreamClose": {
+    "kind": "free",
+    "param_text": [
+      "RwStream *stream",
+      "void *pData"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwStreamFindChunk": {
+    "kind": "free",
+    "param_text": [
+      "RwStream *stream",
+      "RwUInt32 type",
+      "RwUInt32 *lengthOut",
+      "RwUInt32 *versionOut"
+    ],
+    "params": [
+      "ptr",
+      "scalar",
+      "ptr",
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "RwStreamOpen": {
+    "kind": "free",
+    "param_text": [
+      "RwStreamType type",
+      "RwStreamAccessType accessType",
+      "const void *pData"
+    ],
+    "params": [
+      "other",
+      "other",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwStream *"
+  },
+  "RwTexDictionaryFindNamedTexture": {
+    "kind": "free",
+    "param_text": [
+      "RwTexDictionary *dict",
+      "const RwChar *name"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwTexture *"
+  },
+  "RwTextureCreate": {
+    "kind": "free",
+    "param_text": [
+      "RwRaster *raster"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "ptr",
+    "ret_text": "RwTexture *"
+  },
+  "RwTextureDestroy": {
+    "kind": "free",
+    "param_text": [
+      "RwTexture *texture"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "RwBool"
+  },
+  "_rwObjectHasFrameSetFrame": {
+    "kind": "free",
+    "param_text": [
+      "void *object",
+      "RwFrame *frame"
+    ],
+    "params": [
+      "ptr",
+      "ptr"
+    ],
+    "ret": "void",
+    "ret_text": "void"
+  },
+  "ov_clear": {
+    "kind": "free",
+    "param_text": [
+      "OggVorbis_File* vf"
+    ],
+    "params": [
+      "ptr"
+    ],
+    "ret": "scalar",
+    "ret_text": "int"
+  },
+  "ov_info": {
+    "kind": "free",
+    "param_text": [
+      "OggVorbis_File* vf",
+      "int link"
+    ],
+    "params": [
+      "ptr",
+      "scalar"
+    ],
+    "ret": "ptr",
+    "ret_text": "vorbis_info *"
+  },
+  "ov_open_callbacks": {
+    "kind": "free",
+    "param_text": [
+      "void* datasource",
+      "OggVorbis_File* vf",
+      "char* initial",
+      "long ibytes",
+      "ov_callbacks callbacks"
+    ],
+    "params": [
+      "ptr",
+      "ptr",
+      "ptr",
+      "scalar",
+      "other"
+    ],
+    "ret": "scalar",
+    "ret_text": "int"
+  },
+  "ov_time_total": {
+    "kind": "free",
+    "param_text": [
+      "OggVorbis_File* vf",
+      "int i"
+    ],
+    "params": [
+      "ptr",
+      "scalar"
+    ],
+    "ret": "scalar",
+    "ret_text": "ogg_int64_t"
+  }
+}

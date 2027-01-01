@@ -260,6 +260,7 @@ void SpawnGirl() {
 void MoveGirl(int move) {
     int& level = g_part.level;
     if (!g_part.girlOnCar || !GetPed(g_part.girl) || !Cmd(0x04EE).S("LOWRIDER").Run()) return;  // HAS_ANIMATION_LOADED
+    if (level < -1 || level > 5) level = -1;  // bounded state from network/reloads: arrays below hold levels 0..5
     static const char* const kLoop[] = {"LRGIRL_L0_LOOP", "LRGIRL_L1_LOOP", "LRGIRL_L2_LOOP",
                                         "LRGIRL_L3_LOOP", "LRGIRL_L4_LOOP", "LRGIRL_L5_LOOP"};
     static const char* const kUp[] = {"LRGIRL_L0_TO_L1", "LRGIRL_L1_TO_L2", "LRGIRL_L2_TO_L3", "LRGIRL_L3_TO_L4", "LRGIRL_L4_TO_L5"};
@@ -278,7 +279,7 @@ void MoveGirl(int move) {
     if (level != g_part.shown) {
         int from = g_part.shown;
         if (from == -1 && level == 0) GirlPlay("LRGIRL_IDLE_TO_L0", kLoop[0]);
-        else if (from >= 0 && level == from + 1) GirlPlay(kUp[from], kLoop[level]);
+        else if (from >= 0 && from < 5 && level == from + 1) GirlPlay(kUp[from], kLoop[level]);
         else if (from > 1 && level == 1) GirlPlay("LRGIRL_L345_TO_L1", kLoop[1]);
         else if (from == 1 && level == 0) GirlPlay("LRGIRL_L12_TO_L0", kLoop[0]);
         g_part.shown = level;
@@ -286,7 +287,7 @@ void MoveGirl(int move) {
     // a new move: a bounce, unless she is still in the most of a change of level
     if (move && move != g_part.lastMove) {
         g_part.lastMove = move;
-        if (level >= 0 && (!g_part.once || strstr(g_part.once, "_BNCE") || GirlProgress() >= 0.9f))
+        if (level >= 0 && level <= 5 && (!g_part.once || strstr(g_part.once, "_BNCE") || GirlProgress() >= 0.9f))
             GirlPlay(kBounce[level], g_part.loop ? g_part.loop : kLoop[level]);
     }
     if (g_part.slip) {

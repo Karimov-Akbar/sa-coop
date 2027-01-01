@@ -801,16 +801,20 @@ uint32_t ToRgba(uint32_t argb) {  // CRGBA in memory: r, g, b, a
 void SaveFontState(uint8_t* out) {
 #ifdef _WIN64
     // CFont's details and render state are separate globals in sa_modern (CFontDetails 64 bytes, CFontRenderState 52).
-    if (uintptr_t d = game::binding::Symbol("?Details@CFont@@1UCFontDetails@@A")) memcpy(out, (void*)d, 64);
-    if (uintptr_t r = game::binding::Symbol("?RenderState@CFont@@2UCFontRenderState@@A")) memcpy(out + 64, (void*)r, 52);
+    const size_t details = (size_t)GAME_CLASS_SIZE("CFontDetails", 0x3C);
+    const size_t state = (size_t)GAME_CLASS_SIZE("CFontRenderState", 0x34);
+    if (uintptr_t d = game::binding::Symbol("?Details@CFont@@1UCFontDetails@@A")) memcpy(out, (void*)d, details);
+    if (uintptr_t r = game::binding::Symbol("?RenderState@CFont@@2UCFontRenderState@@A")) memcpy(out + details, (void*)r, state);
 #else
     memcpy(out, (void*)kFontStatics, 0x70);
 #endif
 }
 void RestoreFontState(const uint8_t* in) {
 #ifdef _WIN64
-    if (uintptr_t d = game::binding::Symbol("?Details@CFont@@1UCFontDetails@@A")) memcpy((void*)d, in, 64);
-    if (uintptr_t r = game::binding::Symbol("?RenderState@CFont@@2UCFontRenderState@@A")) memcpy((void*)r, in + 64, 52);
+    const size_t details = (size_t)GAME_CLASS_SIZE("CFontDetails", 0x3C);
+    const size_t state = (size_t)GAME_CLASS_SIZE("CFontRenderState", 0x34);
+    if (uintptr_t d = game::binding::Symbol("?Details@CFont@@1UCFontDetails@@A")) memcpy((void*)d, in, details);
+    if (uintptr_t r = game::binding::Symbol("?RenderState@CFont@@2UCFontRenderState@@A")) memcpy((void*)r, in + details, state);
 #else
     memcpy((void*)kFontStatics, in, 0x70);
 #endif

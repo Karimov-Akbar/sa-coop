@@ -113,7 +113,7 @@ void CabinLook(CPlayerPed* me, CVehicle* v) {
         g_cabin.pitch += 4.0f * my * fov * Ref<float>(0xB6EC18);  // m_fMouseAccelVertical
     } else {
         CPad* pad = GetPad(0);
-        float lr = CallMethod<0x540BD0, int16_t>(pad, (CPed*)me), ud = CallMethod<0x540CC0, int16_t>(pad, (CPed*)me);  // LookAround*
+        float lr = CallMethod<0x540BD0, int16_t>(pad), ud = CallMethod<0x540CC0, int16_t>(pad);  // LookAround*
         g_cabin.yaw += (lr < 0.0f ? -1.0f : 1.0f) * lr * lr / 10000.0f * fov / 17.5f * TimeStep();
         g_cabin.pitch += (ud < 0.0f ? -1.0f : 1.0f) * ud * ud / 22500.0f * fov / 14.0f * TimeStep();
     }

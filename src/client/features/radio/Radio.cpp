@@ -130,7 +130,7 @@ void DriverUpdate() {
     if (nv)
         for (auto& [id, rp] : Players::Instance().All())
             if (rp.ped && rp.ped->VehicleIfIn() == v) riders.push_back(id);
-    if (riders.empty()) {
+    if (!nv || riders.empty()) {
         g_sentTo.clear();
         return;
     }

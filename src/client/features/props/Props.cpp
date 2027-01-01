@@ -239,7 +239,7 @@ void Scan() {
     // the people the other game has copies of: our player and our shared peds
     std::map<CPhysical*, std::pair<uint8_t, uint16_t>> holders;
     if (me) holders[me] = {BY_PLAYER, 0};
-    if (CPoolHeader* pool = PedPool())
+    if (CPoolHeader* pool = PedPool(); pool && pool->objects && pool->byteMap)
         for (int i = 0; i < pool->size; ++i) {
             if (pool->byteMap[i] < 0) continue;
             auto* ped = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);

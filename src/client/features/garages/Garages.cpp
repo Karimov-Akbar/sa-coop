@@ -41,7 +41,7 @@ using game::script::Cmd;
 
 constexpr uintptr_t kGarages = 0x96C048, kNumGarages = 0x96C024;  // CGarages::aGarages (CGarage 0xD8 each), NumGarages
 constexpr uintptr_t kStoredCars = 0x96ABD8;                         // CGarages::aCarsInSafeHouse: 4 CStoredCar (0x40) a house
-constexpr size_t kGarageSize = 0xD8;
+[[maybe_unused]] constexpr size_t kGarageSize = 0xD8;
 enum : uint8_t { GARAGE_STORE = 1, GARAGE_KEPT = 2, GARAGE_BRING_OUT = 3, GARAGE_CARS = 4, GARAGE_BACK = 5, GARAGE_COUNT = 6 };
 constexpr size_t kStoredCarSize = 0x40;
 constexpr int kHouses = 20;  // CGarages::aCarsInSafeHouse

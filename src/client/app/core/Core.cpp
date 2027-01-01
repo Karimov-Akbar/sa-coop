@@ -69,7 +69,8 @@ GenFilenameFn g_origGenerateGameFilename = nullptr;
 
 void __fastcall HookGenerateGameFilename(void* self, void* edx, int slot, char* out) {
     if (slot == flow::kRedirectSlot && !g_redirectPath.empty()) {
-        strcpy(out, g_redirectPath.c_str());
+        strncpy(out, g_redirectPath.c_str(), 259);
+        out[259] = 0;
         return;
     }
     g_origGenerateGameFilename(self, edx, slot, out);
@@ -297,10 +298,11 @@ void LeaveOnExit() {
     flow::OnGameExit();
 }
 
-VoidFn g_origGameShutdown = nullptr;
-void __cdecl HookGameShutdown() {
+using GameShutdownFn = bool(__cdecl*)();
+GameShutdownFn g_origGameShutdown = nullptr;
+bool __cdecl HookGameShutdown() {
     LeaveOnExit();
-    g_origGameShutdown();
+    return g_origGameShutdown();
 }
 
 // MixSets' SkipShutdown takes WinMain's calls of CGame::Shutdown, of the audio's shutdown and of RwTerminate out (0x748E6B,

@@ -56,11 +56,24 @@ void ApplyCheatCompat(int id) {
 }
 #endif
 
+// CKeyGen::GetKey(const char*, int): the sa_modern build only emits the one-argument overload; the legacy key
+// 0x53CED0 is the length-bounded one (legacy disassembly reads length at [esp+0xC]). Same reflected CRC-32, no
+// final complement, so typed-cheat matching over every suffix of the 29-byte string stays identical.
+uint32_t KeyGen(const char* data, int len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (int i = 0; i < len; ++i) {
+        uint32_t b = (crc ^ (uint8_t)data[i]) & 0xFFu;
+        for (int k = 0; k < 8; ++k) b = (b & 1u) ? (b >> 1) ^ 0xEDB88320u : b >> 1;
+        crc = (crc >> 8) ^ b;
+    }
+    return crc;
+}
+
 // the cheat the game just matched: its own search over the typed string (CCheat::AddToCheatString), the newest keys
 // first and the longest run first
 int Matched(const char* s) {
     for (int len = (int)strnlen(s, 29); len >= 6; --len) {
-        uint32_t hash = Call<0x53CED0, uint32_t>(s, len);  // CKeyGen::GetKey(const char*, int)
+        uint32_t hash = KeyGen(s, len);
         for (int j = 0; j < kCheats; ++j)
             if (Ref<uint32_t>(game::ResolveKey(kHashKeys) + (uintptr_t)j * 4) == hash) return j;
     }
@@ -216,5 +229,9 @@ struct Reg {
     Reg() { core::RegisterModule(&Cheats::Instance()); }
 } g_reg;
 }  // namespace
+
+#ifdef COOP_TESTBOT
+int TestCheatMatch(const char* s) { return Matched(s); }
+#endif
 
 }  // namespace coop

@@ -1077,7 +1077,7 @@ bool Key(bool yes) {
     CVector spot;
     float heading = 0;
     if (why.empty() && (!e || !rp || Partner(me) != rp)) why = TR("Подойдите ближе к напарнику.", "Get closer to your partner.");
-    if (why.empty() && !Spot(*rp, e->apart, spot, heading))
+    if (why.empty() && (!e || !rp || !Spot(*rp, e->apart, spot, heading)))
         why = TR("Здесь тесно. Отойдите на свободное место.", "There is not enough room here. Move to an open spot.");
     if (!why.empty()) {
         Send(OP_NO, a.who, a.id);

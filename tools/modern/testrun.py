@@ -891,6 +891,18 @@ def run_feature_host(args):
         c.send(f'teleport {home[0]} {home[1]} {home[2]}')
         c.wait_for(lambda s: not s.get('in_vehicle'), 'out of bike', timeout=15)
 
+        # Regression: the legacy 0x53CED0 is CKeyGen::GetKey(const char*, int); sa_modern emits only
+        # the strlen-bounded overload, so Matched() must hash every prefix length itself. MAYOSEH is
+        # "HESOYAM" newest-first and hashes to cheat slot 3; a longer typed buffer must still match
+        # by truncating to the 7-byte suffix prefix, never by hashing the whole string (old bug).
+        cm1 = c.send('cheat_match MAYOSEH', timeout=10.0)
+        cm2 = c.send('cheat_match MAYOSEHX', timeout=10.0)
+        cm3 = c.send('cheat_match ZZZZZZ', timeout=10.0)
+        check('cheat_key_length_semantics',
+              cm1.get('ok') and cm1.get('id') == 3 and cm2.get('ok') and cm2.get('id') == 3
+              and cm3.get('ok') and cm3.get('id') == -1,
+              {'exact': cm1, 'with_older_suffix': cm2, 'none': cm3})
+
         gp = c.send('gps_route 2495 -1665 13.5 2400 -1620', timeout=15.0)
         check('gps_route_found', gp.get('ok') and gp.get('nodes', 0) >= 2, gp)
         first = gp.get('first') or [1e9, 1e9]

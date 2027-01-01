@@ -162,3 +162,46 @@ ABI-sensitive catalog symbols and fails on any new unreviewed hook of that kind.
   enter/exit, pickup collection, overlay and crash-log checks). The 01:27 bike crash was reproduced in
   a paired run before the HookDoorOffsets register-layout correction (`20270102_013650`) and no
   longer reproduces after it (`20270102_0137*` and feature-host/paired runs).
+
+## Deep whole-program audit additions (2027-01-02, goal 19e46de5)
+
+`tools/modern/deep_audit.py` generalizes the checks beyond hand-selected fields:
+- **abi_hooks**: every active x64 hook detour is compared with the target MSVC-decorated signature
+  (member/static, arity, by-value aggregates/sret, ShiftHook dummy-edx, return category).
+- **abi_vtable_hooks**: every `mem::SwapVTableKey` is resolved by reading the actual vtable slot
+  pointer from the PE image and matching it to a PDB symbol, then checked against the raw x64 member
+  ABI. This found a class the normal hook scanner could not see: direct vtable hooks still used
+  legacy dummy-`edx` signatures. `HookObjectDelete` read the flags from R8 instead of RDX;
+  `HookSetInDriver`/`HookSetInPassenger`/`HookSetOut` read `CPed*` from R8 instead of RDX. The
+  original calls happened to forward RDX, hiding the bug, while hook-side flag/ped checks used
+  garbage. Fixed with `#ifdef _WIN64` member signatures; legacy branches retained.
+  `HookCsPreRender` likewise lost its dummy `edx` on x64.
+- **abi_calls / abi_symbols / abi_c_api**: every `Call`/`CallMethod`/`CallStd` and direct
+  `binding::Symbol` cast is checked for arity/member/static/return ABI; non-decorated RenderWare,
+  Vorbis and Direct3D functions use `tools/modern/c_api_signatures.json` generated from sa_modern
+  headers. Found and fixed:
+  * `CCoronas::RegisterCorona` called with 21 args while the target has 22 (last `bFogDims = false`
+    default is not materialized through a raw `Call<0x6FC580>`); now passes explicit `false`.
+  * `CPad::LookAroundLeftRight/UpDown` called with an extra `(CPed*)` argument; removed.
+  * `CKeyGen::GetKey` overload: legacy 0x53CED0 is the two-argument length-bounded function, but
+    sa_modern emits only `?GetKey@CKeyGen@@SAIPEBD@Z` (one argument). `Cheats::Matched` was hashing
+    the whole 29-byte string on every loop; now uses a local reflected CRC-32 `KeyGen(data, len)`
+    verified by `feature-host` `cheat_key_length_semantics` (`cheat_match` TestBot command).
+  * Return-type propagation: `HookKnockForces` now returns `int32_t` (`AnimationId`),
+    `HookGameShutdown` bool, `HookScriptProcess` `uint8_t`, `HookLoadPedCount` bool,
+    `HookDrawSphere` `C3dMarker*`, and `HookPlayerAllowed` carries its real
+    `(CPlayerPed*, CVector, float)` signature.
+  * `HookGenerateGameFilename` bounded copy (`strncpy(...,259)` + NUL); all-tree unbounded
+    string scan is 0.
+- **raw_memory / memory_safe / script_vm / test_coverage**: class-sized fixed literal copies,
+  raw Field/+0x offsets, ScriptSpace accesses and required regression checks are gated; reviewed
+  entries carry explicit reasons in the tool. A separate clang-analyzer sweep found nullable-path
+  hazards (`HookGangDriveByProcess`, `Props::Scan`, `Emotes::Key`, `Radio::DriverUpdate`,
+  `Minigames::MoveGirl`, `ConnectMenuKey`), now guarded.
+- Layout sizes that were still hardcoded x64/legacy (`CFontDetails` 64, `CFontRenderState` 52,
+  `CMouseControllerState` 0x14, `COnscreenTimer` 0x154, `COnscreenCounterEntry` 0x44, `IplDef`
+  0x34) now use `GAME_CLASS_SIZE`; two clang VLA extensions removed. Toolkit
+  `check_layout_contract.py` now covers 45 classes and 109 fields.
+
+`python tools/modern/deep_audit.py --json <path>` is the machine-readable ledger generator;
+`docs/DEFECT_LEDGER.json` records the fixed issues from this pass.

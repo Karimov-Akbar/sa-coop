@@ -336,7 +336,7 @@ bool DriveByGun(int type, bool passenger) {
     void* info = type ? Call<0x743C60, void*>(type, (uint8_t)1) : nullptr;  // CWeaponInfo::GetWeaponInfo
     return info && (Field<int32_t>(info, 0) == 1 || (passenger && (type == WEAPON_RLAUNCHER || type == WEAPON_RLAUNCHER_HS)));  // FIRE_INSTANT_HIT
 }
-bool Passenger(CPed* ped) { return ped->InVehicle() && ped->Vehicle() && ped->Vehicle()->Driver() != ped; }
+bool Passenger(CPed* ped) { return ped && ped->InVehicle() && ped->Vehicle() && ped->Vehicle()->Driver() != ped; }
 
 bool __cdecl PassengerDriveBy() {
     const CPad* pad = GetPad(0);
@@ -429,6 +429,7 @@ int WeaponModel(int weaponType);
 using GangDriveByFn = bool(__fastcall*)(void*, void*, CPed*);
 GangDriveByFn g_origGangDriveBy = nullptr;
 bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
+    if (!task || !ped) return g_origGangDriveBy(task, edx, ped);
     auto ours = g_ourDriveBy.find(ped);
     // The other player's copy leans out with its owner's gun: a pistol's model was not in memory here (a copy's guns come
     // without a blocking load), the task's start added none, and it fired from its fingers (issue #65). Our own player
@@ -438,7 +439,7 @@ bool __fastcall HookGangDriveByProcess(void* task, void* edx, CPed* ped) {
     // (PassengerWeaponWheel, the other player's copy following its owner's)
     if (player) Field<void*>(task, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_pWeaponInfo", 0x30)) = nullptr;  // CTaskSimpleGangDriveBy::m_pWeaponInfo
     auto gunInHand = [ped] {
-        if (Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_pWeaponClump", 0x4F4))) return;  // CPed::m_pWeaponObject
+        if (!ped || Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_pWeaponClump", 0x4F4))) return;  // CPed::m_pWeaponObject
         if (int model = WeaponModel(ped->ActiveWeapon().type); model > 0) {
             if (IsModelLoaded(model)) CallMethod<0x5E5ED0>(ped, model);  // CPed::AddWeaponModel
             else RequestModel(model, 0);
@@ -659,11 +660,11 @@ void* __fastcall HookDieCtor(void* task, void* edx, int weapon, int group, int a
 // bike is a copy that runs into nothing, so its player only saw ours fall and stepped off, and its copy here got up and
 // was carried over to it (26.11). The event's numbers go to that player, whose game throws its own player with the same
 // event (HandleKnockOff).
-using KnockForcesFn = void(__fastcall*)(void*, void*, CPed*);
+using KnockForcesFn = int32_t(__fastcall*)(void*, void*, CPed*);
 KnockForcesFn g_origKnockForces = nullptr;
-void __fastcall HookKnockForces(void* ev, void* edx, CPed* ped) {
+int32_t __fastcall HookKnockForces(void* ev, void* edx, CPed* ped) {
     Players::Instance().TellKnockOff(ev, ped);
-    g_origKnockForces(ev, edx, ped);
+    return g_origKnockForces(ev, edx, ped);
 }
 
 // DELETE_CHAR deletes whoever it is given (CTheScripts::RemoveThisPed). A mission that clears "the player's car" for
@@ -971,12 +972,13 @@ int g_loadCount = 0, g_loadSeen = 0;  // CPools::LoadPedPool: its player peds (i
 CPlayerPed* g_loadKept = nullptr;
 std::vector<CPlayerPed*> g_loadDropped;
 
-using LoadDataFn = void(__cdecl*)(void*, int);
+using LoadDataFn = bool(__cdecl*)(void*, int);
 LoadDataFn g_origLoadPedCount = nullptr;
-void __cdecl HookLoadPedCount(void* dst, int size) {  // CGenericGameStorage::LoadDataFromWorkBuffer: the count
-    g_origLoadPedCount(dst, size);
+bool __cdecl HookLoadPedCount(void* dst, int size) {  // CGenericGameStorage::LoadDataFromWorkBuffer: the count
+    bool ok = g_origLoadPedCount(dst, size);
     g_loadCount = size == 4 ? *(int32_t*)dst : 0;
     g_loadSeen = 0;
+    return ok;
 }
 
 using PlayerCtorFn = CPlayerPed*(__fastcall*)(CPlayerPed*, void*, int, bool);
@@ -1652,12 +1654,12 @@ void Players::HandleKnockOff(uint8_t from, Reader& r) {
     if (!me || !v || nv->owner != from || !me->InVehicle() || me->Vehicle() != v || v->Driver() == me || !me->Intelligence() ||
         !sane(move) || !sane(impact) || !(intensity >= 0.0f && intensity < 1.0e6f) || !(force >= 0.0f && force < 1.0e5f) || !known || side > 3)
         return;
-    alignas(8) uint8_t ev[GAME_CLASS_SIZE("CEventKnockOffBike", 0x50)];
+    std::vector<uint8_t> ev((size_t)GAME_CLASS_SIZE("CEventKnockOffBike", 0x50), 0);  // heap storage: x64 size comes from layout
     CVector m{move.x, move.y, move.z}, i{impact.x, impact.y, impact.z};
     // CEventKnockOffBike(vehicle, move speed, impact velocity, intensity, force, type, side, time, by, driver, forced)
-    CallMethod<0x4AFCF0>(ev, v, &m, &i, intensity, force, type, side, 0, (CPed*)nullptr, false, true);
-    CallMethod<0x4AB420>((uint8_t*)me->Intelligence() + GAME_FIELD_OFFSET("CPedIntelligence", "m_eventGroup", 0x68), ev, false);  // CEventGroup::Add (takes a copy)
-    if (CEntity* held = Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38))) CallMethod<0x571A00>(held, &Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38)));  // its reference: CleanUpOldReference
+    CallMethod<0x4AFCF0>(ev.data(), v, &m, &i, intensity, force, type, side, 0, (CPed*)nullptr, false, true);
+    CallMethod<0x4AB420>((uint8_t*)me->Intelligence() + GAME_FIELD_OFFSET("CPedIntelligence", "m_eventGroup", 0x68), ev.data(), false);  // CEventGroup::Add (takes a copy)
+    if (CEntity* held = Field<CEntity*>(ev.data(), GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38))) CallMethod<0x571A00>(held, &Field<CEntity*>(ev.data(), GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pVehicle", 0x38)));  // its reference: CleanUpOldReference
     if (RemotePlayer* rp = Get(from)) rp->exitTaskMs = NowMs();  // no step-off on top of it (ApplyState)
     LOGI("Player %d's game threw our copy off its vehicle %04X (type %d, side %d): our player comes off the same way", from, netId, type, side);
 }

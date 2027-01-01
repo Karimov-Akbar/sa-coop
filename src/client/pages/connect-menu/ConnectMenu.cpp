@@ -178,7 +178,7 @@ bool KeyField(float x, float y, float w, float h, const std::string& text, bool 
 }  // namespace
 
 bool ConnectMenuKey(int vk) {
-    if (!g_visible || g_capture < 0) return false;
+    if (!g_visible || g_capture < 0 || g_capture >= kBoundKeys) return false;
     if (vk == VK_ESCAPE) return g_capture = -1, true;
     // F9 opens this window, Alt and Windows' keys belong to Windows
     if (vk == VK_F9 || vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU || vk == VK_LWIN || vk == VK_RWIN) return true;

@@ -64,8 +64,8 @@ void __fastcall HookUpdateMouse(void* self, void* edx) {
                 game::Field<float>(s, GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY) * sy, s[0] != 0,
                 s[3] ? 1 : s[4] ? -1 : 0);
         }
-        memset((void*)game::ResolveKey(0xB73418), 0, 0x14);  // CPad::NewMouseControllerState
-        memset((void*)game::ResolveKey(0xB7342C), 0, 0x14);  // CPad::OldMouseControllerState
+        memset((void*)game::ResolveKey(0xB73418), 0, GAME_CLASS_SIZE("CMouseControllerState", 0x14));  // CPad::NewMouseControllerState
+        memset((void*)game::ResolveKey(0xB7342C), 0, GAME_CLASS_SIZE("CMouseControllerState", 0x14));  // CPad::OldMouseControllerState
         return;
     }
     g_origUpdateMouse(self, edx);
@@ -991,16 +991,30 @@ void ForgetProcObject(void* object, void* by) {
         }
     }
 }
+#ifdef _WIN64
+using ObjectDeleteFn = void*(__fastcall*)(void*, int);
+#else
 using ObjectDeleteFn = void*(__fastcall*)(void*, void*, int);
+#endif
 ObjectDeleteFn g_origObjectDelete = nullptr;
-void* __fastcall HookObjectDelete(void* object, void* edx, int flags) {  // CObject's deleting destructor, its vtable's first
+void ObjectDeleteNote(void* object, int flags) {
     if (game::Field<uint32_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) & 0x04000000) ForgetProcObject(object, __builtin_return_address(0));  // m_bIsProcObject
     static int told = 0;
     if (!(flags & 1) && told++ < 5)  // destroyed and kept: the dead objects below
         LOGW("An object (model %d) destroyed without its slot given back, by %s", game::Field<int16_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)),
              CodeAt(__builtin_return_address(0)).c_str());
+}
+#ifdef _WIN64
+void* __fastcall HookObjectDelete(void* object, int flags) {  // CObject deleting destructor (vtable slot 0): this RCX, flags RDX
+    ObjectDeleteNote(object, flags);
+    return g_origObjectDelete(object, flags);
+}
+#else
+void* __fastcall HookObjectDelete(void* object, void* edx, int flags) {  // legacy thiscall: this ECX, dummy EDX, flags stack
+    ObjectDeleteNote(object, flags);
     return g_origObjectDelete(object, edx, flags);
 }
+#endif
 
 // A ped getting into a car, the car deleted before its last step: CTaskComplexEnterCar::ControlSubTask aborts its child,
 // but the set-in steps cannot be aborted, and their ProcessPed registers a reference on the car with no test (the steps
@@ -1009,7 +1023,11 @@ void* __fastcall HookObjectDelete(void* object, void* edx, int flags) {  // CObj
 // Gone car, nothing to set in: the step ends. The parent, aborting, sets the ped out next with the same null car, whose
 // first read of it is +0x594 (0x647D8E): for a ped not in a car only its own part of that step is done. Then the parent
 // finishes and gives the ped its collision back (TASK_FINISHED tests the car).
+#ifdef _WIN64
+using CarStepFn = bool(__fastcall*)(void*, game::CPed*);
+#else
 using CarStepFn = bool(__fastcall*)(void*, void*, game::CPed*);
+#endif
 CarStepFn g_origSetInDriver = nullptr, g_origSetInPassenger = nullptr, g_origSetOut = nullptr;
 bool CarGone(void* task, game::CPed* ped) {
     if (game::Field<void*>(task, GAME_FIELD_OFFSET("CTaskSimpleCarSetPedInAsDriver", "m_pTargetVehicle", 0x10))) return false;  // m_pTargetVehicle
@@ -1017,6 +1035,22 @@ bool CarGone(void* task, game::CPed* ped) {
     if (told++ < 5) LOGW("A ped (model %d) was getting into a car deleted meanwhile: its entry ends", ped ? ped->ModelIndex() : -1);
     return true;
 }
+#ifdef _WIN64
+bool __fastcall HookSetInDriver(void* task, game::CPed* ped) {  // CTaskSimpleCarSetPedInAsDriver::ProcessPed: this RCX, ped RDX
+    return CarGone(task, ped) || g_origSetInDriver(task, ped);
+}
+bool __fastcall HookSetInPassenger(void* task, game::CPed* ped) {
+    return CarGone(task, ped) || g_origSetInPassenger(task, ped);
+}
+bool __fastcall HookSetOut(void* task, game::CPed* ped) {
+    if (!game::Field<void*>(task, GAME_FIELD_OFFSET("CTaskSimpleCarSetPedOut", "m_pTargetVehicle", 0x08)) && ped && !(game::Field<uint32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) & 0x100)) {  // no car, not bInVehicle
+        game::Call<0x64F680>(ped);        // CCarEnterExit::RemoveCarSitAnim
+        game::CallMethod<0x5DED50>(ped);  // CPed::RestartNonPartialAnims
+        return true;
+    }
+    return g_origSetOut(task, ped);
+}
+#else
 bool __fastcall HookSetInDriver(void* task, void* edx, game::CPed* ped) {  // CTaskSimpleCarSetPedInAsDriver::ProcessPed
     return CarGone(task, ped) || g_origSetInDriver(task, edx, ped);
 }
@@ -1031,6 +1065,7 @@ bool __fastcall HookSetOut(void* task, void* edx, game::CPed* ped) {  // CTaskSi
     }
     return g_origSetOut(task, edx, ped);
 }
+#endif
 
 // A destroyed object left in the object pool: its slot still taken, its table the one its destructors leave (CPlaceable's).
 // The population's next look at it called its Remove through that table and the game crashed at 0x42480000 (a player's
@@ -1504,10 +1539,10 @@ void ApplyWindowPlacement() {
 
 #ifdef _WIN64
 bool __cdecl HookNotCoopGame() { return false; }
-bool __cdecl HookPlayerAllowed() { return true; }
+bool __cdecl HookPlayerAllowed(game::CPlayerPed*, game::CVector, float) { return true; }
 uint8_t __cdecl HookNotTwoPlayerControls(game::CPlayerPed*) { return 0; }
 using NotCoopFn = bool(__cdecl*)();
-using AllowedFn = bool(__cdecl*)();
+using AllowedFn = bool(__cdecl*)(game::CPlayerPed*, game::CVector, float);
 using TwoPlayerControlsFn = uint8_t(__cdecl*)(game::CPlayerPed*);
 NotCoopFn g_origNotCoopGame = nullptr;
 AllowedFn g_origPlayerAllowed = nullptr;
@@ -1516,7 +1551,9 @@ TwoPlayerControlsFn g_origNotTwoPlayerControls = nullptr;
 
 void Apply() {
     auto& cfg = Cfg();
+#ifndef _WIN64
     static const uint8_t retFalse[] = {0x33, 0xC0, 0xC3};  // xor eax,eax; ret (legacy byte patch)
+#endif
 
 #ifdef _WIN64
     // Native 2-player (split screen) mode must never activate: our remote player is a CPlayerPed registered in

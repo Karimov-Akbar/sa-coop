@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "active_target": {
+    "name": "sa_modern v0.5.0 Windows x86-64",
+    "sha256": "0ecdc6be3952128f7128e360977aff49548f51c66819f4da8c81e81e64427433"
+  },
+  "generalized_classes": {
+    "abi_hooks": "active x64 hook detour signature vs catalog/PDB symbol: member/static, arity, by-value aggregate/sret, ShiftHook dummy edx, return category",
+    "abi_vtable_hooks": "direct vtable slot replacement resolved from PE rdata + PDB symbols and compared to the raw x64 member ABI",
+    "abi_calls": "Call/CallMethod/CallStd target member/static, aggregate return/sret, arity and return compatibility",
+    "abi_symbols": "direct binding::Symbol casts/typedefs vs PDB/C API signatures",
+    "abi_c_api": "RenderWare/vorbis/Win32 non-decorated C functions checked against header-derived signatures",
+    "raw_memory": "raw Field offsets, raw +0x arithmetic, and class-sized fixed literal memcpy/memset/memmove",
+    "memory_safe": "unbounded string operations and analyzer-detected null/dangling/overflow hazards",
+    "script_vm": "ScriptSpace accesses (stock main.scm globals or bounds-validated dynamic offsets)",
+    "test_coverage": "required real-path semantic regression checks and TestBot commands"
+  },
+  "tools": {
+    "deep_audit": "tools/modern/deep_audit.py (--json writes the machine-readable scan ledger)",
+    "msvc_sig": "tools/modern/msvc_sig.py",
+    "c_api_signatures": "tools/modern/c_api_signatures.json",
+    "existing_gates": [
+      "tools/modern/audit.py",
+      "tools/modern/abi_audit.py",
+      "tools/modern/offline.py",
+      "tools/fsd_check.py",
+      "tools/i18n_check.py",
+      "gta_toolkit/tools/check_layout_contract.py"
+    ]
+  },
+  "fixed_issues": [
+    {
+      "id": "DEEP-2027-01-02-001",
+      "class": "abi_vtable_hooks",
+      "status": "fixed",
+      "files": [
+        "src/client/app/patches/Patches.cpp"
+      ],
+      "symbols": [
+        "??_GCObject@@UEAAPEAXI@Z",
+        "?ProcessPed@CTaskSimpleCarSetPedInAsDriver@@UEAA_NPEAVCPed@@@Z",
+        "?ProcessPed@CTaskSimpleCarSetPedInAsPassenger@@UEAA_NPEAVCPed@@@Z",
+        "?ProcessPed@CTaskSimpleCarSetPedOut@@UEAA_NPEAVCPed@@@Z"
+      ],
+      "problem": "Direct SwapVTableKey hooks used legacy __fastcall dummy-edx signatures on x64: HookObjectDelete read flags from R8 instead of RDX and HookSetInDriver/Passenger/Out read the CPed* from R8 instead of RDX (real pointer in RDX was misnamed edx); original calls happened to forward RDX but hook-side flag/ped tests used garbage.",
+      "fix": "x64 typedef/signature branches without dummy edx (member ABI: this RCX, next arg RDX); legacy branches retained; indirect vtable slot resolution added to deep_audit.py.",
+      "test": "deep_audit.py abi_vtable_hooks: 5/5 ok; feature-host tipped_bike_pickup_entry/vehicle exit; static contract"
+    },
+    {
+      "id": "DEEP-2027-01-02-002",
+      "class": "abi_vtable_hooks",
+      "status": "fixed",
+      "files": [
+        "src/client/features/skins/Skins.cpp"
+      ],
+      "symbols": [
+        "?PreRender@CCutsceneObject@@UEAAXXZ"
+      ],
+      "problem": "CCutsceneObject::PreRender direct vtable hook carried a legacy dummy edx parameter on x64.",
+      "fix": "x64 signature void(void*) omits dummy; legacy branch kept.",
+      "test": "deep_audit.py abi_vtable_hooks; cutscene-skin scenario PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-003",
+      "class": "symbol_overload_binding",
+      "status": "fixed",
+      "files": [
+        "src/client/features/cheats/Cheats.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [
+        "CKeyGen::GetKey(const char*, int) legacy 0x53CED0 vs emitted ?GetKey@CKeyGen@@SAIPEBD@Z"
+      ],
+      "problem": "Legacy 0x53CED0 is the length-bounded two-argument GetKey; catalog maps it to the only emitted one-argument overload, so Matched() hashed the entire 29-byte cheat string on every iteration and could not match a typed buffer with an older suffix.",
+      "fix": "Local reflected CRC-32 KeyGen(data,len) matching legacy disassembly, no raw Call to the wrong overload; added TestBot cheat_match and feature-host cheat_key_length_semantics (exact=3, suffix=3, unknown=-1).",
+      "test": "feature-host cheat_key_length_semantics PASS (exact id 3, MAYOSEHX id 3, ZZZZZZ -1)"
+    },
+    {
+      "id": "DEEP-2027-01-02-004",
+      "class": "raw_call_default_arg",
+      "status": "fixed",
+      "files": [
+        "src/client/features/story/missions/Missions.cpp"
+      ],
+      "symbols": [
+        "?RegisterCorona@CCoronas@@SAX_KPEAVCEntity@@EEEEAEBVCVector@@MMEEEEEM_NM3M333@Z"
+      ],
+      "problem": "Raw Call<0x6FC580> supplied 21 arguments to a 22-parameter function whose last bFogDims has a C++ default; in a raw function-pointer call the default is not materialized, so x64 stack slot for arg 22 was garbage.",
+      "fix": "Pass explicit final false (bFogDims).",
+      "test": "deep_audit.py abi_calls arity check 0 errors"
+    },
+    {
+      "id": "DEEP-2027-01-02-005",
+      "class": "abi_call_arity",
+      "status": "fixed",
+      "files": [
+        "src/client/features/aboard/Aboard.cpp"
+      ],
+      "symbols": [
+        "?LookAroundLeftRight@CPad@@QEAAFXZ",
+        "?LookAroundUpDown@CPad@@QEAAFXZ"
+      ],
+      "problem": "CallMethod passed an extra (CPed*) argument that neither overload has; harmless on x64 registers but wrong signature and legacy stack convention.",
+      "fix": "Call with only CPad this.",
+      "test": "deep_audit.py abi_calls 0 errors"
+    },
+    {
+      "id": "DEEP-2027-01-02-006",
+      "class": "abi_hook_return",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp"
+      ],
+      "symbols": [
+        "?CalcForcesAndAnims@CEventKnockOffBike@@QEAA?AW4AnimationId@@PEAVCPed@@@Z"
+      ],
+      "problem": "HookKnockForces returned void while target returns AnimationId; caller lost the animation selection return.",
+      "fix": "Return int32_t and propagate original result through HookFnShift trampoline.",
+      "test": "deep_audit.py abi_hooks return category check"
+    },
+    {
+      "id": "DEEP-2027-01-02-007",
+      "class": "abi_hook_return",
+      "status": "fixed",
+      "files": [
+        "src/client/app/core/Core.cpp"
+      ],
+      "symbols": [
+        "?Shutdown@CGame@@SA_NXZ"
+      ],
+      "problem": "HookGameShutdown returned void while CGame::Shutdown returns bool; return value discarded.",
+      "fix": "bool return and propagate original bool.",
+      "test": "deep_audit.py abi_hooks; all runtime scenarios exit cleanly"
+    },
+    {
+      "id": "DEEP-2027-01-02-008",
+      "class": "abi_hook_return",
+      "status": "fixed",
+      "files": [
+        "src/client/features/story/missions/Missions.cpp",
+        "src/client/entities/player/Players.cpp"
+      ],
+      "symbols": [
+        "?Process@CRunningScript@@QEAAEXZ",
+        "?LoadDataFromWorkBuffer@CGenericGameStorage@@SA_NPEAXH@Z",
+        "?PlaceMarkerSet@C3dMarkers@@SAPEAVC3dMarker@@_KGAEAVCVector@@MEEEEGMF@Z"
+      ],
+      "problem": "Three redirect hooks discarded non-void target return values (uint8_t script process result, bool load result, C3dMarker* marker); HookPlayerAllowed also declared without its 3 target params.",
+      "fix": "Return types match target and propagate original results; HookPlayerAllowed signature now (CPlayerPed*, CVector, float).",
+      "test": "deep_audit.py abi_hooks 0 errors; mission-playthrough/save-load pass"
+    },
+    {
+      "id": "DEEP-2027-01-02-009",
+      "class": "raw_memory_bound",
+      "status": "fixed",
+      "files": [
+        "src/client/app/core/Core.cpp"
+      ],
+      "symbols": [
+        "C_PcSave::GenerateGameFilename"
+      ],
+      "problem": "HookGenerateGameFilename used unbounded strcpy into the game's MAX_PATH filename buffer.",
+      "fix": "strncpy(...,259) + NUL termination; all-src unbounded string scan now 0.",
+      "test": "deep_audit.py memory_safe all-source check 0"
+    },
+    {
+      "id": "DEEP-2027-01-02-010",
+      "class": "raw_layout_sizes",
+      "status": "fixed",
+      "files": [
+        "src/client/shared/ui/renderer/Renderer.cpp",
+        "src/client/features/story/missions/Missions.cpp",
+        "src/client/app/patches/Patches.cpp",
+        "src/client/features/garages/Garages.cpp"
+      ],
+      "symbols": [
+        "CFontDetails",
+        "CFontRenderState",
+        "CMouseControllerState",
+        "COnscreenTimer",
+        "COnscreenCounterEntry",
+        "IplDef"
+      ],
+      "problem": "Several remaining hardcoded x64/legacy class sizes and strides (font state 64/52, mouse state 0x14, onscreen timer/counter sizes, IplDef 0x34) bypassed GAME_CLASS_SIZE.",
+      "fix": "Resolve via GAME_CLASS_SIZE at runtime; removed two CLANG VLA extensions; layout contract extended to 45 classes/109 fields.",
+      "test": "deep_audit raw_memory 0 errors; check_layout_contract 45/109; all builds warning-clean"
+    },
+    {
+      "id": "DEEP-2027-01-02-011",
+      "class": "memory_safety_null_bounds",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp",
+        "src/client/features/anims/Emotes.cpp",
+        "src/client/features/props/Props.cpp",
+        "src/client/features/radio/Radio.cpp",
+        "src/client/features/story/minigames/Minigames.cpp",
+        "src/client/pages/connect-menu/ConnectMenu.cpp"
+      ],
+      "symbols": [
+        "clang-analyzer core.NullDereference/ArrayBound/NonNullParamChecker"
+      ],
+      "problem": "Static analyzer flagged nullable CPed*/pool arrays/level indices/key capture index; guarded paths and array bounds.",
+      "fix": "Null guards for Passenger/HookGangDriveByProcess/pool loops/Emotes pair spot/Radio nv; bounds guards for Minigames level arrays and ConnectMenu capture index.",
+      "test": "clang-analyzer findings reviewed and guarded; affected targets built; feature-host, cutscene-skin and save-load pass"
+    }
+  ],
+  "reviewed_exception_policy": {
+    "abi_hooks": "REVIEWED_ABI + REVIEWED_DYNAMIC_HOOKS + REVIEWED_NAMED_LABELS + REVIEWED_DYNAMIC_SITES in tools/modern/deep_audit.py; 3 reviewed findings incl. HookDoorOffsets raw member CVector sret and HookGenerateNewOne hidden CVector pointer; HookExport Win32 template",
+    "abi_calls": "REVIEWED_CALLS in deep_audit.py (0x64E740 CVector sret raw call); 3 reviewed GetPositionToOpenCarDoor calls",
+    "abi_vtable_hooks": "5/5 resolved from actual vtable slot function in PE image; 0 exceptions",
+    "raw_memory": "12 reviewed +0x references, 1 nested macro raw Field false positive, 17 reviewed fixed-size memcpys/memsets",
+    "script_vm": "37 reviewed stock main.scm/bounds-validated ScriptSpace accesses; modded main.scm resize unsupported (documented)"
+  },
+  "residual_risks": [
+    "RenderWare C API prototypes are derived from sa_modern headers; vorbis/Direct3D overrides are explicitly in c_api_signatures.json; re-check if headers change.",
+    "clang-analyzer is an offline diagnostic sweep, not part of the 1-second deep_audit default gate; remaining analyzer warnings are reviewed style/false-positive paths recorded in scratch/tidy_analyzer.txt.",
+    "Ten partial and two gap catalog mechanics remain v0.4.0-audit findings to re-verify on v0.5.0.",
+    "Modded main.scm FitScriptSpace resize remains unsupported by the ScriptSpace catalog mapping."
+  ]
+}

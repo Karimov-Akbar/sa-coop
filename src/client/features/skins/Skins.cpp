@@ -426,16 +426,33 @@ void __cdecl HookLoadCutsceneDataLoading() {
 }
 #endif
 
+#ifdef _WIN64
+using PreRenderFn = void(__fastcall*)(void*);
+#else
 using PreRenderFn = void(__fastcall*)(void*, void*);
+#endif
 PreRenderFn g_origCsPreRender = nullptr;
-void __fastcall HookCsPreRender(void* o, void* edx) {
+void CsPreRenderNote(void* o) {
     bool cj = o && o == g_csCj;
     if (cj) WriteFace(o);
-    g_origCsPreRender(o, edx);  // the hierarchy's matrices
-    if (!cj || !g_csShoulders) return;
+}
+#ifdef _WIN64
+void __fastcall HookCsPreRender(void* o) {  // CCutsceneObject::PreRender (vtable slot 17): this RCX
+    CsPreRenderNote(o);
+    g_origCsPreRender(o);  // the hierarchy's matrices
+    if (!o || o != g_csCj || !g_csShoulders) return;
     if (void* clump = Field<void*>(o, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18))) Call<0x5DF560>(clump);  // CPed::ShoulderBoneRotation, as CSPLAY's
     Field<uint32_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x00800000;  // CEntity::m_bDontUpdateHierarchy: the turned shoulders stay this frame
 }
+#else
+void __fastcall HookCsPreRender(void* o, void* edx) {
+    CsPreRenderNote(o);
+    g_origCsPreRender(o, edx);  // the hierarchy's matrices
+    if (!o || o != g_csCj || !g_csShoulders) return;
+    if (void* clump = Field<void*>(o, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18))) Call<0x5DF560>(clump);  // CPed::ShoulderBoneRotation, as CSPLAY's
+    Field<uint32_t>(o, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x00800000;  // CEntity::m_bDontUpdateHierarchy: the turned shoulders stay this frame
+}
+#endif
 
 uint64_t g_retryMs = 0;
 

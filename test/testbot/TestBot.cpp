@@ -42,6 +42,7 @@ namespace coop {
 bool TestPickupTagSet(int index, void* entity, uint8_t alpha);
 int TestPickupTagAlpha(int index);
 bool TestPickupSendState();
+int TestCheatMatch(const char* s);
 }
 #ifdef COOP_COVERAGE
 extern "C" int __llvm_profile_write_file(void);
@@ -572,7 +573,7 @@ std::string Exec(const std::string& raw) {
         o << "]}";
         return o.str();
     }
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state enter_driver tip_vehicle anim_probe connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state cheat_match enter_driver tip_vehicle anim_probe connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -900,6 +901,12 @@ std::string Exec(const std::string& raw) {
     if (cmd == "tag_send_state") {
         if (!coop::TestPickupSendState()) return ErrorJson("tag_send_state: not an online host in the shared world");
         return "{\"ok\":true,\"sent\":true}";
+    }
+    if (cmd == "cheat_match") {
+        auto a = positional();
+        if (a.empty()) return ErrorJson("cheat_match needs a string");
+        int id = coop::TestCheatMatch(a[0].c_str());
+        return std::string("{\"ok\":true,\"id\":") + std::to_string(id) + "}";
     }
     if (cmd == "connect_menu") {
         auto a = positional();
