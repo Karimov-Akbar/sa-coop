@@ -196,6 +196,8 @@ ABI-sensitive catalog symbols and fails on any new unreviewed hook of that kind.
 - **raw field cast-pointer offset**: scanning `(uint8_t*)x + literal` caught
   `Players.cpp` swim-to-boat passenger entry using `(uint8_t*)mind + 4` as the task manager;
   `CPedIntelligence::m_taskManager` is `+8` on x86-64. Replaced with `game::TaskManagerOf(mind)`.
+  The same scan caught two script-array logs using `(const char*)script + 8` for script names;
+  `CRunningScript::ScriptName` is `+16` on x86-64, now `game::ScriptLabel(script)`.
 - **raw_memory / memory_safe / script_vm / test_coverage**: class-sized fixed literal copies,
   raw Field/+0x offsets, ScriptSpace accesses and required regression checks are gated; reviewed
   entries carry explicit reasons in the tool. A separate clang-analyzer sweep found nullable-path

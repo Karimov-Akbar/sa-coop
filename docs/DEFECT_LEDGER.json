@@ -183,8 +183,8 @@
         "IplDef"
       ],
       "problem": "Several remaining hardcoded x64/legacy class sizes and strides (font state 64/52, mouse state 0x14, onscreen timer/counter sizes, IplDef 0x34) bypassed GAME_CLASS_SIZE.",
-      "fix": "Resolve via GAME_CLASS_SIZE at runtime; removed two CLANG VLA extensions; layout contract extended to 45 classes/109 fields.",
-      "test": "deep_audit raw_memory 0 errors; check_layout_contract 45/109; all builds warning-clean"
+      "fix": "Resolve via GAME_CLASS_SIZE at runtime; removed two CLANG VLA extensions; layout contract extended to 48 classes/119 fields.",
+      "test": "deep_audit raw_memory 0 errors; check_layout_contract 48/119; all builds warning-clean"
     },
     {
       "id": "DEEP-2027-01-02-011",
@@ -219,6 +219,21 @@
       "problem": "Swim-to-boat passenger entry passed (uint8_t*)mind + 4 as CTaskManager*; m_taskManager is at offset 8 on x86-64 (legacy 4), so CTaskManager::SetTask operated on the wrong fields.",
       "fix": "Use game::TaskManagerOf(mind) (layout GAME_FIELD_OFFSET); added raw cast-pointer literal offset scanner in deep_audit.py with reviewed non-game exceptions.",
       "test": "deep_audit.py raw_memory 0 errors; feature-host/paired-passenger paths pass"
+    },
+    {
+      "id": "DEEP-2027-01-02-013",
+      "class": "raw_field_offset",
+      "status": "fixed",
+      "files": [
+        "src/client/app/patches/Patches.cpp",
+        "src/client/features/story/missions/Missions.cpp"
+      ],
+      "symbols": [
+        "CRunningScript::ScriptName"
+      ],
+      "problem": "Two script array-bounds log paths formatted script names with (const char*)script + 8; x86-64 CRunningScript::ScriptName is at layout offset 16 (pPrevious occupies 8), so logs read the prior pointer bytes.",
+      "fix": "Use game::ScriptLabel(script) (GAME_FIELD_OFFSET); removed the raw-offset allowlist entries so the cast-pointer scanner guards them.",
+      "test": "deep_audit.py raw_memory 0 errors; script_array_bounds_guard feature-host PASS"
     }
   ],
   "reviewed_exception_policy": {

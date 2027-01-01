@@ -1268,7 +1268,7 @@ void ReadArrayChecked(void* script, int32_t updateIP, uint16_t* outBase, int32_t
     *outIndex = 0;
     static int told = 0;
     if (told++ < 10)
-        LOGW("Script %.8s at %u: array index %lld past its memory, taken as 0", (const char*)script + 8,
+        LOGW("Script %.8s at %u: array index %lld past its memory, taken as 0", game::ScriptLabel(script),
              (unsigned)((uintptr_t)ip - game::addr::ScriptSpace), (long long)index);
 }
 

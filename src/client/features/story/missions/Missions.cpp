@@ -2374,7 +2374,7 @@ bool GuardScriptArrayArg(void* script, const uint8_t* pc, uint8_t argType, void*
     if (index == 0 && rawIndex != 0) {
         static int told = 0;
         if (told++ < 10)
-            LOGW("Script %.8s at %u: array index %d past its memory, taken as 0", (const char*)script + 8,
+            LOGW("Script %.8s at %u: array index %d past its memory, taken as 0", game::ScriptLabel(script),
                  (unsigned)((uintptr_t)pc - scriptSpace), rawIndex);
     }
     return true;

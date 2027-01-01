@@ -125,14 +125,12 @@ REVIEWED_POINTER_LITERALS = {
     ('src/client/features/story/missions/Missions.cpp', 984): 'script opcode parameter string layout (8-byte static string +1)',
     ('src/client/features/story/missions/Missions.cpp', 985): 'script opcode parameter string layout (16-byte static string +1)',
     ('src/client/features/story/missions/Missions.cpp', 986): 'script opcode parameter string layout (length-prefixed string +2)',
-    ('src/client/features/story/missions/Missions.cpp', 2377): 'script label log offset +8 (CRunningScript::ScriptName via ScriptLabel elsewhere)',
     ('src/client/features/story/missions/Missions.cpp', 3859): 'ScriptSpace upper-bound check for script IP',
     ('src/client/features/story/missions/Missions.cpp', 7211): 'COOP_TESTBOT script array test layout offset',
     ('src/client/features/story/missions/Missions.cpp', 7226): 'COOP_TESTBOT script test pointer check (+4 global-param test constant)',
     ('src/client/entities/session/Flow.cpp', 1018): 'pointer arithmetic on string literal "BLOCK"+5, not game memory',
     ('src/client/app/crash-handler/CrashHandler.cpp', 141): 'OS stack pointer bounded by base/limit',
     ('src/client/app/patches/Patches.cpp', 932): 'ScriptSpace upper-bound check for script IP',
-    ('src/client/app/patches/Patches.cpp', 1271): 'script label log offset +8',
     ('src/client/features/anims/Ifp.h', 30): 'IFP animation file record name at file offset +8',
 }
 REVIEWED_RAW_PLUS = {
