@@ -36,6 +36,12 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
   `CCutsceneMgr::ms_pCutsceneObjects` and the `CGtasamfUi::Entries` render-state helpers use the v0.5.0 symbol names.
 - The overlay renderer uses the game's Direct3D 9 device; use `Renderer=d3d9` in `sa.ini` when running with the overlay.
 
+
+## Incident and regression record
+
+See [INCIDENT_2027-01-02.md](INCIDENT_2027-01-02.md) for the full 2027-01-02 crash timeline, the
+x64 member/free struct-return ABI root cause, fixed commits, regression checks and residual risks.
+
 ## x86-64 layout and ABI audit
 
 See [X64_LAYOUT_ABI_AUDIT.md](X64_LAYOUT_ABI_AUDIT.md) for the follow-up audit of raw legacy
