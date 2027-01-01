@@ -532,6 +532,13 @@ std::string Exec(const std::string& raw) {
         game::script::Cmd(0x0417).I(Iarg(ix)).Run();
         return std::string("{\"ok\":true,\"index\":") + std::to_string(Iarg(ix)) + "}";
     }
+    if (cmd == "explosion") {
+        std::vector<std::string> pos = positional();
+        if (pos.size() < 4) return ErrorJson("explosion needs x y z type");
+        game::script::Cmd(0x020C).F((float)atof(pos[0].c_str())).F((float)atof(pos[1].c_str()))
+            .F((float)atof(pos[2].c_str())).I((int)strtol(pos[3].c_str(), nullptr, 0)).Run();
+        return "{\"ok\":true}";
+    }
     if (cmd == "mission_wait") {
         std::string hint;
         std::string text = coop::MissionWaitText(hint);

@@ -311,6 +311,23 @@ void __fastcall HookProcessFire(void* fire, void* edx) {
 }
 
 // CFireManager::StartFire(CVector, size, unused, creator, lifetime, generations, unused): a fire on the ground
+#ifdef _WIN64
+// MS x64 ABI passes the 12-byte CVector by hidden pointer in RDX; declare it by value so clang matches the game's ABI.
+using StartFireAtFn = uintptr_t(__fastcall*)(void*, CVector, float, uint8_t, CEntity*, uint32_t, int8_t, uint8_t);
+StartFireAtFn g_origStartFireAt = nullptr;
+uintptr_t __fastcall HookStartFireAt(void* mgr, CVector location, float size, uint8_t unused, CEntity* creator,
+                                     uint32_t lifetime, int8_t generations, uint8_t unused2) {
+    uintptr_t fire = g_origStartFireAt(mgr, location, size, unused, creator, lifetime, generations, unused2);
+    if (!fire) return 0;
+    bool theirs = Net().Online() && (IsRemotePlayerEntity(creator) || TheirFire(g_fireNow));
+    if (Net().Online() && !theirs && !creator && !g_fireNow)
+        for (auto& [id, rp] : Players::Instance().All())
+            theirs = theirs || (rp.ped && IsPedValid(rp.ped) && rp.ped->ActiveWeapon().type == WEAPON_FLAMETHROWER &&
+                                (rp.ped->GetPosition() - location).Length() < 8.0f);
+    MarkFire(fire, theirs);
+    return fire;
+}
+#else
 using StartFireAtFn = uintptr_t(__fastcall*)(void*, void*, float, float, float, float, uint8_t, CEntity*, uint32_t, int8_t, uint8_t);
 StartFireAtFn g_origStartFireAt = nullptr;
 uintptr_t __fastcall HookStartFireAt(void* mgr, void* edx, float x, float y, float z, float size, uint8_t unused, CEntity* creator,
@@ -325,6 +342,7 @@ uintptr_t __fastcall HookStartFireAt(void* mgr, void* edx, float x, float y, flo
     MarkFire(fire, theirs);
     return fire;
 }
+#endif
 
 using StartFireOnFn = void*(__fastcall*)(void*, void*, CEntity*, CEntity*, float, uint8_t, uint32_t, int8_t);
 StartFireOnFn g_origStartFireOn = nullptr;
@@ -840,7 +858,11 @@ public:
     void OnInstallHooks() override {
         mem::HookFn(0x73A530, &HookGenerateDamageEvent, &g_origGenerateDamage, "CWeapon::GenerateDamageEvent");
         mem::HookFnShift<&HookStartFireOn>(0x53A050, &g_origStartFireOn, "CFireManager::StartFire (entity)");
+#ifdef _WIN64
+        mem::HookFn(0x539F00, &HookStartFireAt, &g_origStartFireAt, "CFireManager::StartFire (place)");
+#else
         mem::HookFnShift<&HookStartFireAt>(0x539F00, &g_origStartFireAt, "CFireManager::StartFire (place)");
+#endif
         mem::HookFnShift<&HookProcessFire>(0x53A570, &g_origProcessFire, "CFire::ProcessFire");
         mem::HookFnShift<&HookInflictDamage>(0x6D7C90, &g_origInflictDamage, "CVehicle::InflictDamage");
         mem::HookFnShift<&HookKillPedWithCar>(0x5F0360, &g_origKillWithCar, "CPed::KillPedWithCar");

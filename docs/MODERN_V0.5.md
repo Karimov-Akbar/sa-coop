@@ -20,6 +20,9 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
   All tag scans now use `GAME_CLASS_SIZE`/`GAME_FIELD_OFFSET`; `CPickup` snapshot copies also use the runtime class size.
   This fixes the partner crash in `Pickups::ApplyState` when joining a server whose world has painted tags (BLACKADAM
   open-server join, 2027-01-02).
+- `CFireManager::StartFire(CVector, ...)` passes its 12-byte `CVector` by hidden pointer in the Windows x64 ABI;
+  the place-fire hook now uses the exact by-value `CVector` signature instead of the legacy 32-bit register layout.
+  This fixes the partner crash in the explosion path when a remote rocket sets off ground fires.
 - `CTheScripts::MissionCleanUp` holds 256 entries in v0.5.0 (PC: 75); cleanup scans use the layout-derived slot count.
 - `ProcObjectMan_c` limits changed (256 surface kinds, 8192 entity items); procedural-object list access uses layout
   field offsets/class sizes instead of 32-bit offsets.
