@@ -429,9 +429,9 @@ python tools/i18n_check.py     # checks that every text of the game has its Engl
 GitHub Actions builds every push and keeps the archive in the build artifacts. A tag like `v0.2.0` publishes a
 release with `SA-COOP.zip` and the launcher `SA-COOP.exe` attached.
 
-### Modern x86-64 target (sa_modern v0.4.0)
+### Modern x86-64 target (sa_modern v0.5.0)
 
-The same source tree also builds a 64-bit client for the sa_modern v0.4.0 Windows x86-64 release. It identifies the
+The same source tree also builds a 64-bit client for the sa_modern v0.5.0 Windows x86-64 release. It identifies the
 game by `gta_sa.symbols.txt`, uses the build's PDB layout file (`coop\layouts\<sha256>.txt`) and supplemental
 symbols (`coop\symbols\<sha256>.txt`) instead of 1.0 US addresses and offsets, and stays inert when the files or
 hash do not match.
@@ -460,6 +460,11 @@ existing ASI loader and `SA-COOP.exe` launch path.
 PE machine, layout file header and every field/size reference in the source, every catalog symbol in a PE section,
 the decoded first instruction of every executable catalog function, and every named call-site redirect pair in the
 real executable bytes.
+
+On sa_modern v0.5.0 `CTheScripts::ScriptSpace` is a pointer to `CTheScripts::ms_aPcScriptSpace` (with
+`FitScriptSpace` able to replace it for a larger main.scm). The v0.5.0 catalog maps legacy `0xA49960` to
+`CTheScripts::ms_aPcScriptSpace`, which keeps the stock v1.0 `main.scm` script globals and mission offsets correct;
+a modded `main.scm` that resizes the script space is not supported by this target yet.
 
 ## Project layout
 

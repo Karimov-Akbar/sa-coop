@@ -148,7 +148,9 @@ def main():
             layout_errors.append(f'layout missing class {cls}')
     if layout_errors:
         errors.append(f'{len(layout_errors)} source layout references missing from layout file (e.g. {layout_errors[0]})')
-    extra_file = next((gd / 'coop' / 'symbols').glob('*.txt'), None)
+    extra_file = gd / 'coop' / 'symbols' / f'{sha}.txt'
+    if not extra_file.exists():
+        extra_file = next((gd / 'coop' / 'symbols').glob('*.txt'), None)
     extra_count = 0
     if extra_file:
         less_names, less_addrs, _ = read_symbols(extra_file)

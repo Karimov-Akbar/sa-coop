@@ -1,6 +1,6 @@
 # Hand-written catalog entries: 0xADDRESS<TAB>decorated symbol name<TAB># what the code calls it
 # First batch: the names already passed to mem::Hook/mem::HookFn in the client source, matched against
-# sa_modern v0.4.0 x64 symbols (a name with one candidate symbol only).
+# sa_modern v0.5.0 x64 symbols (a name with one candidate symbol only).
 
 0x00405890	?RemoveIplAndIgnore@CIplStore@@SAXH@Z	# CIplStore::RemoveIplAndIgnore
 0x00409D10	?RequestSpecialModel@CStreaming@@SAXHPEBDH@Z	# CStreaming::RequestSpecialModel
@@ -253,7 +253,7 @@
 0x00B5F851	?ms_running@CCutsceneMgr@@0_NA	# CCutsceneMgr::ms_running
 0x00B5F852	?ms_cutsceneProcessing@CCutsceneMgr@@0_NA	# CCutsceneMgr::ms_cutsceneProcessing
 0x00BC3F0C	?ms_cutsceneName@CCutsceneMgr@@0PADA	# CCutsceneMgr::ms_cutsceneName
-0x00BC3F18	?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCObject@@A	# CCutsceneMgr::ms_pCutsceneObjects
+0x00BC3F18	?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCCutsceneObject@@A	# CCutsceneMgr::ms_pCutsceneObjects
 0x00BC3FE4	CCutsceneMgr::ms_numCutsceneObjs	# CCutsceneMgr::ms_numCutsceneObjs
 0x00BC3FE8	?ms_numLoadObjectNames@CCutsceneMgr@@0HA	# CCutsceneMgr::ms_numLoadObjectNames
 0x00C15FC8	?ms_LoadFileName@CGenericGameStorage@@0PADA	# CGenericGameStorage::ms_LoadFileName

@@ -374,7 +374,7 @@ void* __fastcall HookCopyAnimation(void* group, const char* name) {
 void __cdecl HookLoadCutsceneDataLoading() {
     uintptr_t modelsAt = game::binding::Symbol("?ms_iModelIndex@CCutsceneMgr@@0PAHA");
     uintptr_t countAt = game::binding::Symbol("?ms_numLoadObjectNames@CCutsceneMgr@@0HA");
-    uintptr_t objectsAt = game::binding::Symbol("?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCObject@@A");
+    uintptr_t objectsAt = game::binding::Symbol("?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCCutsceneObject@@A");
     uintptr_t objectCountAt = game::binding::Symbol("?ms_numCutsceneObjs@CCutsceneMgr@@0HA");
     uintptr_t repeatAt = game::binding::Symbol("?ms_bRepeatObject@CCutsceneMgr@@0PA_NA");
     int count = countAt ? *reinterpret_cast<int*>(countAt) : 0;

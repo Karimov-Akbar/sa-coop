@@ -29,7 +29,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_PDBUTIL = os.path.join(ROOT, "toolchain", "llvm-mingw", "bin", "llvm-pdbutil.exe")
 
-RECORD = re.compile(r"^    0x([0-9A-Fa-f]+) \| (\w+)(?: \[size = \d+\])?(.*)$")
+RECORD = re.compile(r"^\s+0x([0-9A-Fa-f]+) \| (\w+)(?: \[size = \d+\])?(.*)$")
 CLASS_NAMES = {"LF_CLASS", "LF_STRUCTURE", "LF_UNION"}
 MEMBER = re.compile(r"^             - LF_MEMBER \[name = `(.*?)`, Type = 0x[0-9A-Fa-f]+(?: \(.*?\))?, offset = (-?\d+)")
 BASE_TYPE = re.compile(r"^\s+type = 0x([0-9A-Fa-f]+), offset = (-?\d+)")

@@ -359,11 +359,11 @@ struct States {
 #ifdef _WIN64
     using StateFn = int(__cdecl*)(int, void*);
     static StateFn GetFn() {
-        static const StateFn fn = reinterpret_cast<StateFn>(game::binding::Symbol("?GtasamfRenderStateGet@@YAHHPEAX@Z"));
+        static const StateFn fn = reinterpret_cast<StateFn>(game::binding::Symbol("?GtasamfRenderStateGet@Entries@CGtasamfUi@@SAHHPEAX@Z"));
         return fn;
     }
     static StateFn SetFn() {
-        static const StateFn fn = reinterpret_cast<StateFn>(game::binding::Symbol("?GtasamfRenderStateSet@@YAHHPEAX@Z"));
+        static const StateFn fn = reinterpret_cast<StateFn>(game::binding::Symbol("?GtasamfRenderStateSet@Entries@CGtasamfUi@@SAHHPEAX@Z"));
         return fn;
     }
     static void Set(int state, uintptr_t value) { if (auto fn = SetFn()) fn(state, (void*)value); }
