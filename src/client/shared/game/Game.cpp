@@ -137,11 +137,18 @@ bool ModelTablesKnown() {
 #endif
 bool IsModelLoaded(int model) {
     // models, then txds, cols, ipls, dats, ifps, rrrs and scms
-    return model >= 0 && model < ResourceCount() && Ref<uint8_t>(LoadStates() + (uintptr_t)model * 0x14) == 1;
+    return model >= 0 && model < ResourceCount() &&
+           Ref<uint8_t>(LoadStates() + (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14)) == 1;
 }
-int ModelLoadState(int model) { return model >= 0 && model < ResourceCount() ? Ref<uint8_t>(LoadStates() + (uintptr_t)model * 0x14) : -1; }
+int ModelLoadState(int model) {
+    return model >= 0 && model < ResourceCount()
+               ? Ref<uint8_t>(LoadStates() + (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14))
+               : -1;
+}
 uint8_t* StreamingInfoOf(int model) {
-    return model >= 0 && model < ResourceCount() ? (uint8_t*)(LoadStates() - 0x10 + (uintptr_t)model * 0x14) : nullptr;
+    if (model < 0 || model >= ResourceCount()) return nullptr;
+    return (uint8_t*)(LoadStates() - GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10) +
+                      (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14));
 }
 bool LoadModelNow(int model) {
     if (!IsValidModel(model)) return false;

@@ -390,7 +390,7 @@ bool Load(const std::string& name, Own& o, std::string& why) {
     Define(o.info, name);
     CallMethod<0x4C7340>(o.info, clump);   // CPedModelInfo::SetClump
     InfoSlot(o.model) = o.info;
-    StreamingInfoOf(o.model)[0x10] = 1;  // LOADSTATE_LOADED
+    Field<uint8_t>(StreamingInfoOf(o.model), GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)) = 1;  // LOADSTATE_LOADED
     o.loaded = true;
     LOGI("Own skin %s loaded as model %d (txd %d, like model %d)", name.c_str(), o.model, o.txd, from);
     return true;
@@ -406,7 +406,8 @@ void Unload(const std::string& name, Own& o) {
     if (Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1) CallMethod<0x4074E0>(si);  // CStreamingInfo::RemoveFromList
 #endif
     CallVirtual<8>(o.info);  // CPedModelInfo::DeleteRwObject: the clump, its txd reference, its hit model
-    si[6] = 0, si[0x10] = 0;  // no flags, not loaded
+    Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_flags", 0x06)) = 0;
+    Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)) = 0;  // no flags, not loaded
     InfoSlot(o.model) = nullptr;
     Call<0x731E90>(o.txd);   // CTxdStore::RemoveTxd: a texture something still holds stays
     o.loaded = false;

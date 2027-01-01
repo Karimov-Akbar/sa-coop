@@ -32,8 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT.parent.parent
-DEFAULT_HOST = WORKSPACE / 'test_game_x64'
-DEFAULT_PARTNER = WORKSPACE / 'test_game_x64_b'
+DEFAULT_HOST = WORKSPACE / 'test_game_x64_v050'
+DEFAULT_PARTNER = WORKSPACE / 'test_game_x64_v050_b'
 DEFAULT_INJECTOR = ROOT / 'build/release/bin/SA-COOP-x64.exe'
 DEFAULT_TEST_DLL = ROOT / 'build/release/bin/coop64_test.dll'
 RUNS_DIR = WORKSPACE / 'scratch/testruns'
@@ -92,6 +92,15 @@ def kill_workspace_games():
     cmd = (
         "Get-Process gta_sa,coop-server -ErrorAction SilentlyContinue | "
         "Where-Object { $_.Path -like 'D:\\Temp\\GTA_SA_Experiments\\*' } | Stop-Process -Force"
+    )
+    subprocess.run(['powershell.exe', '-NoProfile', '-Command', cmd], capture_output=True, text=True)
+
+
+def kill_game_processes(game_dir: Path):
+    pattern = str(game_dir).replace("'", "''") + '\\*'
+    cmd = (
+        "Get-Process gta_sa,coop-server -ErrorAction SilentlyContinue | "
+        f"Where-Object {{ $_.Path -like '{pattern}' }} | Stop-Process -Force"
     )
     subprocess.run(['powershell.exe', '-NoProfile', '-Command', cmd], capture_output=True, text=True)
 
@@ -451,6 +460,8 @@ class TestClient:
                     self.proc.kill()
                 except Exception:
                     pass
+            kill_game_processes(self.game_dir)
+            time.sleep(0.4)
         self.collect()
 
 

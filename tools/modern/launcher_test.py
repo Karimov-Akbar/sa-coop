@@ -23,7 +23,7 @@ WORKSPACE = ROOT.parent.parent
 SCRATCH = WORKSPACE / 'scratch' / 'launcher_update_test'
 LAUNCHER = ROOT / 'build/release/bin/SA-COOP.exe'
 DIST_ZIP = ROOT / 'dist' / 'SA-COOP.zip'
-HOST_GAME = WORKSPACE / 'test_game_x64'
+HOST_GAME = WORKSPACE / 'test_game_x64_v050'
 
 
 class RangeHandler(http.server.BaseHTTPRequestHandler):
