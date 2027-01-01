@@ -89,10 +89,11 @@ void FindGates() {
 uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)); }  // CObject::m_nObjectType: 1 the map's
 CEntity* Dummy(CObject* o) {                                           // CObject::m_pDummyObject: its map entry
     auto* d = Field<CEntity*>(o, GAME_FIELD_OFFSET("CObject", "m_pRelatedDummy", 0x170));
-    auto* pool = Ref<CPoolHeader*>(0xB744A0);  // CPools::ms_pDummyPool, 0x38 bytes each
+    auto* pool = Ref<CPoolHeader*>(0xB744A0);  // CPools::ms_pDummyPool: CDummy pool slot size (0x38 legacy, 0x58 x64)
+    const uintptr_t stride = (uintptr_t)GAME_CLASS_SIZE("CDummy", 0x38);
     uintptr_t off = (uintptr_t)d - (pool ? (uintptr_t)pool->objects : 0);
-    if (!d || !pool || (uintptr_t)d < (uintptr_t)pool->objects || off % 0x38 || off / 0x38 >= (uintptr_t)pool->size ||
-        pool->byteMap[off / 0x38] < 0)
+    if (!stride || !d || !pool || (uintptr_t)d < (uintptr_t)pool->objects || off % stride || off / stride >= (uintptr_t)pool->size ||
+        pool->byteMap[off / stride] < 0)
         return nullptr;
     return d;
 }

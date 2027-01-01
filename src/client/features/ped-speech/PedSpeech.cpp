@@ -26,7 +26,6 @@ using namespace game;
 
 constexpr uintptr_t kSlots = 0xB61C38;      // CAEPedSpeechAudioEntity::s_PedSpeechSlots, 6 x 0x1C (the last: players)
 constexpr int kPedSlots = 5;
-constexpr int kSpeechOffset = 0x294;  // CPed::m_PedSpeechAudioEntity (legacy offset)        // CPed::m_pedSpeech
 constexpr float kHeardWithin = 40.0f;       // CAEPedSpeechAudioEntity::AddSayEvent: no farther from the camera
 enum : uint8_t { BY_PLAYER = 0, BY_PED = 1, BY_VEHICLE = 2 };
 void* PedlessEntity() { return (void*)(game::ResolveKey(0xB6BC90) + GAME_FIELD_OFFSET("CAudioEngine", "m_PedlessSpeechAudioEntity", 0x1E38)); }  // AudioEngine.m_PedlessSpeechAudioEntity: its m_AttachedTo (+0x114) the speaking vehicle

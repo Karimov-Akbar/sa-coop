@@ -183,8 +183,8 @@
         "IplDef"
       ],
       "problem": "Several remaining hardcoded x64/legacy class sizes and strides (font state 64/52, mouse state 0x14, onscreen timer/counter sizes, IplDef 0x34) bypassed GAME_CLASS_SIZE.",
-      "fix": "Resolve via GAME_CLASS_SIZE at runtime; removed two CLANG VLA extensions; layout contract extended to 48 classes/119 fields.",
-      "test": "deep_audit raw_memory 0 errors; check_layout_contract 48/119; all builds warning-clean"
+      "fix": "Resolve via GAME_CLASS_SIZE at runtime; removed two CLANG VLA extensions; layout contract extended to 51 classes/119 fields.",
+      "test": "deep_audit raw_memory 0 errors; check_layout_contract 51 classes/119 fields; all builds warning-clean"
     },
     {
       "id": "DEEP-2027-01-02-011",
@@ -234,13 +234,29 @@
       "problem": "Two script array-bounds log paths formatted script names with (const char*)script + 8; x86-64 CRunningScript::ScriptName is at layout offset 16 (pPrevious occupies 8), so logs read the prior pointer bytes.",
       "fix": "Use game::ScriptLabel(script) (GAME_FIELD_OFFSET); removed the raw-offset allowlist entries so the cast-pointer scanner guards them.",
       "test": "deep_audit.py raw_memory 0 errors; script_array_bounds_guard feature-host PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-014",
+      "class": "raw_pool_stride",
+      "status": "fixed",
+      "files": [
+        "src/client/features/world-objects/WorldObjects.cpp"
+      ],
+      "symbols": [
+        "CPools::ms_pDummyPool",
+        "CDummy"
+      ],
+      "problem": "Dummy() validated CObject::m_pRelatedDummy against CPools::ms_pDummyPool with the legacy 0x38-byte slot stride; x86-64 CDummy/CEntity size is 88 (0x58), so validation rejected real dummies and Shared() map-object logic failed.",
+      "fix": "Use GAME_CLASS_SIZE(\"CDummy\", 0x38) for stride; add CDummy 88, CEntity 88, CPlaceable 32 to layout contract (51 classes/119 fields).",
+      "test": "deep_audit.py 0 errors; layout contract ok; feature-host PASS"
     }
   ],
   "reviewed_exception_policy": {
-    "abi_hooks": "REVIEWED_ABI + REVIEWED_DYNAMIC_HOOKS + REVIEWED_NAMED_LABELS + REVIEWED_DYNAMIC_SITES in tools/modern/deep_audit.py; 3 reviewed findings incl. HookDoorOffsets raw member CVector sret and HookGenerateNewOne hidden CVector pointer; HookExport Win32 template",
+    "abi_hooks": "REVIEWED_ABI + REVIEWED_DYNAMIC_HOOKS + REVIEWED_NAMED_LABELS + REVIEWED_DYNAMIC_SITES in tools/modern/deep_audit.py; 3 reviewed findings (HookDoorOffsets raw member CVector sret, HookGenerateNewOne hidden CVector pointer, HookExport Win32 template)",
     "abi_calls": "REVIEWED_CALLS in deep_audit.py (0x64E740 CVector sret raw call); 3 reviewed GetPositionToOpenCarDoor calls",
     "abi_vtable_hooks": "5/5 resolved from actual vtable slot function in PE image; 0 exceptions",
-    "raw_memory": "12 reviewed +0x references, 1 nested macro raw Field false positive, 17 reviewed fixed-size memcpys/memsets",
+    "abi_symbols": "15 direct binding::Symbol casts checked and reviewed",
+    "raw_memory": "1 reviewed nested-macro raw Field false positive, 11 reviewed +0x references, 14 reviewed cast-pointer literals, 17 reviewed class-sized fixed literal memops; 0 unreviewed",
     "script_vm": "37 reviewed stock main.scm/bounds-validated ScriptSpace accesses; modded main.scm resize unsupported (documented)"
   },
   "residual_risks": [

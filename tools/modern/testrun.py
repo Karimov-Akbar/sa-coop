@@ -846,6 +846,15 @@ def run_feature_host(args):
         check('pickup_collected_heals', st.get('health', 0) > 55, st.get('health'))
         c.send(f'teleport {home[0]} {home[1]} {home[2]}'); time.sleep(0.3)
 
+        # Vtable ABI regression: script DELETE_OBJECT reaches CObject's deleting destructor hook
+        # (this RCX, flags RDX on x64); spawn a live object and delete it.
+        obj = c.send(f'spawn_object 1484 {home[0] + 3.0:.2f} {home[1]:.2f} 13.5', timeout=15.0)
+        oh = obj.get('handle', -1)
+        check('object_spawned_for_delete', obj.get('ok') and oh >= 0, obj)
+        c.send(f'delete_object {oh}')
+        time.sleep(0.6)
+        check('object_delete_vtable_abi', c.alive and not c.crash_new(), {'handle': oh})
+
         # Vehicle creation, entry, and driving via the pad.
         v = c.send(f'spawn_vehicle 411 {home[0] + 4.0} {home[1]} {home[2]} 0', timeout=15.0)
         veh = v.get('handle', -1)

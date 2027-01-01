@@ -46,7 +46,6 @@ constexpr uint32_t kProfileMagic = 0x46504353;  // "SCPF"
 constexpr uint16_t kProfileVersion = 6;  // 2: the rewards of side missions (CPlayerInfo +0x14C..+0x152); 3: whose look;
                                          // 4: the gym's moves (CPed::m_nAllowedAttackMoves); 5: side activities (SideProgress);
                                          // 6: what was bought (CShopping::ms_bHasBought)
-constexpr uintptr_t kStatsBlock = 0xB79000;  // CStats::StatTypesInt + StatTypesFloat
 constexpr size_t kStatsSize = 0x4C8;
 // stats the world owns, not the player (CStats::StatTypesInt, id - 120): the profile keeps the values of the world it was
 // saved in, and laid over a newer one it took the city back (STAT_CITY_UNLOCKED: wanted stars over the bridges, the

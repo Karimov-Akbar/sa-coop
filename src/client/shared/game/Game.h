@@ -8,6 +8,7 @@
 // Classes below are *views* over game memory: they are never constructed by us,
 // only accessed through pointers obtained from the game. Field accessors use explicit offsets.
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include "common/lib/save/SaveCheck.h"
@@ -210,6 +211,11 @@ struct CControllerState {
     int16_t m_bRadioTrackSkip;     // 0x2E
 };
 static_assert(sizeof(CControllerState) == 0x30);
+#ifdef _WIN64
+static_assert(offsetof(CControllerState, Start) == 24);
+static_assert(offsetof(CControllerState, ButtonTriangle) == 30);
+static_assert(offsetof(CControllerState, m_bRadioTrackSkip) == 46);
+#endif
 
 struct CPad {
     CControllerState NewState;  // 0x00
@@ -228,6 +234,11 @@ struct CPad {
     uint8_t _pad120[0x134 - 0x120];
 };
 static_assert(sizeof(CPad) == 0x134);
+#ifdef _WIN64
+static_assert(offsetof(CPad, DisablePlayerControls) == 270);
+static_assert(offsetof(CPad, bApplyBrakes) == 280);
+static_assert(offsetof(CPad, bDisablePlayerDisplayVitalStats) == 287);
+#endif
 
 struct CWeapon {
     int32_t type;          // 0x00 eWeaponType
@@ -240,6 +251,12 @@ struct CWeapon {
 };
 #ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts
 static_assert(sizeof(CWeapon) == 0x1C);
+#else
+static_assert(sizeof(CWeapon) == 32);
+static_assert(offsetof(CWeapon, type) == 0);
+static_assert(offsetof(CWeapon, state) == 4);
+static_assert(offsetof(CWeapon, timeForNextShot) == 16);
+static_assert(offsetof(CWeapon, fxSystem) == 24);
 #endif
 
 struct CPedClothesDesc {
@@ -249,6 +266,11 @@ struct CPedClothesDesc {
     float muscleStat;          // 0x74
 };
 static_assert(sizeof(CPedClothesDesc) == 0x78);
+#ifdef _WIN64
+static_assert(offsetof(CPedClothesDesc, textureKeys) == 40);
+static_assert(offsetof(CPedClothesDesc, fatStat) == 112);
+static_assert(offsetof(CPedClothesDesc, muscleStat) == 116);
+#endif
 
 // The clothes builder takes the fat from a description but the muscle from this game's stats (0x5A42B0): while
 // another player's body is built, the stat holds that player's muscle (CStats::StatTypesFloat[STAT_MUSCLE])
@@ -486,6 +508,14 @@ struct CPoolHeader {
     bool ownsAllocations;
     bool locked;
 };
+#ifdef _WIN64
+static_assert(offsetof(CPoolHeader, objects) == 0);
+static_assert(offsetof(CPoolHeader, byteMap) == 8);
+static_assert(offsetof(CPoolHeader, size) == 16);
+static_assert(offsetof(CPoolHeader, firstFree) == 20);
+static_assert(offsetof(CPoolHeader, ownsAllocations) == 24);
+static_assert(offsetof(CPoolHeader, locked) == 25);
+#endif
 
 // CRunningScript fields that run through the script sync code: the active script lists walk pNext, script names
 // are eight bytes, and this build's layout names the byte the sync code calls the mission flag (legacy 0xDC,

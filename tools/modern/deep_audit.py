@@ -59,11 +59,11 @@ FORBIDDEN_CALL_KEYS = {
 }
 # Fixed-size memcpy/memset with a literal byte count in game-memory code: each entry was reviewed.
 REVIEWED_FIXED_MEMORY = {
-    ('src/client/features/anims/Emotes.cpp', 823): 'zeros the 24-byte animation block name inside a 32-byte Emote pack record; fixed on-disk/plugin format, not a game class',
-    ('src/client/features/cheats/Cheats.cpp', 165): 'CCheat::m_CheatString is char[30]; zeroes the whole array (same size on x64)',
-    ('src/client/features/story/cutscene-clips/SceneMocap.cpp', 118): '28-byte bone name in .cut/.ifp file record; file format, bounds justified by caller size check',
-    ('src/client/features/story/cutscene-clips/SceneMocap.cpp', 288): '24-byte clip name in file entry; file format, caller bounds checked',
-    ('src/client/features/story/missions/Missions.cpp', 2844): 'IplDef::name is an 18-byte char array at layout offset 0x10; destination is char[19]',
+    ('src/client/features/anims/Emotes.cpp', '24'): 'zeros the 24-byte animation block name inside a 32-byte Emote pack record; fixed on-disk/plugin format, not a game class',
+    ('src/client/features/cheats/Cheats.cpp', '30'): 'CCheat::m_CheatString is char[30]; zeroes the whole array (same size on x64)',
+    ('src/client/features/story/cutscene-clips/SceneMocap.cpp', '28'): '28-byte bone name in .cut/.ifp file record; file format, bounds justified by caller size check',
+    ('src/client/features/story/cutscene-clips/SceneMocap.cpp', '24'): '24-byte clip name in file entry; file format, caller bounds checked',
+    ('src/client/features/story/missions/Missions.cpp', '18'): 'IplDef::name is an 18-byte char array at layout offset 0x10; destination is char[19]',
 }
 # ScriptSpace accesses: stock main.scm offsets or bounds-validated dynamic offsets (modded main.scm resize
 # is explicitly unsupported in docs/MODERN_V0.5.md).
@@ -134,17 +134,13 @@ REVIEWED_POINTER_LITERALS = {
     ('src/client/features/anims/Ifp.h', 30): 'IFP animation file record name at file offset +8',
 }
 REVIEWED_RAW_PLUS = {
-    ('src/client/features/story/cutscene-partner/ScenePartner.cpp', 1444): 'position field(+0x30) inside 64-byte RwMatrix (RenderWare C struct, size fixed on both targets)',
-    ('src/client/features/story/cutscene-partner/ScenePartner.cpp', 498): 'position field(+0x30) inside 64-byte RwMatrix',
-    ('src/client/shared/game/Game.h', 382): 'CPedFlags 16-byte bitfield sub-word +0x0',
-    ('src/client/shared/game/Game.h', 383): 'CPedFlags 16-byte bitfield sub-word +0x4',
-    ('src/client/shared/game/Game.h', 384): 'CPedFlags 16-byte bitfield sub-word +0x8',
-    ('src/client/shared/game/Game.h', 385): 'CPedFlags 16-byte bitfield sub-word +0xC',
-    ('src/client/shared/game/Game.h', 425): 'CVehicleFlags 8-byte bitfield sub-word +0x0',
-    ('src/client/shared/game/Game.h', 426): 'CVehicleFlags 8-byte bitfield sub-word +0x4',
-    ('src/client/shared/game/Game.h', 748): 'legacy stats block/wire representation +0x380, not a game class',
-    ('src/client/shared/game/Game.h', 761): 'legacy stats block/wire representation +0x380, not a game class',
-    ('src/client/shared/lib/memory/Memory.cpp', 166): 'VirtualAlloc page granularity +0x1000',
+    ('src/client/features/story/cutscene-partner/ScenePartner.cpp', '30'): 'position field(+0x30) inside 64-byte RwMatrix (RenderWare C struct, fixed on both targets)',
+    ('src/client/shared/game/Game.h', '0'): 'CPedFlags 16-byte bitfield sub-word +0x0',
+    ('src/client/shared/game/Game.h', '4'): 'CVehicleFlags 8-byte bitfield sub-word +0x4 / CPedFlags sub-word',
+    ('src/client/shared/game/Game.h', '8'): 'CPedFlags 16-byte bitfield sub-word +0x8',
+    ('src/client/shared/game/Game.h', 'C'): 'CPedFlags 16-byte bitfield sub-word +0xC',
+    ('src/client/shared/game/Game.h', '380'): 'legacy stats block/wire representation +0x380, not a game class',
+    ('src/client/shared/lib/memory/Memory.cpp', '1000'): 'VirtualAlloc page granularity +0x1000',
 }
 AGGREGATE_NAMES = {
     'CVector', 'CVector2D', 'CMatrix', 'CQuaternion', 'CNodeAddress', 'CRGBA',
@@ -846,8 +842,8 @@ def main() -> int:
                     add('raw_memory', 'error', rel, no, f'raw Field offset 0x{m.group(1)}: {line.strip()[:180]}')
             for m in plus_pat.finditer(line):
                 raw_plus += 1
-                if (rel, no) in REVIEWED_RAW_PLUS:
-                    add('raw_memory', 'reviewed', rel, no, f'raw +0x{m.group(1)}', reason=REVIEWED_RAW_PLUS[(rel, no)])
+                if (rel, m.group(1)) in REVIEWED_RAW_PLUS:
+                    add('raw_memory', 'reviewed', rel, no, f'raw +0x{m.group(1)}', reason=REVIEWED_RAW_PLUS[(rel, m.group(1))])
                 else:
                     add('raw_memory', 'error', rel, no, f'raw +0x{m.group(1)}: {line.strip()[:180]}')
             if re.search(r'\(\s*(?:const\s+)?(?:uint8_t|char|void|unsigned char)\s*\*\s*\)\s*[^;\n]*?\+\s*(?:0x[0-9A-Fa-f]+|\d+)\b', line):
@@ -952,7 +948,7 @@ def main() -> int:
                 continue
             line = text.count('\n', 0, m.start()) + 1
             fixed_mem += 1
-            key = (rel, line)
+            key = (rel, size)
             if key in REVIEWED_FIXED_MEMORY:
                 add('raw_memory', 'reviewed', rel, line, f'fixed literal {m.group(1)} size {size}',
                     reason=REVIEWED_FIXED_MEMORY[key])

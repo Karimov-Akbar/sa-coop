@@ -91,7 +91,7 @@ void Settle() {
 // first, ours works and GInput's comes second. The earliest point of the main thread out of the loader's lock is the
 // game's CRT start-up: its call of GetCommandLineA (0x824675) comes before _cinit and WinMain, where modloader loads its
 // plugins. Once: Frame tries again later, as before, if Steam is not up yet.
-constexpr uintptr_t kCrtCommandLine = 0x824675;    // __CrtMain: call [__imp_GetCommandLineA]
+[[maybe_unused]] constexpr uintptr_t kCrtCommandLine = 0x824675;    // __CrtMain: call [__imp_GetCommandLineA]
 constexpr uintptr_t kImpCommandLine = 0x858148;    // the game's import of GetCommandLineA
 using CommandLineFn = char*(WINAPI*)();
 char* WINAPI CrtCommandLine() {

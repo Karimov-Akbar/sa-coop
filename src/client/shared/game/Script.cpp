@@ -14,8 +14,9 @@ constexpr uintptr_t kRunningScriptInit = 0x4648E0;        // CRunningScript::Ini
 constexpr uintptr_t kProcessOneCommand = 0x469EB0;        // CRunningScript::ProcessOneCommand
 inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }             // ScriptParams[32]
 constexpr uintptr_t kMissionLocals = 0xA48960;            // CTheScripts::LocalVariablesForCurrentMission
-constexpr int kOffBaseIP = 0x10, kOffCurIP = 0x14, kOffLocals = 0x3C, kOffCondResult = 0xC5;
-constexpr int kOffUseMissionCleanup = 0xC6, kOffIsMission = 0xDC, kOffName = 0x08;
+#ifndef _WIN64
+constexpr int kOffUseMissionCleanup = 0xC6;
+#endif
 
 alignas(16) uint8_t g_script[kRunningScriptSize];
 int g_depth = 0;
