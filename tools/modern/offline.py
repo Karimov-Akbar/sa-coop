@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT.parent.parent
-DEFAULT_GAME = WORKSPACE / 'test_game_x64'
+DEFAULT_GAME = WORKSPACE / 'test_game_x64_v050'
 
 
 def read_symbols(path: Path):

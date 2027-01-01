@@ -222,7 +222,7 @@ def main():
     args = ap.parse_args()
 
     repo = ROOT
-    game_dir = Path(args.game_dir) if args.game_dir else (repo.parent.parent / 'test_game_x64')
+    game_dir = Path(args.game_dir) if args.game_dir else (repo.parent.parent / 'test_game_x64_v050')
     symbols_path = Path(args.symbols) if args.symbols else game_dir / 'gta_sa.symbols.txt'
     layouts_path = Path(args.layouts) if args.layouts else (repo.parent.parent / 'docs/reports/gta_sa.layouts.x64-v0.5.0.txt')
     if not layouts_path.exists():
