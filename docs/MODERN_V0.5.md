@@ -41,8 +41,11 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
 See [X64_LAYOUT_ABI_AUDIT.md](X64_LAYOUT_ABI_AUDIT.md) for the follow-up audit of raw legacy
 field offsets, structure strides/buffers, pointer arrays, and hook/call ABI signatures across the
 v0.5.0 codebase, including the concrete defects fixed, the regression checks added to
-`testrun.py` (`gps_route_geometry`, `tag_state_sync_layout`, `remote_rocket_explosion_fire_abi`),
-and the reviewed remaining audit warnings.
+`testrun.py` (`gps_route_geometry`, `tag_state_sync_layout`, `remote_rocket_explosion_fire_abi`,
+`bike_anim_group_probe`/`tipped_bike_pickup_entry`/`bike_anim_group_preserved`), and the reviewed
+remaining audit warnings. The 2027-01-02 01:27 bike crash itself was a regression in the first
+`HookDoorOffsets` x64 ABI fix (member vs free struct-return convention); it is fixed and guarded by
+`tools/modern/abi_audit.py` plus the real vehicle-entry regression checks.
 
 ## Validation
 
@@ -51,3 +54,5 @@ layout/symbol files. The x64 test scenarios (smoke, feature-host, two-client, fe
 cutscene-skin, mission-playthrough, fuzz seeds 1/2, cross-target) and legacy smoke/features are exercised against
 isolated game directories, including a four-instance 2x2 windowed run (`feature-host`, `save-load`,
 `cutscene-skin`, `mission-playthrough`) with distinct `WindowRect` values and isolated user dirs; all passed.
+
+The regression suite now includes vehicle-entry/door-offset checks (`bike_anim_group_probe`, `tipped_bike_pickup_entry`, `bike_anim_group_preserved`), GPS geometry, tag state sync and remote rocket fire ABI checks, plus `tools/modern/abi_audit.py`.

@@ -323,7 +323,7 @@ void RebindCutsceneTracks(void* tracks, void* clump, void* data, bool shoulders)
     int n = Field<int16_t>(tracks, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_iNumAnimBlendNodes", 0x04)), kept = 0;
     for (uint32_t bone : {301u, 302u}) {
         auto* fd = shoulders ? nullptr : Call<0x4D6400, uint8_t*>((void*)clump, bone);  // RpAnimBlendClumpFindBone
-        int i = fd ? (int)((fd - Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10))) / 0x18) : -1;
+        int i = fd ? (int)((fd - Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10))) / GAME_CLASS_SIZE("AnimBlendFrameData", 0x18)) : -1;
         if (seqs && i >= 0 && i < n) seqs[i] = nullptr;
     }
     for (int i = 0; seqs && i < n; ++i) kept += seqs[i] != nullptr;

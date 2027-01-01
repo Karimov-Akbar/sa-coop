@@ -1311,11 +1311,18 @@ bool DoorAnimInMemory(void* group, int door) {
     return false;
 }
 #ifdef _WIN64
-using DoorOffsetsFn = game::CVector(__fastcall*)(void*, int);
+// Member function returning CVector by value on MSVC x64: this in RCX, hidden output pointer in RDX, door/offsetType
+// in R8, and the output pointer returned in RAX. A free function returning CVector instead puts the hidden output
+// pointer in RCX and the explicit arguments in RDX/R8, so match the real register layout explicitly.
+using DoorOffsetsFn = game::CVector*(__fastcall*)(void*, game::CVector*, int);
 DoorOffsetsFn g_origDoorOffsets = nullptr;
-game::CVector __fastcall HookDoorOffsets(void* group, int door) {
-    if (!DoorAnimInMemory(group, door)) return game::CVector(0.0f, 0.0f, 0.0f);
-    return g_origDoorOffsets(group, door);
+game::CVector* __fastcall HookDoorOffsets(void* group, game::CVector* out, int door) {
+    if (!out) return nullptr;
+    if (!DoorAnimInMemory(group, door)) {
+        *out = game::CVector(0.0f, 0.0f, 0.0f);
+        return out;
+    }
+    return g_origDoorOffsets(group, out, door);
 }
 #else
 using DoorOffsetsFn = game::CVector*(__fastcall*)(void*, void*, game::CVector*, int);

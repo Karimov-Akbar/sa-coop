@@ -572,7 +572,7 @@ std::string Exec(const std::string& raw) {
         o << "]}";
         return o.str();
     }
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state enter_driver tip_vehicle anim_probe connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -1006,6 +1006,66 @@ std::string Exec(const std::string& raw) {
         int h = Iarg(a[0]); int seat = a.size() > 1 ? Iarg(a[1]) : 1;
         game::script::Cmd(0x05CA).I(ph).I(h).I(10000).I(seat).Run();  // TASK_ENTER_CAR_AS_PASSENGER
         return std::string("{\"ok\":true,\"vehicle\":") + std::to_string(h) + ",\"seat\":" + std::to_string(seat) + "}";
+    }
+    if (cmd == "enter_driver") {
+        auto a = positional();
+        if (!p || ph < 0 || a.empty()) return ErrorJson("enter_driver needs vehicle handle");
+        int h = Iarg(a[0]);
+        game::script::Cmd(0x05CB).I(ph).I(h).I(10000).Run();  // TASK_ENTER_CAR_AS_DRIVER
+        return std::string("{\"ok\":true,\"vehicle\":") + std::to_string(h) + "}";
+    }
+    if (cmd == "tip_vehicle") {
+        auto a = positional();
+        if (a.empty()) return ErrorJson("tip_vehicle needs vehicle handle");
+        auto* v = game::GetVehicle(Iarg(a[0]));
+        game::CMatrix* m = v ? v->Matrix() : nullptr;
+        if (!m) return ErrorJson("tip_vehicle: no live vehicle/matrix");
+        m->right.z = 1.0f;
+        m->up.z = 0.0f;
+        return std::string("{\"ok\":true,\"right_z\":") + std::to_string(m->right.z) + "}";
+    }
+    if (cmd == "anim_probe") {
+        auto a = positional();
+        if (a.empty()) return ErrorJson("anim_probe needs vehicle handle");
+        auto* v = game::GetVehicle(Iarg(a[0]));
+        if (!v) return ErrorJson("anim_probe: no live vehicle");
+        auto* handling = game::Field<uint8_t*>(v, GAME_FIELD_OFFSET("CVehicle", "pHandling", 0x4A0));
+        int ag = handling ? game::Field<uint8_t>(handling, GAME_FIELD_OFFSET("tHandlingData", "AnimGroup", 0xDE)) : -1;
+        uintptr_t vgs = (uintptr_t)game::binding::Symbol("?m_vehicleAnimGroups@CVehicleAnimGroupData@@2PAVCVehicleAnimGroup@@A");
+        if (!vgs || ag < 0 || ag >= 30) return ErrorJson("anim_probe: no handling/anim group");
+        uint8_t* vg = (uint8_t*)(vgs + (size_t)ag * GAME_CLASS_SIZE("CVehicleAnimGroup", 0x94));
+        int first = game::Field<int8_t>(vg, 0), second = game::Field<int8_t>(vg, 1), flags = game::Field<int32_t>(vg, 4);
+        static const int kAlignAnims[4] = {351, 352, 353, 354};  // ANIM_VEH_ALIGN_LHS/RHS/HI_LHS/HI_RHS
+        uintptr_t grpVar = (uintptr_t)game::binding::Symbol("?ms_aAnimAssocGroups@CAnimManager@@1PEAVCAnimBlendAssocGroup@@EA");
+        uint8_t* groups = grpVar ? *(uint8_t**)grpVar : nullptr;
+        std::ostringstream o;
+        o << "{\"ok\":true,\"vehicle\":" << Iarg(a[0]) << ",\"handling\":" << (handling != nullptr)
+          << ",\"anim_group\":" << ag << ",\"first\":" << first << ",\"second\":" << second << ",\"flags\":" << flags << ",\"groups\":" << (groups != nullptr) << ",\"entries\":[";
+        for (int k = 0; k < 4; ++k) {
+            int gid = game::CallMethod<0x6E3B00, int>((void*)vg, kAlignAnims[k]);
+            if (k) o << ",";
+            o << "{\"anim\":" << kAlignAnims[k] << ",\"group\":" << gid;
+            if (groups && gid >= 0 && gid < 118) {
+                uint8_t* g = groups + (size_t)gid * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);
+                uint8_t* block = game::Field<uint8_t*>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_pAnimBlock", 0x00));
+                uint8_t* arr = game::Field<uint8_t*>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04));
+                int count = game::Field<int32_t>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_numAssociations", 0x08));
+                int idoff = game::Field<int32_t>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_idOffset", 0x0C));
+                int idx = kAlignAnims[k] - idoff;
+                uint8_t* assoc = arr && idx >= 0 && idx < count ? arr + (size_t)idx * GAME_CLASS_SIZE("CAnimBlendStaticAssociation", 0x14) : nullptr;
+                uint8_t* hier = assoc ? game::Field<uint8_t*>(assoc, GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendHierarchy", 0x10)) : nullptr;
+                int loaded = block ? game::Field<uint8_t>(block, GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10)) : 0;
+                int nAnims = block ? game::Field<int32_t>(block, GAME_FIELD_OFFSET("CAnimBlock", "m_numAnims", 0x18)) : 0;
+                char bn[25] = {};
+                if (block) memcpy(bn, block, 24);
+                o << ",\"count\":" << count << ",\"idoff\":" << idoff << ",\"idx\":" << idx
+                  << ",\"block\":\"" << JsonEscape(bn) << "\",\"loaded\":" << loaded << ",\"block_anims\":" << nAnims
+                  << ",\"assoc\":" << (assoc != nullptr) << ",\"hier\":" << (hier != nullptr);
+            }
+            o << "}";
+        }
+        o << "]}";
+        return o.str();
     }
     if (cmd == "skins_menu") {
         std::string item;

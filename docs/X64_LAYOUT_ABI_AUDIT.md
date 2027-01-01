@@ -52,7 +52,7 @@ The same review looked for every remaining instance of those classes of problem.
 | `Patches.cpp` | `AnimBlendFrameData` stride `0x18` | size `0x20` | animation velocity guard read wrong frame flags | `GAME_CLASS_SIZE` |
 | `Patches.cpp` | `AnimBlendUpdateData` node-array pointer at `+4` | `+8` | animation-end guard skipped/read wrong bytes | layout field offset |
 | `Patches.cpp` | `CStencilShadowObject::m_nNumShadowTriangles` at `+4` | `+8` | shadow guard never matched | layout field offset |
-| `Patches.cpp` | `HookDoorOffsets` assumed `(this, dummy, CVector* out, int)` with pointer return | `CVector CVehicleAnimGroup::ComputeAnimDoorOffsets(int)` returns `CVector` by value (sret pointer in RCX, `this` in RDX) | hook treated sret buffer as group and corrupted the group object / returned garbage when animation was missing | x64-specific hook returning `CVector` by value; legacy hook kept for x86 |
+| `Patches.cpp` | first audit fix used a **free function returning `CVector`** for `HookDoorOffsets` (`2027-01-02 01:27` bike crash) | `CVector CVehicleAnimGroup::ComputeAnimDoorOffsets(int)` is a **member** function returning `CVector` by value: MSVC x64 uses `this` in RCX, hidden return buffer in RDX, `door` in R8, returns the buffer pointer in RAX. A free function returning `CVector` puts its hidden return buffer in RCX instead, swapping `this` and `out`; when `DoorAnimInMemory` took the fallback it wrote zeros into `CVehicleAnimGroup::m_firstGroup/m_secondGroup/m_flags` | riding/entering a bike corrupted `CVehicleAnimGroupData`, then `CTaskSimplePickUpBike` resolved group 0 with a null animation hierarchy and crashed in `CAnimManager::UncompressAnimation` (reproduced `20270102_013650`; user crash `01:27:39`) | x64 hook now uses raw member ABI `CVector* (__fastcall*)(void* self, CVector* out, int door)`; legacy hook kept for x86. Added `bike_anim_group_probe`, `tipped_bike_pickup_entry`, `bike_anim_group_preserved` and static `tools/modern/abi_audit.py` gate |
 | `Skins.cpp` | `AnimBlendFrameData` stride `0x18` | `0x20` | cutscene skin pose wrote wrong frames | `GAME_CLASS_SIZE` |
 | `Anims.cpp` | `CAnimBlendHierarchy::m_pSequences` at `+4` | `+8` | `HasBodyPose`/log checked wrong pointer | layout field offset |
 | `Gps.cpp` | `CPathNode` stride `0x1C`, flood fill `0x17`, water bit `0x18` | stride `0x28`, `Group` `0x1F`, `WaterNode` `0x20` | waypoint route read wrong nodes/flags | layout size and field offsets |
@@ -98,6 +98,24 @@ The original suite passed because the synthesized worlds did not contain the tri
   produced a plausible node count while the coordinates were garbage. The new geometry assertion checks the
   first and last nodes against the requested endpoints plus step and total-length bounds.
 
+## 2027-01-02 01:27 bike crash — regression in the audit fix itself
+
+The 01:27 crash was **not** a new latent bug in the untouched game path: commit `bb69d49` replaced
+the legacy `HookDoorOffsets` with a free function returning `CVector`, swapping the x64 member
+return/`this` registers. When `DoorAnimInMemory` took its zero-fallback path it wrote the zero
+`CVector` through the wrong register, overwriting `CVehicleAnimGroupData` fields for the vehicle's
+animation group. The later bike pick-up then used group `0` whose association for
+`ANIM_VEH_ALIGN_LHS` had a null hierarchy and crashed in `CAnimManager::UncompressAnimation`.
+The old `feature-host`/`feature-paired` scenarios only used `warp_vehicle`, which bypasses
+`CCarEnterExit::GetPositionToOpenCarDoor` and therefore never called the hooked function.
+
+The corrected hook was verified by a paired reproduction (crash before fix, state-safe after) and by
+the new `feature-host` checks: `bike_anim_group_probe` (group 91, four associations with hierarchy),
+`tipped_bike_pickup_entry` (tip vehicle, real `TASK_ENTER_CAR_AS_DRIVER`, player ends in the bike),
+and `bike_anim_group_preserved` (group fields and hierarchies unchanged after entry).
+`tools/modern/abi_audit.py` now scans all active x64 hooks for aggregate-return / by-value-struct
+ABI-sensitive catalog symbols and fails on any new unreviewed hook of that kind.
+
 ## Regression checks added to `testrun.py`
 
 - `feature-host`: `gps_route_geometry` (CPathNode stride/offsets; reports endpoints, max step and length;
@@ -108,7 +126,11 @@ The original suite passed because the synthesized worlds did not contain the tri
     both alpha values become 255 and both clients remain alive.
   - `remote_rocket_explosion_fire_abi`: eight host rocket explosions (`ADD_EXPLOSION` type 2) with partner
     alive, both ready/online and no crash log.
-- Test-only `COOP_TESTBOT` commands: `tag_set`, `tag_get`, `tag_send_state`, and expanded `gps_route` stats.
+  - `bike_anim_group_probe`, `tipped_bike_pickup_entry`, `bike_anim_group_preserved`: real vehicle
+    entry through `GetPositionToOpenCarDoor` / `ComputeAnimDoorOffsets` and the tipped-bike pick-up task;
+    checks the animation group fields and hierarchy pointers survive entry.
+- Test-only `COOP_TESTBOT` commands: `tag_set`, `tag_get`, `tag_send_state`, expanded `gps_route` stats,
+  `anim_probe`, `tip_vehicle`, `enter_driver`.
   No production behavior changes outside the `SetAlpha` quiet-call fix.
 
 ## Rules for future changes
@@ -129,9 +151,14 @@ The original suite passed because the synthesized worlds did not contain the tri
 ## Verification after this audit
 
 - `python tools/modern/audit.py`: 0 errors, 12 reviewed warnings, 0 layout field/class errors.
+- `python tools/modern/abi_audit.py`: 0 errors, 0 warnings (20 ABI-sensitive symbols, 11 reviewed hooks).
 - `python tools/modern/offline.py`: 0 errors, 0 warnings, missing refs 0.
 - `python tools/fsd_check.py`, `python tools/i18n_check.py`: ok.
 - Builds `client64`, `client`, `client64_test`, `client_test`, `dist`: OK.
-- Runtime on isolated v0.5.0 dirs: `smoke-host`, `two-client`, `feature-host`, `feature-paired` all passed
-  (including `gps_route_geometry`, `tag_state_sync_layout`, `remote_rocket_explosion_fire_abi`, vehicle
-  enter/exit, pickup collection, overlay and crash-log checks).
+- Runtime on isolated v0.5.0 dirs: `smoke-host`, `two-client`, `feature-host`, `feature-paired`,
+  `cutscene-skin`, `save-load`, `mission-playthrough`, `reconnect` all passed (including
+  `bike_anim_group_probe`, `tipped_bike_pickup_entry`, `bike_anim_group_preserved`,
+  `gps_route_geometry`, `tag_state_sync_layout`, `remote_rocket_explosion_fire_abi`, vehicle
+  enter/exit, pickup collection, overlay and crash-log checks). The 01:27 bike crash was reproduced in
+  a paired run before the HookDoorOffsets register-layout correction (`20270102_013650`) and no
+  longer reproduces after it (`20270102_0137*` and feature-host/paired runs).

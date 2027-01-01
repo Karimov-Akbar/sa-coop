@@ -870,6 +870,27 @@ def run_feature_host(args):
         c.wait_for(lambda s: not s.get('in_vehicle'), 'out of vehicle', timeout=15)
         check('left_vehicle', True)
 
+        # x64 ABI/layout regression: entering a tipped bike exercises CCarEnterExit door offsets
+        # (CVehicleAnimGroup::ComputeAnimDoorOffsets with this/out/door registers) and CTaskSimplePickUpBike.
+        bx, by, bz = home[0] + 8.0, home[1], 13.5
+        bike = c.send(f'spawn_vehicle 463 {bx} {by} {bz} 0', timeout=15.0)
+        bh = bike.get('handle', -1)
+        probe = c.send(f'anim_probe {bh}', timeout=10.0) if bh >= 0 else {}
+        check('bike_anim_group_probe',
+              bike.get('ok') and bh >= 0 and probe.get('ok') and probe.get('handling')
+              and all(e.get('assoc') and e.get('hier') for e in probe.get('entries', [])), probe)
+        tip = c.send(f'tip_vehicle {bh}', timeout=10.0) if bh >= 0 else {}
+        ent = c.send(f'enter_driver {bh}', timeout=10.0) if bh >= 0 else {}
+        st = c.wait_for(lambda s: s.get('in_vehicle') and s.get('veh_handle') == bh, 'player entered tipped bike', timeout=25)
+        check('tipped_bike_pickup_entry', tip.get('ok') and ent.get('ok') and st.get('in_vehicle') and c.alive and not c.crash_new(),
+              {'tip': tip, 'enter': ent, 'veh': st.get('veh_handle')})
+        probe2 = c.send(f'anim_probe {bh}', timeout=10.0)
+        same = lambda a, b: {k: a.get(k) for k in ('first', 'second', 'flags', 'anim_group')} == {k: b.get(k) for k in ('first', 'second', 'flags', 'anim_group')}
+        preserved = probe2.get('ok') and same(probe, probe2) and all(e.get('assoc') and e.get('hier') for e in probe2.get('entries', []))
+        check('bike_anim_group_preserved', preserved, {'before': probe, 'after': probe2})
+        c.send(f'teleport {home[0]} {home[1]} {home[2]}')
+        c.wait_for(lambda s: not s.get('in_vehicle'), 'out of bike', timeout=15)
+
         gp = c.send('gps_route 2495 -1665 13.5 2400 -1620', timeout=15.0)
         check('gps_route_found', gp.get('ok') and gp.get('nodes', 0) >= 2, gp)
         first = gp.get('first') or [1e9, 1e9]
