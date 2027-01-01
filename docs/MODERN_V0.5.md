@@ -16,6 +16,10 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
 
 - `CStreamingInfo` is 0x20 bytes in v0.5.0 (PC/v0.4: 0x14), with `m_status` at offset 0x18; all streaming-table
   indexing uses `GAME_CLASS_SIZE`/`GAME_FIELD_OFFSET`.
+- `CTagManager::TagDesc` is 16 bytes on x86-64 (pointer at 0, alpha at 8; the old code used a legacy 8-byte stride/alpha+4).
+  All tag scans now use `GAME_CLASS_SIZE`/`GAME_FIELD_OFFSET`; `CPickup` snapshot copies also use the runtime class size.
+  This fixes the partner crash in `Pickups::ApplyState` when joining a server whose world has painted tags (BLACKADAM
+  open-server join, 2027-01-02).
 - `CTheScripts::MissionCleanUp` holds 256 entries in v0.5.0 (PC: 75); cleanup scans use the layout-derived slot count.
 - `ProcObjectMan_c` limits changed (256 surface kinds, 8192 entity items); procedural-object list access uses layout
   field offsets/class sizes instead of 32-bit offsets.

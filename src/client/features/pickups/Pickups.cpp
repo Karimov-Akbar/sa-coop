@@ -34,8 +34,12 @@ using namespace game;
 // (eighths of a metre), +0x16 money per day, +0x18 model, +0x1A reference index, +0x1C type, +0x1D flags (1 disabled)
 constexpr uintptr_t kPickups = 0x9788C0;
 constexpr int kNumPickups = 620;
-constexpr uintptr_t kTags = 0xA9A8C0;     // CTagManager::ms_tagDesc: {CEntity*, uint8 alpha}, 8 bytes
+constexpr uintptr_t kTags = 0xA9A8C0;     // CTagManager::ms_tagDesc: TagDesc array
 constexpr uintptr_t kNumTags = 0xA9AD70;  // CTagManager::ms_numTags
+// TagDesc is 16 bytes on x86-64 (pointer at 0, alpha at 8); the 32-bit layout is 8 bytes (pointer 0, alpha 4).
+uintptr_t TagSlot(int i) { return game::ResolveKey(kTags) + (uintptr_t)i * GAME_CLASS_SIZE("CTagManager::TagDesc", 0x08); }
+CEntity* TagEntity(int i) { return Ref<CEntity*>(TagSlot(i) + GAME_FIELD_OFFSET("CTagManager::TagDesc", "m_pEntity", 0x00)); }
+uint8_t& TagAlpha(int i) { return Ref<uint8_t>(TagSlot(i) + GAME_FIELD_OFFSET("CTagManager::TagDesc", "m_alpha", 0x04)); }
 enum : uint8_t {
     PU_ON_STREET = 2, PU_ONCE = 3, PU_ONCE_TIMEOUT = 4, PU_ONCE_TIMEOUT_SLOW = 5, PU_MONEY = 8, PU_ON_STREET_SLOW = 15,
     PU_ASSET_REVENUE = 16, PU_MONEY_DOESNTDISAPPEAR = 19, PU_SNAPSHOT = 20, PU_ONCE_FOR_MISSION = 22,
@@ -90,13 +94,13 @@ bool __fastcall HookPickupUpdate(void* pickup, void* edx, CPlayerPed* player, CV
     auto p = (uintptr_t)pickup;
     uint8_t type = Type(p);
     float takings = Ref<float>(p);
-    uint8_t before[0x20];
-    memcpy(before, pickup, sizeof(before));  // Remove() clears the type and the object
+    std::vector<uint8_t> before((size_t)GAME_CLASS_SIZE("CPickup", 0x20));
+    memcpy(before.data(), pickup, before.size());  // Remove() clears the type and the object
     bool taken = g_origPickupUpdate(pickup, edx, player, veh, playerId);
-    if (!flow::InSharedWorld() || g_applying || player != FindPlayerPed(0) || !Shared(type, Model((uintptr_t)before)))
+    if (!flow::InSharedWorld() || g_applying || player != FindPlayerPed(0) || !Shared(type, Model((uintptr_t)before.data())))
         return taken;
     if (taken) {
-        SendEvent(EV_TAKEN, (uintptr_t)before, type);
+        SendEvent(EV_TAKEN, (uintptr_t)before.data(), type);
     } else if (type == PU_ASSET_REVENUE && takings >= 10.0f && Ref<float>(p) == 0.0f) {
         SendEvent(EV_TAKINGS, p, type);
     }
@@ -131,8 +135,8 @@ bool HostStoryRuns() {
 void KeepPartnerTags() {
     int kept = 0;
     for (int i = 0, n = std::min(Ref<int32_t>(kNumTags), 150); i < n; ++i) {
-        auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8);
-        uint8_t& alpha = Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4);
+        auto* tag = TagEntity(i);
+        uint8_t& alpha = TagAlpha(i);
         if (!tag || alpha > 228) continue;
         for (const CVector& v : g_partnerTags)
             if ((tag->GetPosition() - v).Length() < 1.0f) {
@@ -173,12 +177,12 @@ SetAlphaFn g_origSetAlpha = (SetAlphaFn)0x49CEC0;
 int TagIndex(CEntity* e) {
     int n = std::min(Ref<int32_t>(kNumTags), 150);
     for (int i = 0; i < n; ++i)
-        if (Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8) == e) return i;
+        if (TagEntity(i) == e) return i;
     return -1;
 }
 void __cdecl HookSprayTag(CEntity* tag, uint8_t alpha) {
     int i = TagIndex(tag);
-    uint8_t was = i >= 0 ? Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) : 0;
+    uint8_t was = i >= 0 ? TagAlpha(i) : 0;
     if (g_origSetAlpha) g_origSetAlpha(tag, alpha);
     if (!flow::InSharedWorld() || g_applying || !tag || was > 228 || alpha <= 228) return;  // counts as sprayed above 228
     CVector pos = tag->GetPosition();
@@ -313,7 +317,7 @@ void SendState() {
     w.U8(EV_STATE);
     std::vector<CVector> painted;
     for (int i = 0, n = std::min(Ref<int32_t>(kNumTags), 150); i < n; ++i)
-        if (auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8); tag && Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) > 228)
+        if (auto* tag = TagEntity(i); tag && TagAlpha(i) > 228)
             painted.push_back(tag->GetPosition());
     w.U8((uint8_t)painted.size());
     for (const CVector& v : painted) w.Vec({v.x, v.y, v.z});
@@ -347,8 +351,8 @@ void ApplyState(Reader& r) {
     if (!r.Ok()) return;
     int tags = 0, gone = 0;
     for (int i = 0, n = std::min(Ref<int32_t>(kNumTags), 150); i < n; ++i) {
-        auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8);
-        uint8_t& alpha = Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4);
+        auto* tag = TagEntity(i);
+        uint8_t& alpha = TagAlpha(i);
         if (!tag || alpha > 228) continue;
         for (const CVector& v : painted)
             if ((tag->GetPosition() - v).Length() < 1.0f) {
@@ -427,10 +431,10 @@ void HandleEvent(uint8_t from, Reader& r) {
         if (!r.Ok() || !core::IsPlayerReady() || !flow::InSharedWorld()) return;
         int n = std::min(Ref<int32_t>(kNumTags), 150);
         for (int i = 0; i < n; ++i) {
-            auto* tag = Ref<CEntity*>(game::ResolveKey(kTags) + (uintptr_t)i * 8);
+            auto* tag = TagEntity(i);
             if (!tag || (tag->GetPosition() - CVector{v.x, v.y, v.z}).Length() > 1.0f) continue;
             if (Net().IsHost() && HostStoryRuns()) g_partnerTags.push_back(tag->GetPosition());
-            if (Ref<uint8_t>(game::ResolveKey(kTags) + (uintptr_t)i * 8 + 4) <= 228) {
+            if (TagAlpha(i) <= 228) {
                 g_applying = true;
                 if (g_origSetAlpha) g_origSetAlpha(tag, 255);  // shows "tags x of 100" as here
                 g_applying = false;
