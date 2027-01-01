@@ -145,10 +145,13 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
 // go on for good, CJ standing with the barrels still, and only the pause menu silenced it (20.12). Why it goes on is not
 // known: the line in the log tells which of the two it is, shots still coming in or the entity asked no more.
 void StopStuckMinigun(CPed* ped, uint32_t& since) {
-    constexpr int kAudio = 0x394;  // resolved below via CPed::m_PedWeaponAudioEntity  // CAEPedWeaponAudioEntity: the loop is on +0x7D, its state +0x7F, its last shot +0x90
+    const int audioOff = GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394);
+    uint8_t* audio = (uint8_t*)ped + audioOff;  // CAEPedWeaponAudioEntity (base CAEWeaponAudioEntity)
     void* intel = ped->Intelligence();
     auto task = [intel](int type) { return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type); };  // FindActiveTaskByType
-    if (!Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7D) || ped->AttachedTo() || task(1017) || task(1022)) {  // USE_GUN, GANG_DRIVEBY
+    auto fireActive = [audio]() -> uint8_t& { return Field<uint8_t>(audio, GAME_FIELD_OFFSET("CAEWeaponAudioEntity", "m_bMiniGunFireActive", 0x7D)); };
+    auto state = [audio]() -> uint8_t& { return Field<uint8_t>(audio, GAME_FIELD_OFFSET("CAEWeaponAudioEntity", "m_nMiniGunState", 0x7F)); };
+    if (!fireActive() || ped->AttachedTo() || task(1017) || task(1022)) {  // USE_GUN, GANG_DRIVEBY
         since = 0;
         return;
     }
@@ -156,11 +159,11 @@ void StopStuckMinigun(CPed* ped, uint32_t& since) {
     if (!since) since = now;
     if (now - since < 1000) return;
     LOGW("A minigun's loop went on with no shots: stopped (%s, gun %d, state %d, last fed %d ms ago)",
-         ped == (CPed*)FindPlayerPed(0) ? "ours" : "a copy", ped->ActiveWeapon().type, Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7F),
-         (int)(now - Field<uint32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x90)));
-    CallMethod<0x4EFCD0>((void*)game::ResolveKey(0xB62CB0), (void*)((uint8_t*)ped + kAudio), (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
-    Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7D) = 0;
-    Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394) + 0x7F) = 3;  // stopped
+         ped == (CPed*)FindPlayerPed(0) ? "ours" : "a copy", ped->ActiveWeapon().type, state(),
+         (int)(now - Field<uint32_t>(audio, GAME_FIELD_OFFSET("CAEWeaponAudioEntity", "m_nLastMiniGunFireTimeMs", 0x90))));
+    CallMethod<0x4EFCD0>((void*)game::ResolveKey(0xB62CB0), (void*)audio, (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
+    fireActive() = 0;
+    state() = 3;  // stopped
     since = 0;
 }
 

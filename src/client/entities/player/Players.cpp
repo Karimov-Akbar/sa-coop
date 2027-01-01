@@ -512,7 +512,8 @@ void __fastcall HookCamControl(void* camera, void* edx) {
     CVehicle* v = Net().Online() && me && me->InVehicle() ? me->Vehicle() : nullptr;
     CVector now = v ? v->GetPosition() : CVector{}, step = now - was;
     if (v && v == rode && ours && Field<uint8_t>(camera, GAME_FIELD_OFFSET("CCamera", "m_uiTransitionState", 0x58)) && step.Length() < 5.0f)  // m_bTransitionState; no teleport
-        for (int at : {0x890, 0x89C, 0x8D8, 0x8E4})  // m_vecStartingSource and TargetForInterPol, m_vecSource and TargetWhenInterPol
+        for (int at : {GAME_FIELD_OFFSET("CCamera", "m_cvecStartingSourceForInterPol", 0x890), GAME_FIELD_OFFSET("CCamera", "m_cvecStartingTargetForInterPol", 0x89C),
+                       GAME_FIELD_OFFSET("CCamera", "m_vecSourceWhenInterPol", 0x8D8), GAME_FIELD_OFFSET("CCamera", "m_vecTargetWhenInterPol", 0x8E4)})
             Field<CVector>(camera, at) = Field<CVector>(camera, at) + step;
     rode = v, was = now;
 }
@@ -1700,11 +1701,11 @@ bool Players::SetModel(CPlayerPed* ped, int model) {
     if (ped == FindPlayerPed(0)) {
         auto* speech = &Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_PedSpeechAudioEntity", 0x294));  // CPed::m_pedSpeech, 0x100 bytes
         CallMethod<0x4E3FB0>(speech);         // StopCurrentSpeech: its slot freed
-        uint8_t kept[0x100];
-        memcpy(kept, speech, sizeof kept);
+        std::vector<uint8_t> kept((size_t)GAME_CLASS_SIZE("CAEPedSpeechAudioEntity", 0x100));  // 0x100 bytes on 32-bit, 0x130 on x86-64
+        memcpy(kept.data(), speech, kept.size());
         CallMethod<0x4E68D0>(speech, (void*)ped);  // CAEPedSpeechAudioEntity::Initialise
         bool voiced = Field<uint8_t>(speech, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "b_Initialised", 0x90)) != 0;  // m_IsInitialized
-        if (!voiced) memcpy(speech, kept, sizeof kept);
+        if (!voiced) memcpy(speech, kept.data(), kept.size());
         LOGI("Our speech: model %d's%s (type %d, voice %d)", model, voiced ? "" : " has none, the one before kept",
              Field<int16_t>(speech, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_PedType", 0x92)), Field<int16_t>(speech, GAME_FIELD_OFFSET("CAEPedSpeechAudioEntity", "m_VoiceID", 0x94)));
     }
@@ -3023,9 +3024,11 @@ void Players::TakeWheelForScript(CPlayerPed* me) {
             return;
     Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) |= 2;  // CVehicle::bHasBeenOwnedByPlayer: else the seat reports a car theft on us (0x64BBBA)
     CallMethod<0x6D1610>(v, (CPed*)me);  // CVehicle::RemovePassenger
-    alignas(4) uint8_t set[0x1C];
+    alignas(8) uint8_t set[128];  // CTaskSimpleCarSetPedInAsDriver: 0x1C bytes on 32-bit, 0x38 on x86-64
+    const int setSize = GAME_CLASS_SIZE("CTaskSimpleCarSetPedInAsDriver", 0x1C);
+    memset(set, 0, setSize);
     CallMethod<0x6470E0>((void*)set, v, (void*)nullptr);  // CTaskSimpleCarSetPedInAsDriver
-    set[0x18] = 1;                                       // m_bWarpingInToCar
+    Field<uint8_t>(set, GAME_FIELD_OFFSET("CTaskSimpleCarSetPedInAsDriver", "m_bWarpingInToCar", 0x18)) = 1;  // m_bWarpingInToCar
     CallMethod<0x64B950, bool>((void*)set, (CPed*)me);   // ProcessPed
     CallVirtual<0, void>((void*)set, 0u);                // its destructor, not freed (its reference to the car goes)
     m_wheelAskMs = 0;

@@ -74,7 +74,7 @@ template <typename T> T& Active(int off) { return Field<T>(Radio(), kActive + of
 // a civilian radio plays in the car this game's player rides in (an emergency one plays the police scanner)
 bool CarRadio() {
     auto* settings = Ref<uint8_t*>(kRadioCarSettings);
-    return settings && settings[0x1B] == RADIO_TYPE_CIVILIAN;  // tVehicleAudioSettings::RadioType
+    return settings && Field<uint8_t>(settings, GAME_FIELD_OFFSET("tVehicleAudioSettings", "RadioType", 0x1B)) == RADIO_TYPE_CIVILIAN;  // tVehicleAudioSettings::RadioType
 }
 
 void FrontendSound(int event) {

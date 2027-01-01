@@ -283,7 +283,7 @@ void KeepCopiesForSave() {
             continue;
         }
         CallMethod<0x449760>(place, v);  // CStoredCar::StoreCar
-        if (nv->crashProofHere) place[0x10] &= (uint8_t)~8u;  // m_nStoredCarFlags: collision-proof as a copy only
+        if (nv->crashProofHere) Field<uint8_t>(place, GAME_FIELD_OFFSET("CStoredCar", "Bits", 0x10)) &= (uint8_t)~8u;  // m_nStoredCarFlags: collision-proof as a copy only
         g_forSave.push_back({StoreOf(g), {}});
         memcpy(g_forSave.back().second.data(), place, kStoredCarSize);
     }

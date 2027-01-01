@@ -1,0 +1,109 @@
+# x86-64 layout and ABI audit (sa_modern v0.5.0)
+
+This audit was made after two v0.5.0 live crashes were traced to x86-64 assumptions that the
+legacy 32-bit target tolerated:
+
+- `CTagManager::TagDesc` was accessed with the legacy 8-byte stride instead of the x64 16-byte layout.
+- `CFireManager::StartFire(CVector, ...)` was hooked with three separate floats instead of a
+  by-value `CVector` (Windows x64 passes it through a hidden pointer).
+
+The same review looked for every remaining instance of those classes of problem.
+
+## Root-cause classes checked
+
+1. **Raw 32-bit field offsets** passed to `Field<...>()`, indexed from byte pointers, or used as
+   `Ref<...>(ptr + n)`, bypassing `GAME_FIELD_OFFSET`.
+2. **Raw 32-bit size/stride assumptions**: object pool strides, arrays of game structures, and
+   local buffers passed to game constructors or copied with `memcpy`/`memset`. These bypass
+   `GAME_CLASS_SIZE`; undersized buffers are stack/heap overflows and oversized/undersized strides
+   read and write unrelated fields.
+3. **Local view structures** (`Game.h`, `Types.h`) whose direct fields are at legacy offsets while
+   their accessors use the layout tables.
+4. **Function/hook ABI mismatches**: legacy `__fastcall` signatures with a dummy `edx` argument,
+   value-type parameters (especially `CVector`), hidden structure-return pointers (sret), and
+   wrong return types.
+5. **Pointer arrays and structures containing pointers** whose element size grows on x64.
+6. **Hard-coded x64 constants** that happened to match in v0.4.0/v0.5.0 were converted to
+   layout queries where the PDB provides the class/field, to prevent drift.
+
+## Concrete defects found and fixed
+
+| Area | Legacy assumption | x64/v0.5.0 reality | Effect | Fix |
+|---|---|---|---|---|
+| `Fire.cpp` | `CPed::m_pFire` at `0x730`, `CVehicle::m_pFire` at `0x490` | `0x8F0` / `0x5F0` | synced/remote fires read the wrong pointer | layout field offsets |
+| `Damage.cpp` | `CWanted` saved `0x21C` bytes | scanner starts at `0x308` | partial wanted/crime state restore | save up to `m_PoliceScannerAudioEntity` |
+| `Damage.cpp` | `CTaskSimpleFight` local `0x28`, combo fields at `0x24`/`0x25` | size `0x40`, fields at `0x38`/`0x39` | stack overflow and wrong fight animation | runtime-sized storage and layout fields |
+| `Objects.cpp` | `CPhysical::m_AttachQuat` at `0x118` | `0x168` | object ride comparison read damage/tracking fields | layout field offset |
+| `Objects.cpp` | `CEventScriptCommand` local `0x18` | `0x28` | stack overflow in `GiveTask` | 128-byte aligned stack buffer initialized to runtime size |
+| `OwnSkins.cpp` | `CPedModelInfo` allocated/copied `0x44` | `0x60` | heap overflow writing `m_pHitColModel` at `0x48` | allocate/copy `GAME_CLASS_SIZE` |
+| `Players.cpp` | `CAEPedSpeechAudioEntity` saved `0x100` | `0x130` | incomplete speech entity restore | runtime-sized vector |
+| `Players.cpp` | `CTaskSimpleCarSetPedInAsDriver` local `0x1C`, warping flag `0x18` | size `0x38`, flag `0x30` | stack overflow and wrong warp flag | runtime-sized storage and layout field |
+| `Players.cpp` | camera interpolation vectors at `0x890/0x89C/0x8D8/0x8E4` | `0x8BC/0x8C8/0x904/0x910` | leaning-out camera touched unrelated camera fields | layout field offsets |
+| `Players.cpp` | `CPlayerInfo` profile fields `playerState/money/displayMoney/maxHealth/maxArmour` at legacy offsets | all changed on x64 | profile saved/restored wrong fields | added `DisplayMoney()`, switched to layout accessors |
+| `Progress.cpp` | same direct `CPlayerInfo` fields; `CCarGenerator` flag raw `0x0D` | layout offsets | wrong profile/penalty state; same for generator flag | layout accessors/field offset |
+| `Missions.cpp` | `HasLadder` read `0x69C` | `CAutomobile::m_aCarNodes[21]` at `0x880` | ladder detection always wrong | layout base + `21 * sizeof(void*)` |
+| `Missions.cpp` | `sRadarTrace` saved `0x28` bytes | size `0x30` | blip icon/flags not restored | runtime-sized vector |
+| `Missions.cpp` | `CEntryExit` pool stride `0x3C` | size `0x40` | wrong entrance pointers/indices on x64 | `GAME_CLASS_SIZE` via `EnexSize()` |
+| `Missions.cpp` | `building_swap_struct` stride 12, fields `+4/+8` | size 16, pointer 8-byte aligned (`NewModelIndex` 8, `OldModelIndex` 12) | wrong model indices and overlapping entries | runtime stride and layout fields |
+| `Missions.cpp` | hidden-entity array entries 4 bytes | `invisibility_setting_struct` 8 bytes (one pointer) | overlapping pointers and undersized snapshot | runtime stride and layout field |
+| `Peds.cpp` | `CAnimBlendAssocGroup` stride `0x14` | size `0x20` | walk-group readiness checked wrong group entries | `GAME_CLASS_SIZE` |
+| `Game.cpp` | `AnimAssocDefinition` stride `0x30` | size `0x38` | walk group lookup compared wrong names | `GAME_CLASS_SIZE` |
+| `Patches.cpp` | `CObject::ObjectCreatedBy` at `0x13C` | `0x198` | save filter modified unrelated object bytes | layout field offset |
+| `Patches.cpp` | `AnimBlendFrameData` stride `0x18` | size `0x20` | animation velocity guard read wrong frame flags | `GAME_CLASS_SIZE` |
+| `Patches.cpp` | `AnimBlendUpdateData` node-array pointer at `+4` | `+8` | animation-end guard skipped/read wrong bytes | layout field offset |
+| `Patches.cpp` | `CStencilShadowObject::m_nNumShadowTriangles` at `+4` | `+8` | shadow guard never matched | layout field offset |
+| `Patches.cpp` | `HookDoorOffsets` assumed `(this, dummy, CVector* out, int)` with pointer return | `CVector CVehicleAnimGroup::ComputeAnimDoorOffsets(int)` returns `CVector` by value (sret pointer in RCX, `this` in RDX) | hook treated sret buffer as group and corrupted the group object / returned garbage when animation was missing | x64-specific hook returning `CVector` by value; legacy hook kept for x86 |
+| `Skins.cpp` | `AnimBlendFrameData` stride `0x18` | `0x20` | cutscene skin pose wrote wrong frames | `GAME_CLASS_SIZE` |
+| `Anims.cpp` | `CAnimBlendHierarchy::m_pSequences` at `+4` | `+8` | `HasBodyPose`/log checked wrong pointer | layout field offset |
+| `Gps.cpp` | `CPathNode` stride `0x1C`, flood fill `0x17`, water bit `0x18` | stride `0x28`, `Group` `0x1F`, `WaterNode` `0x20` | waypoint route read wrong nodes/flags | layout size and field offsets |
+| `Shots.cpp` | `CAEWeaponAudioEntity` minigun fields at `+0x7D/+0x7F/+0x90`; `CPed` audio entity `+0x394` | `+0x91/+0x93/+0xA4`; `CPed` offset from layout (`0x468`) | stuck-minigun handler read/wrote unrelated fields and passed wrong audio pointer | layout field offsets |
+| `Pickups.cpp` | `CPickup::MonetaryValue` at `+8` | `+16` (pointer at `+8`) | pickup event sent pointer low word as ammo | layout field offset |
+| `WorldObjects.cpp` | `CGlass::WindowRespondsToCollision` called with four scalar floats for two vectors | static function takes `(CEntity*, float, CVector, CVector, bool)` | broken glass shatter/collision call on x64 | x64 call passes `CVector` values; legacy branch unchanged |
+| `Fire.cpp` | `Light(ON_SPOT)` called `CFireManager::StartFire` with `pos.x, pos.y, pos.z` | place overload takes `CVector` by value | remote ground fires called the fire manager with wrong registers | x64 call passes `CVector`; legacy branch unchanged |
+| `Radio.cpp`, `Garages.cpp`, `VehicleState.cpp`, `Vehicles.cpp`, `Aboard.cpp`, `ScenePartner.cpp`, `Missions.cpp` | raw field offsets/constants for `tVehicleAudioSettings`, `CStoredCar`, script searchlights, `HeliSearchLight`, `CBox`, `C2dEffect`, `IplDef` | layout values in v0.5.0 | consistency hardening; no behavioral change in v0.5.0 | layout macros |
+
+## Accepted remaining raw references (reviewed)
+
+`tools/modern/audit.py` now reports 0 errors and 12 warnings for v0.5.0. Each remaining warning is
+intentional and safe on x64:
+
+- `ScenePartner.cpp` (`+0x30`): position field inside a 64-byte `RwMatrix`/animation matrix entry;
+  `RwObject`/`RpAtomic`/`RwRaster`/`RwTexture` field accesses that are not warned already use
+  `GAME_FIELD_OFFSET` from the PDB's RenderWare types.
+- `Game.h` `CPed::PedFlags` (`+0x0..+0xC`) and `CVehicle` flag halves (`+0x0/+0x4`): sub-words of
+  the 16-byte `CPedFlags` / 8-byte `CVehicleFlags` bitfield blocks (checked against layout
+  boundaries).
+- `Game.h` stats block offsets `0x380`: legacy profile/wire representation, not a game structure.
+- `Memory.cpp` `+0x1000`: VirtualAlloc page granularity.
+- `Patches.cpp:1304`: false positive caused by the nested `GAME_FIELD_OFFSET` inside `Field<...>`.
+- `Patches.cpp:377`: direct `SwapVTable(vt, 8, ...)` on a dynamically obtained `IDirect3D9` COM
+  vtable, which has no catalog key.
+
+Classes whose x64 size matches their legacy size were also verified and kept (for example
+`CColPoint` 44, `COnscreenTimer` 340, `COnscreenCounterEntry` 68, `IplDef` 52, `CStoredCar` 64,
+`CTrainNode` 10, `CControllerState` 48, `CPad` 308, `CWeapon` 32, `CPedClothesDesc` 120).
+
+## Rules for future changes
+
+- Every game object field access goes through `GAME_FIELD_OFFSET(cls, field, legacyOffset)`;
+  every stride/allocation/copy of a game class goes through `GAME_CLASS_SIZE(cls, legacySize)`.
+  The legacy offset/size argument must be the real 32-bit value (or a verified safe fallback).
+- Never use raw pointer arithmetic, raw array subscripts, or fixed local buffers for structures
+  containing pointers or those whose size can change between builds.
+- When a game function takes or returns a structure by value on Windows x64, the hook/call
+  signature must use the structure type, not split scalar components or a legacy output pointer.
+- New or changed hooks must be checked against the v0.5.0 declaration/symbol for parameter order,
+  hidden `sret` return pointer, return type, and member-vs-static convention.
+- `audit.py` catches direct raw `Field` offsets and `+0x` arithmetic, but not raw array indexing,
+  stride constants, buffer sizes, direct view-member accesses, or ABI signature errors; perform
+  the additional searches/checks described above when auditing a new class of change.
+
+## Verification after this audit
+
+- `python tools/modern/audit.py`: 0 errors, 12 reviewed warnings, 0 layout field/class errors.
+- `python tools/modern/offline.py`: 0 errors, 0 warnings, missing refs 0.
+- `python tools/fsd_check.py`, `python tools/i18n_check.py`: ok.
+- Builds `client64`, `client`, `client64_test`, `client_test`, `dist`: OK.
+- Runtime on isolated v0.5.0 dirs: `smoke-host`, `two-client`, `feature-host` all passed
+  (including the GPS route check exercising `CPathNode` layout reads, vehicle enter/exit, pickup
+  collection, overlay and crash-log checks).

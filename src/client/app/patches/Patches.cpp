@@ -840,7 +840,7 @@ bool __cdecl HookStencilForObject(void* shadow, void* arg) {
         auto* verts = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pTriCompressedShadVectorArray", 0x28));  // CCollisionData::m_pShadowVertices
         auto* tris = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pShadTriangleArray", 0x2C));   // m_pShadowTriangles
         bool inside = verts > data && tris > data && verts - data < 0x100000 && tris - data < 0x100000;
-        if (!inside || game::Field<uint32_t>(data, GAME_FIELD_OFFSET("CCollisionData", "m_nNoOfShadTriangles", 0x20)) != game::Field<uint16_t>(shadow, 4)) return false;  // m_nNumShadowTriangles
+        if (!inside || game::Field<uint32_t>(data, GAME_FIELD_OFFSET("CCollisionData", "m_nNoOfShadTriangles", 0x20)) != game::Field<uint16_t>(shadow, GAME_FIELD_OFFSET("CStencilShadowObject", "m_nNumShadowTriangles", 0x04))) return false;  // m_nNumShadowTriangles
     }
     return g_origStencilForObject(shadow, arg);
 }
@@ -1113,12 +1113,13 @@ void __fastcall HookForAllFrames(void* data, void* edx, void* callback, void* up
     static const uintptr_t kUpdate[] = {0x4D2B90, 0x4D30A0, 0x4D2E40, 0x4D32D0, 0x4D2E10};
 #endif
     if (update && std::find(std::begin(kUpdate), std::end(kUpdate), (uintptr_t)callback) != std::end(kUpdate) &&
-        !game::Field<void*>(update, 4)) {  // AnimBlendUpdateData::BlendNodeArrays[0]
+        !game::Field<void*>(update, GAME_FIELD_OFFSET("AnimBlendUpdateData", "apAnimBlendNodeArrays", 0x04))) {  // AnimBlendUpdateData::BlendNodeArrays[0]
         auto* shift = game::Field<float*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pExtractedVelocity", 0x0C));     // CAnimBlendClumpData::m_PedPosition
-        auto* frames = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10));  // m_FrameDatas: 0x18 bytes each, the flags first
+        auto* frames = game::Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10));  // m_FrameDatas: AnimBlendFrameData (0x18 bytes on 32-bit, 0x20 on x86-64), the flags first
         uint32_t n = game::Field<uint32_t>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_numFrames", 0x08));    // m_NumFrameData
         bool moves = false;
-        for (uint32_t i = 0; shift && frames && i < n && !moves; ++i) moves = frames[i * 0x18] & 0x08;  // HasVelocity
+        const int frameStride = GAME_CLASS_SIZE("AnimBlendFrameData", 0x18);
+        for (uint32_t i = 0; shift && frames && i < n && !moves; ++i) moves = frames[(size_t)i * frameStride] & 0x08;  // HasVelocity
         if (moves) {  // the case that crashed: anything else goes on as the game does
             shift[0] = shift[1] = 0.0f;
             static int told = 0;
@@ -1284,18 +1285,17 @@ void* __cdecl HookGetPed(int32_t handle) { return InPool(game::addr::PedPool, ha
 void* __cdecl HookGetVehicle(int32_t handle) { return InPool(game::addr::VehiclePool, handle) ? g_origGetVehicle(handle) : nullptr; }
 void* __cdecl HookGetObject(int32_t handle) { return InPool(game::addr::ObjectPool, handle) ? g_origGetObject(handle) : nullptr; }
 
-using DoorOffsetsFn = game::CVector*(__fastcall*)(void*, void*, game::CVector*, int);
-DoorOffsetsFn g_origDoorOffsets = nullptr;
-game::CVector* __fastcall HookDoorOffsets(void* group, void* edx, game::CVector* out, int door) {
+// On x86-64 the function returns CVector by value (hidden output pointer in RCX): this in RDX, door in R8.
+bool DoorAnimInMemory(void* group, int door) {
     // the door's animation as the function's own table has it (0x6E3E08): in LHS 0, LHS 1, bike front, out LHS 0, LHS 1,
     // jacked LHS, RHS
     static const int kAnims[7] = {0x167, 0x169, 0x16B, 0x175, 0x177, 0x17A, 0x17B};
-    if (door < 0 || door > 6) return g_origDoorOffsets(group, edx, out, door);
+    if (door < 0 || door > 6) return true;
     const float* memo = (const float*)((const uint8_t*)group + GAME_FIELD_OFFSET("CVehicleAnimGroup", "m_offsets", 0x40) + door * GAME_CLASS_SIZE("CVector", 12));  // the remembered one goes back at once
-    if (memo[0] != 0.0f || memo[1] != 0.0f || memo[2] != 0.0f) return g_origDoorOffsets(group, edx, out, door);
+    if (memo[0] != 0.0f || memo[1] != 0.0f || memo[2] != 0.0f) return true;
     int anim = kAnims[door];
     int assocGroup = game::CallMethod<0x6E3B00, int>(group, anim);  // CVehicleAnimGroup::GetGroup
-    const uint8_t* groups = game::Ref<uint8_t*>(0xB4EA34);         // CAnimManager::ms_aAnimAssocGroups, 0x14 each
+    const uint8_t* groups = game::Ref<uint8_t*>(0xB4EA34);         // CAnimManager::ms_aAnimAssocGroups
     const uint8_t* g = groups && assocGroup >= 0 ? groups + assocGroup * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14) : nullptr;
     const uint8_t* anims = g ? game::Field<uint8_t*>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) : nullptr;
     uint32_t count = g ? game::Field<uint32_t>(g, GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_numAssociations", 0x08)) : 0;
@@ -1303,14 +1303,31 @@ game::CVector* __fastcall HookDoorOffsets(void* group, void* edx, game::CVector*
     if (anims && (uint32_t)anim >= first && (uint32_t)anim - first < count &&
         game::Field<void*>(anims + ((uint32_t)anim - first) * GAME_CLASS_SIZE("CAnimBlendStaticAssociation", 0x14),
                            GAME_FIELD_OFFSET("CAnimBlendStaticAssociation", "m_pAnimBlendHierarchy", 0x10)))  // its hierarchy
-        return g_origDoorOffsets(group, edx, out, door);
+        return true;
     static int told = 0;
     if (told++ < 5)
         LOGW("Door offset %d of a vehicle group asked with its animation %d (group %d) not in memory: none (the game would have crashed)",
              door, anim, assocGroup);
-    *out = game::CVector(0.0f, 0.0f, 0.0f);
-    return out;
+    return false;
 }
+#ifdef _WIN64
+using DoorOffsetsFn = game::CVector(__fastcall*)(void*, int);
+DoorOffsetsFn g_origDoorOffsets = nullptr;
+game::CVector __fastcall HookDoorOffsets(void* group, int door) {
+    if (!DoorAnimInMemory(group, door)) return game::CVector(0.0f, 0.0f, 0.0f);
+    return g_origDoorOffsets(group, door);
+}
+#else
+using DoorOffsetsFn = game::CVector*(__fastcall*)(void*, void*, game::CVector*, int);
+DoorOffsetsFn g_origDoorOffsets = nullptr;
+game::CVector* __fastcall HookDoorOffsets(void* group, void* edx, game::CVector* out, int door) {
+    if (!DoorAnimInMemory(group, door)) {
+        *out = game::CVector(0.0f, 0.0f, 0.0f);
+        return out;
+    }
+    return g_origDoorOffsets(group, edx, out, door);
+}
+#endif
 
 // CPools::SaveObjectPool (0x5D4940, REA) writes every object of a mission's kind (CObject::m_nObjectType 2 at +0x13C):
 // the copies of the other games' objects (a prop in the other player's hand, its mission's things, a pool table's balls)
@@ -1321,10 +1338,11 @@ using SaveObjectsFn = bool(__cdecl*)();
 SaveObjectsFn g_origSaveObjects = nullptr;
 bool __cdecl HookSaveObjects() {
     std::vector<std::pair<uint8_t*, uint8_t>> kept;
+    const int createdBy = GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C);
     for (void* p : game::script::MadeObjects())
-        if (auto* o = (uint8_t*)p; o[0x13C] == 2) kept.push_back({o, o[0x13C]}), o[0x13C] = 3;
+        if (auto* o = (uint8_t*)p; o[createdBy] == 2) kept.push_back({o, o[createdBy]}), o[createdBy] = 3;
     bool ok = g_origSaveObjects();
-    for (auto& [o, type] : kept) o[0x13C] = type;
+    for (auto& [o, type] : kept) o[createdBy] = type;
     if (!kept.empty()) LOGI("A save: %d objects of ours (copies, props) left out of it", (int)kept.size());
     return ok;
 }
@@ -1674,7 +1692,11 @@ void Apply() {
     mem::HookFnShift<&HookForAllFrames>(0x4CF190, &g_origForAllFrames, "CAnimBlendClumpData::ForAllFrames");
     mem::HookFnShift<&HookBrainStart>(0x46B270, &g_origBrainStart, "CScriptsForBrains::StartNewStreamedScriptBrain");
     mem::HookFnShift<&HookAddUpgrade>(0x6DFA20, &g_origAddUpgrade, "CVehicle::AddUpgrade");
+#ifdef _WIN64
+    mem::HookFn(0x6E3D10, &HookDoorOffsets, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
+#else
     mem::HookFnShift<&HookDoorOffsets>(0x6E3D10, &g_origDoorOffsets, "CVehicleAnimGroup::ComputeAnimDoorOffsets");
+#endif
 #ifdef _WIN64
     LOGI("Script array-bounds guard skipped: CRunningScript::ReadArrayInformation is inlined in sa_modern");
 #else

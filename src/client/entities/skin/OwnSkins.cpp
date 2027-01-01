@@ -45,7 +45,7 @@ constexpr int kBones[] = {1, 2, 3, 4, 5, 8, 21, 22, 23, 24, 31, 32, 33, 34, 41, 
 struct Own {
     int model = -1;           // its number here, kept once given
     int txd = -1;             // its CTxdStore slot, kept once made
-    uint8_t* info = nullptr;  // its CPedModelInfo (0x44 bytes)
+    uint8_t* info = nullptr;  // its CPedModelInfo (0x44 bytes on 32-bit, 0x60 on x86-64)
     bool loaded = false;
     std::string failed;       // why it did not load: not tried again until the folder is read anew
 };
@@ -378,8 +378,10 @@ bool Load(const std::string& name, Own& o, std::string& why) {
         LOGW("Own skin %s: not a person's (%s)", name.c_str(), wrong.c_str());
         return why = TR("Это не скин персонажа.", "This is not a character skin."), false;
     }
-    if (!o.info) o.info = new uint8_t[0x44];
-    memcpy(o.info, InfoSlot(from), 0x44);
+    const int infoSize = GAME_CLASS_SIZE("CPedModelInfo", 0x44);
+    if (!o.info) o.info = new uint8_t[infoSize];
+    memset(o.info, 0, infoSize);
+    memcpy(o.info, InfoSlot(from), infoSize);
     Field<uint32_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_hashKey", 0x04)) = Call<0x53CF30, uint32_t>(("coop_" + name).c_str());  // m_nKey: not found by the game's names
     Field<uint16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_numRefs", 0x08)) = 1;   // m_nRefCount: ours, while it is loaded
     Field<int16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) = (int16_t)o.txd;

@@ -615,7 +615,7 @@ void WriteSideProgress(Writer& w) {
         uint8_t* gen = Generator(g);
         w.U16(g);
         w.U16(gen ? Field<uint16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "GenerateCount", 0x1A)) : 0);  // CCarGenerator::m_nGenerateCount: 0 off
-        w.U8(gen ? gen[0x0D] & 0x08 : 0);           // bPlayerHasAlreadyOwnedCar
+        w.U8(gen ? Field<uint8_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "bPlayerHasAlreadyOwnedCar", 0x0D)) & 0x08 : 0);  // bPlayerHasAlreadyOwnedCar
     }
     std::vector<std::pair<uint32_t, uint8_t>> jumps;
     for (int i = 0; i < 256; ++i)
@@ -663,7 +663,7 @@ void ApplySideProgress(const SideProgress& p) {
         uint8_t* gen = Listed(kRewardGenerators, g) || (flight && Listed(kFlightGenerators, g)) ? Generator(g) : nullptr;
         if (!gen || !count || Field<uint16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "GenerateCount", 0x1A))) continue;  // only one the partner earned and the world has off
         Cmd(0x014C).I(Global(g)).I(count > 100 ? 101 : count).Run();  // SWITCH_CAR_GENERATOR (101: for good)
-        gen[0x0D] |= owned & 0x08;
+        Field<uint8_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "bPlayerHasAlreadyOwnedCar", 0x0D)) |= owned & 0x08;
         ++generators;
     }
     for (int i = 0; i < 256; ++i) {
@@ -685,11 +685,12 @@ void ApplySideProgress(const SideProgress& p) {
 // PunishPlayer, unless a girlfriend's perk, a mission's rule or a game of two on one PC spares them). A profile taken
 // meanwhile (a leave, a quit) kept them, and the partner had them again at its next join (#164, 29.11).
 bool WeaponsGoAtRestart() {
-    const CPlayerInfo& info = PlayerInfos()[0];
+    CPlayerInfo& info = PlayerInfos()[0];
     const auto* p = (const uint8_t*)&info;
-    bool penalty = info.playerState == 1   ? Ref<uint8_t>(0x8A5E48) && !p[0x152]  // HAS_DIED: bPenaltyForDeathApplies, m_bFreeHealthCare
-                   : info.playerState == 2 ? Ref<uint8_t>(0x8A5E49) && !p[0x151]  // HAS_BEEN_ARRESTED: ..ForArrest.., m_bGetOutOfJailFree
-                                           : false;
+    uint8_t state = info.PlayerState();
+    bool penalty = state == 1   ? Ref<uint8_t>(0x8A5E48) && !p[GAME_FIELD_OFFSET("CPlayerInfo", "bFreeHealthCare", 0x152)]  // HAS_DIED: bPenaltyForDeathApplies, m_bFreeHealthCare
+                   : state == 2 ? Ref<uint8_t>(0x8A5E49) && !p[GAME_FIELD_OFFSET("CPlayerInfo", "bGetOutOfJailFree", 0x151)]  // HAS_BEEN_ARRESTED: ..ForArrest.., m_bGetOutOfJailFree
+                                : false;
     return penalty && !Call<0x441390, bool>();  // CGameLogic::IsCoopGameGoingOn
 }
 
@@ -700,7 +701,7 @@ std::vector<uint8_t> CaptureProfile() {
     Writer w;
     w.U32(kProfileMagic);
     w.U16(kProfileVersion);
-    w.I32(info.money);
+    w.I32(info.Money());
     { uint8_t stats[kStatsSize]; game::ReadStatsBlock(stats, sizeof stats); w.Bytes(stats, sizeof stats); }
     uint8_t clothes[kClothesSize];
     memcpy(clothes, me->ClothesDesc(), kClothesSize);
@@ -722,8 +723,8 @@ std::vector<uint8_t> CaptureProfile() {
     static std::string lastGuns = "-";
     if (guns != lastGuns) LOGI("Profile weapons:%s", guns.empty() ? " none" : guns.c_str()), lastGuns = guns;
     w.U8(me->FightingStyle());
-    w.U8(info.maxHealth);
-    w.U8(info.maxArmour);
+    w.U8(info.MaxHealth());
+    w.U8(info.MaxArmour());
     const uint8_t* perks = (const uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);  // m_bDoesNotGetTired, m_bFastReload, m_bFireProof
     w.U8(perks[0]);
     w.U8(perks[1]);
@@ -820,7 +821,7 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     CPlayerPed* me = FindPlayerPed(0);
     CPlayerInfo& info = PlayerInfos()[0];
     int h = GetPedRef(me);
-    info.money = info.displayMoney = money;
+    info.Money() = info.DisplayMoney() = money;
     int32_t world[kStatsSize / 4];
     game::ReadStatsBlock(world, sizeof world);
     game::WriteStatsBlock(stats.data(), kStatsSize);
@@ -833,8 +834,8 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     GiveWeapons(h, slots);
     me->FightingStyle() = GameFightStyle(fight);
     if (version >= 4) Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) = moves;
-    info.maxHealth = maxHealth;
-    info.maxArmour = maxArmour;
+    info.MaxHealth() = maxHealth;
+    info.MaxArmour() = maxArmour;
     if (version >= 2) {  // the host's rewards came with its world: the partner has its own
         uint8_t* own = (uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);
         own[0] = perks[0], own[1] = perks[1], own[2] = perks[2], own[5] = perks[3], own[6] = perks[4];

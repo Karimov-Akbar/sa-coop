@@ -121,7 +121,7 @@ void ReadState(Reader& r, PedSyncState& s) {
 // A walk set whose IFP is in memory (asked for when not): a walk of a block not loaded crashed in CPed::SetMoveAnim
 bool WalkGroupReady(int group) {
     if (group < 0 || group >= (int)Ref<uint32_t>(0xB4EA28)) return false;  // CAnimManager::ms_numAnimAssocDefinitions
-    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;    // ms_aAnimAssocGroups
+    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);  // ms_aAnimAssocGroups
     uintptr_t block = Ref<uintptr_t>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_pAnimBlock", 0x00));                           // CAnimBlendAssocGroup::m_pAnimBlock
     if (!block || !Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04))) return false;                    // its associations not made yet
     if (Ref<uint8_t>(block + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10))) return true;                          // CAnimBlock::bLoaded

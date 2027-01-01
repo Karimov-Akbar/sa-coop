@@ -171,8 +171,13 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
     uintptr_t fire = 0;
     if (kind == ON_SPOT) {
         // CFireManager::StartFire(CVector, size, unused, creator, lifetime, generations, unused): no spreading
+#ifdef _WIN64
+        fire = CallMethod<0x539F00, uintptr_t>((void*)game::ResolveKey(kFireManager), pos, strength, (uint8_t)1,
+                                                (CEntity*)nullptr, (uint32_t)600000, (int8_t)0, (uint8_t)1);
+#else
         fire = CallMethod<0x539F00, uintptr_t>((void*)game::ResolveKey(kFireManager), pos.x, pos.y, pos.z, strength, (uint8_t)1,
                                                 (CEntity*)nullptr, (uint32_t)600000, (int8_t)0, (uint8_t)1);
+#endif
         if (fire && strength > 1.0f) {  // it lights every fire at strength 1 (CFire::Start): a mission's big fire too
             Ref<float>(fire + GAME_FIELD_OFFSET("CFire", "m_Strength", 0x1C)) = strength;
             CVector at = Ref<CVector>(fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04));
@@ -199,7 +204,8 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
             CallMethod<0x53A050, void*>((void*)game::ResolveKey(kFireManager), e, (CEntity*)nullptr, 0.8f, (uint8_t)1, (uint32_t)600000, (int8_t)0);
             p->PhysicalFlags() = flags;
         }
-        fire = Field<uintptr_t>(e, e->IsPed() ? 0x730 : 0x490);  // CPed::m_pFire, CVehicle::m_pFire
+        fire = Field<uintptr_t>(e, e->IsPed() ? GAME_FIELD_OFFSET("CPed", "m_pFire", 0x730)
+                                               : GAME_FIELD_OFFSET("CVehicle", "m_pFire", 0x490));  // CPed::m_pFire, CVehicle::m_pFire
     }
     if (!fire) return;
     bool scripts = script && kind == ON_VEHICLE;
@@ -286,15 +292,15 @@ bool OtherSide(CEntity* e) {
     return nv && Vehicles::Instance().IsMirror(*nv);
 }
 
-using AddExplosionFn = void(__cdecl*)(CEntity*, CEntity*, int, CVector, uint32_t, uint8_t, float, uint8_t);
+using AddExplosionFn = bool(__cdecl*)(CEntity*, CEntity*, int, CVector, uint32_t, uint8_t, float, uint8_t);
 AddExplosionFn g_origAddExplosion = nullptr;
 bool g_settingOff = false;  // a blast of the other game
 
 // CExplosion::AddExplosion(victim, creator, type, position, lifetime, sound, camera shake, visible)
-void __cdecl HookAddExplosion(CEntity* victim, CEntity* creator, int type, CVector pos, uint32_t lifetime, uint8_t sound,
+bool __cdecl HookAddExplosion(CEntity* victim, CEntity* creator, int type, CVector pos, uint32_t lifetime, uint8_t sound,
                               float shake, uint8_t visible) {
     if (Net().Online() && core::IsPlayerReady() && IsBlast(type) && !g_settingOff) {
-        if (OtherSide(creator)) return;
+        if (OtherSide(creator)) return false;
         uint8_t kind = ON_SPOT;
         uint16_t id = 0;
         if (!Describe(creator, kind, id)) kind = ON_SPOT, id = 0;  // nobody's, a SAM site's: on the spot
@@ -309,7 +315,7 @@ void __cdecl HookAddExplosion(CEntity* victim, CEntity* creator, int type, CVect
         w.U8(visible);
         Net().Send(proto::CH_RELIABLE, w);
     }
-    g_origAddExplosion(victim, creator, type, pos, lifetime, sound, shake, visible);
+    return g_origAddExplosion(victim, creator, type, pos, lifetime, sound, shake, visible);
 }
 
 void DropCharges(CEntity* creator, const CVector& at, float within);

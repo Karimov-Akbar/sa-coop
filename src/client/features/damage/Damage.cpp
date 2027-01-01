@@ -83,14 +83,18 @@ void ChargeCrime(CPed* victim, int pedType, int weapon) {
 // its police scanner, an audio entity left alone).
 struct KeepWanted {
     uint8_t* wanted = nullptr;
-    uint8_t saved[0x21C];
+    std::vector<uint8_t> saved;
     KeepWanted() {
         CPlayerPed* me = FindPlayerPed(0);
         if (me && me->PlayerData()) wanted = (uint8_t*)me->Wanted();
-        if (wanted) memcpy(saved, wanted, sizeof saved);
+        // CWanted up to the embedded police scanner audio entity (0x21C in the 32-bit build, 0x308 on x86-64).
+        if (wanted) {
+            saved.resize((size_t)GAME_FIELD_OFFSET("CWanted", "m_PoliceScannerAudioEntity", 0x21C));
+            memcpy(saved.data(), wanted, saved.size());
+        }
     }
     ~KeepWanted() {
-        if (wanted) memcpy(wanted, saved, sizeof saved);
+        if (wanted && !saved.empty()) memcpy(wanted, saved.data(), saved.size());
     }
 };
 
@@ -180,20 +184,23 @@ void SendDamage(uint8_t kind, uint8_t owner, uint16_t netId, int weapon, float d
 struct FightAs {
     void** slot = nullptr;
     void* saved = nullptr;
-    alignas(4) uint8_t task[0x28] = {};  // sizeof(CTaskSimpleFight)
+    std::vector<uint8_t> task;  // CTaskSimpleFight (0x28 bytes on 32-bit, 0x40 on x86-64)
     FightAs(CEntity* hitter, uint8_t set, uint8_t move) {
         if (!hitter || !hitter->IsPed() || set < 4 || set > 16 || move > 4) return;  // m_aComboData's 13 sets, HIT_1..FIGHTIDLE
         auto* intel = (uint8_t*)((CPed*)hitter)->Intelligence();
         if (!intel) return;
         slot = (void**)(intel + GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasksSecondary", 0x14));  // CTaskManager::m_aSecondaryTasks[TASK_SECONDARY_ATTACK]
         saved = *slot;
+        task.assign((size_t)GAME_CLASS_SIZE("CTaskSimpleFight", 0x28), 0);
+        uint8_t* t = task.data();
 #ifdef _WIN64
-        *(uintptr_t*)task = game::binding::Symbol("??_7CTaskSimpleFight@@6B@");  // CTaskSimpleFight's vtable
+        *(uintptr_t*)t = game::binding::Symbol("??_7CTaskSimpleFight@@6B@");  // CTaskSimpleFight's vtable
 #else
-        *(uintptr_t*)task = 0x86D684;  // CTaskSimpleFight's vtable (its GetTaskType says 1016)
+        *(uintptr_t*)t = 0x86D684;  // CTaskSimpleFight's vtable (its GetTaskType says 1016)
 #endif
-        task[0x24] = set, task[0x25] = move;
-        *slot = task;
+        Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nComboSet", 0x24)) = set;
+        Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) = move;
+        *slot = t;
     }
     ~FightAs() {
         if (slot) *slot = saved;

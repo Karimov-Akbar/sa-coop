@@ -166,7 +166,11 @@ void Place(CObject* o, const CVector& pos, const Quat& rot, bool loose, const CV
 void Break(CObject* o, uint8_t stage, uint8_t weapon) {
     CVector p = o->GetPosition();
     if (Call<0x46A760, bool>(o)) {  // CGlass::IsObjectGlass: windows break in CGlass, not in ObjectDamage
+#ifdef _WIN64
+        if (stage >= 2) Call<0x71BC40>((CEntity*)o, 1000.0f, CVector{0.0f, 0.0f, 0.0f}, p, false);  // WindowRespondsToCollision
+#else
         if (stage >= 2) Call<0x71BC40>((CEntity*)o, 1000.0f, 0.0f, 0.0f, 0.0f, p.x, p.y, p.z, false);  // WindowRespondsToCollision
+#endif
         else Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) |= 0x10;  // bHasBrokenGlass: cracked
         return;
     }

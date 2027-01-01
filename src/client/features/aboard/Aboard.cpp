@@ -165,7 +165,7 @@ CVector SpotOn(CVehicle* v) {
     o.y -= 0.6f;
     o.z = seat.z + 0.8f;  // no deck found: about standing at the seat
     CVector at = m->pos + m->right * o.x + m->forward * o.y;
-    CVector from = at + m->up * (Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + game::kVecZ) + 1.0f), to = at + m->up * Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + 0x8);
+    CVector from = at + m->up * (Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + game::kVecZ) + 1.0f), to = at + m->up * Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + game::kVecZ);
     uint8_t cp[0x2C] = {};  // CColPoint: m_vecPoint first
     CEntity* hit = nullptr;
     // CWorld::ProcessLineOfSight: the vehicles alone

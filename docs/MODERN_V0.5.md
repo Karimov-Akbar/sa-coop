@@ -36,6 +36,12 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
   `CCutsceneMgr::ms_pCutsceneObjects` and the `CGtasamfUi::Entries` render-state helpers use the v0.5.0 symbol names.
 - The overlay renderer uses the game's Direct3D 9 device; use `Renderer=d3d9` in `sa.ini` when running with the overlay.
 
+## x86-64 layout and ABI audit
+
+See [X64_LAYOUT_ABI_AUDIT.md](X64_LAYOUT_ABI_AUDIT.md) for the follow-up audit of raw legacy
+field offsets, structure strides/buffers, pointer arrays, and hook/call ABI signatures across the
+v0.5.0 codebase, including the concrete defects fixed and the reviewed remaining audit warnings.
+
 ## Validation
 
 `tools/modern/audit.py` and `tools/modern/offline.py` report 0 errors for the v0.5.0 executable with the shipped

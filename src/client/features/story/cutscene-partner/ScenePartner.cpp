@@ -1130,8 +1130,8 @@ void OfferAttractors(const Scene& sc, Best& best) {
         int count = Field<uint8_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_num2dEffects", 0x0D));  // m_nNum2dEffects
         for (int k = 0; k < count; ++k) {
             auto* fx = CallMethod<0x4C4C70, uint8_t*>(mi, k);  // CBaseModelInfo::Get2dEffect
-            if (!fx || fx[0x0C] != 3) continue;                  // ped attractor
-            int8_t type = (int8_t)fx[0x34];
+            if (!fx || Field<int32_t>(fx, GAME_FIELD_OFFSET("C2dEffect", "m_type", 0x0C)) != 3) continue;  // ped attractor
+            int8_t type = (int8_t)Field<uint8_t>(fx, GAME_FIELD_OFFSET("C2dEffect", "attr", 0x10) + GAME_FIELD_OFFSET("CPedQueueAttr", "m_type", 0x24));
             if (type >= 0 && type < 16) ++g_attractors[type];
             if (type != kAttractorSeat && type != kAttractorStep) continue;
             Spot s;
@@ -1450,7 +1450,7 @@ bool BoneAt(CEntity* e, int bone, CVector& out) {
 bool HasBody(CEntity* e) {
     auto* rw = (uint8_t*)e->RwObject();
     void* hier = rw && rw[0] == 2 ? Call<0x734A40, void*>(rw) : nullptr;  // GetAnimHierarchyFromSkinClump
-    return hier && Field<int32_t>(hier, 4) >= 20;                         // RpHAnimHierarchy::numNodes
+    return hier && Field<int32_t>(hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "numNodes", 0x04)) >= 20;                         // RpHAnimHierarchy::numNodes
 }
 
 // One of the scene's people's hips, else its root. The skeleton is updated only while it is drawn: one not drawn since

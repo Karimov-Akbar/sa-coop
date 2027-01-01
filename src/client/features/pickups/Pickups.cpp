@@ -460,7 +460,7 @@ void HandleEvent(uint8_t from, Reader& r) {
         Call<0x55C180>((uint16_t)231, 1.0f);  // CStats::IncrementStat: snapshots taken
     } else {
         uint8_t kind = Type(p);
-        int ammo = Ref<int32_t>(p + 8);
+        int ammo = Ref<int32_t>(p + GAME_FIELD_OFFSET("CPickup", "MonetaryValue", 0x08));
         bool bribe = Model(p) == ModelIndexVar(0x8CD5D0) && !(Ref<uint8_t>(p + GAME_FIELD_OFFSET("CPickup", "State", 0x1D)) & 1);  // MI_PICKUP_BRIBE, still here
         Take(i, kind);
         // A police bribe the other player drove over in the vehicle we ride in lowers our stars too (#149). Its copy of the

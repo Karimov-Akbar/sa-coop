@@ -244,7 +244,7 @@ void WriteFace(void* o) {
     auto* frames = data ? Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_pFrameDataArray", 0x10)) : nullptr;  // CAnimBlendClumpData::m_FrameDatas
     int n = data ? Field<int32_t>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_numFrames", 0x08)) : 0;
     for (int i = 0; frames && i < n; ++i) {
-        uint8_t* fd = frames + i * 0x18;  // AnimBlendFrameData
+        uint8_t* fd = frames + (size_t)i * GAME_CLASS_SIZE("AnimBlendFrameData", 0x18);  // AnimBlendFrameData
         uint32_t bone = Field<uint32_t>(fd, GAME_FIELD_OFFSET("AnimBlendFrameData", "boneTag", 0x14));
         Quat q;
         bool talking = bone == 8 && talk && NowMs() < g_talkUntil;

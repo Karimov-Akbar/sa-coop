@@ -95,7 +95,9 @@ CEntity* Held(CPed* ped) {
 // the crate down with its owner. A phone's player puts it down by a touch button no replayed pad carries: its put down
 // comes as HOLD_PUT and the copy gets the put down the hold task gives (CTaskSimplePutDownEntity, 0x40, the same event).
 void GiveTask(CPed* ped, void* task) {
-    alignas(4) uint8_t ev[0x18];
+    alignas(8) uint8_t ev[128];  // CEventScriptCommand: 0x18 bytes on 32-bit, 0x28 on x86-64
+    const int evSize = GAME_CLASS_SIZE("CEventScriptCommand", 0x18);
+    memset(ev, 0, evSize);
     CallMethod<0x4B0A00>(ev, 3, task, false);                          // CEventScriptCommand(TASK_PRIMARY_PRIMARY, task, false)
     CallMethod<0x4AB420>((uint8_t*)ped->Intelligence() + GAME_FIELD_OFFSET("CPedIntelligence", "m_eventGroup", 0x68), ev, false);  // CEventGroup::Add (takes a copy)
     CallMethod<0x4B0A50>(ev);                                          // ~CEventScriptCommand
@@ -249,7 +251,7 @@ bool RideAlong(NetObject& no, const Ride& ride) {
     CVehicle* v = RideVehicle(ride);
     if (!v) return false;
     float differs = (Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)) - ride.offset).Length() + (Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) - ride.angles).Length();
-    for (int i = 0; i < 4; ++i) differs += std::fabs(Field<float>(no.obj, 0x118 + 4 * i) - ride.quat[i]);
+    for (int i = 0; i < 4; ++i) differs += std::fabs(Field<float>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118) + 4 * i) - ride.quat[i]);
     if (no.rides == v && no.obj->AttachedTo() == (CPhysical*)v && differs < 0.01f) return true;
     Cmd(0x0550).I(no.handle).I(0).Run();     // FREEZE_OBJECT_POSITION off: it rides the vehicle (as on a toy's magnet)
     Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) = ride.angles;  // taken when the quaternion is not set

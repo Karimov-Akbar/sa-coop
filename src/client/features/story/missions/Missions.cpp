@@ -108,7 +108,7 @@ bool BlipAlive(int handle) {
 std::set<int> g_madeHere;  // handles of blips made on a phone host's word
 struct OwnTrace {
     uint16_t counter;
-    uint8_t bytes[0x28];
+    std::vector<uint8_t> bytes;
 };
 std::map<int, OwnTrace> g_ownTraces;  // index: an own trace as it was before the session changed it
 void MadeHere(int handle) {
@@ -120,7 +120,8 @@ void KeepOwnTrace(int i) {
     if (it != g_ownTraces.end() && it->second.counter == Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14))) return;
     OwnTrace& o = g_ownTraces[i];
     o.counter = Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14));
-    memcpy(o.bytes, (const void*)Trace(i), sizeof(o.bytes));
+    o.bytes.resize((size_t)GAME_CLASS_SIZE("sRadarTrace", 0x28));  // 0x28 bytes on 32-bit, 0x30 on x86-64
+    memcpy(o.bytes.data(), (const void*)Trace(i), o.bytes.size());
 }
 bool OwnTraceLives(int i, const OwnTrace& o) { return (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == o.counter; }
 using RadarSaveFn = bool(__cdecl*)();
@@ -132,13 +133,13 @@ bool __cdecl HookRadarSave() {
     std::vector<std::pair<int, OwnTrace>> session;
     for (auto& [i, o] : g_ownTraces) {
         if (!OwnTraceLives(i, o)) continue;
-        OwnTrace now{o.counter, {}};
-        memcpy(now.bytes, (const void*)Trace(i), sizeof(now.bytes));
-        session.push_back({i, now});
-        memcpy((void*)Trace(i), o.bytes, sizeof(o.bytes));
+        OwnTrace now{o.counter, std::vector<uint8_t>(o.bytes.size())};
+        memcpy(now.bytes.data(), (const void*)Trace(i), now.bytes.size());
+        session.push_back({i, std::move(now)});
+        memcpy((void*)Trace(i), o.bytes.data(), o.bytes.size());
     }
     bool ok = g_origRadarSave();
-    for (auto& [i, now] : session) memcpy((void*)Trace(i), now.bytes, sizeof(now.bytes));
+    for (auto& [i, now] : session) memcpy((void*)Trace(i), now.bytes.data(), now.bytes.size());
     for (auto& [at, flags] : out) Ref<uint8_t>(at + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = flags;
     if (!out.empty() || !session.empty()) LOGI("A save: %zu blips of the phone host's left out, %zu own ones as they were", out.size(), session.size());
     return ok;
@@ -152,7 +153,7 @@ void PutBackOwnTraces() {
         if (BlipAlive(h)) Call<0x587C10>(h & 0xFFFF);  // CRadar::ClearActualBlip
 #endif
     for (auto& [i, o] : g_ownTraces)
-        if (OwnTraceLives(i, o)) memcpy((void*)Trace(i), o.bytes, sizeof(o.bytes));
+        if (OwnTraceLives(i, o)) memcpy((void*)Trace(i), o.bytes.data(), o.bytes.size());
     if (!g_madeHere.empty() || !g_ownTraces.empty())
         LOGI("The phone host's blips gone (%zu), %zu own traces as they were", g_madeHere.size(), g_ownTraces.size());
     g_madeHere.clear();
@@ -257,16 +258,16 @@ void SetWideScreen(bool on) {
 // ---------------------------------------------------------------- state
 // CEntryExitManager::mp_poolEntryExits: both games load the same entrances in the same order, so an index names one
 constexpr uintptr_t kEnexPool = 0x96A7D8;
-constexpr size_t kEnexSize = 0x3C;  // sizeof(CEntryExit)
+inline size_t EnexSize() { return (size_t)GAME_CLASS_SIZE("CEntryExit", 0x3C); }  // sizeof(CEntryExit): 0x3C on 32-bit, 0x40 on x86-64
 int16_t EnexIndex(void* enex) {
     auto* pool = Ref<CPoolHeader*>(kEnexPool);
     if (!enex || !pool || (uint8_t*)enex < pool->objects) return -1;
-    size_t i = (size_t)((uint8_t*)enex - pool->objects) / kEnexSize;
+    size_t i = (size_t)((uint8_t*)enex - pool->objects) / EnexSize();
     return i < (size_t)pool->size && pool->byteMap[i] >= 0 ? (int16_t)i : -1;
 }
 void* EnexAt(int16_t i) {
     auto* pool = Ref<CPoolHeader*>(kEnexPool);
-    return pool && i >= 0 && i < pool->size && pool->byteMap[i] >= 0 ? pool->objects + (size_t)i * kEnexSize : nullptr;
+    return pool && i >= 0 && i < pool->size && pool->byteMap[i] >= 0 ? pool->objects + (size_t)i * EnexSize() : nullptr;
 }
 // A phone host's entrance index for a blip at `at`, inside the interior it leads to. The phone numbers its entrances by
 // its own map files and ours by ours (and our mods): its index is ours when ours leads there too (the exit the radar
@@ -293,7 +294,7 @@ void* EnexOfHost(int16_t i, const CVector& at) {
     void* best = nullptr;
     float bestD = 200.0f;
     for (int k = 0; k < pool->size; ++k)
-        if (pool->byteMap[k] >= 0 && leads(pool->objects + (size_t)k * kEnexSize, d) && d < bestD) best = pool->objects + (size_t)k * kEnexSize, bestD = d;
+        if (pool->byteMap[k] >= 0 && leads(pool->objects + (size_t)k * EnexSize(), d) && d < bestD) best = pool->objects + (size_t)k * EnexSize(), bestD = d;
     return best;
 }
 
@@ -1103,7 +1104,10 @@ std::vector<PersonOnCar> g_personOnCar;  // waiting for their copies
 // On the ladder of the fire truck (model 544) the place is told 1000 m lower: below -900 CPed::PositionAttachedPed
 // (0x5DFDF0) takes the ladder's frame (+0x69C) and puts the 1000 back. "End of the Line" hangs Sweet and a cop so.
 bool OnLadder(const CVector& offset) { return offset.z < -900.0f; }
-bool HasLadder(CVehicle* v) { return v->ModelIndex() == 544 && Field<void*>(v, 0x69C); }
+bool HasLadder(CVehicle* v) {
+    // CAutomobile::m_aCarNodes[CAR_MISC_B] (the fire truck's ladder): 0x69C in the 32-bit build, 0x880 on x86-64
+    return v->ModelIndex() == 544 && Field<void*>(v, GAME_FIELD_OFFSET("CAutomobile", "m_aCarNodes", 0x648) + 21 * (int)sizeof(void*));
+}
 bool SendPersonOnCar(bool on, const int32_t* p, uint8_t flags = 0) {
     uint8_t kind;
     uint16_t id;
@@ -2626,7 +2630,9 @@ void HandleMapEdit(uint8_t from, Reader& r) {
 // SET_USES_COLLISION_OF_CLOSEST_OBJECT_OF_TYPE leaves none at all: those are undone at the session's end by the command
 // the other way. The parts of the map keep their flags (IplDef +0x2D loaded, +0x2F held by a script, +0x30 out when far).
 constexpr uintptr_t kBuildingSwaps = 0xA44A30, kHiddenEntities = 0xA449E0;
-constexpr int kNumSwaps = 25, kSwapSize = 12, kNumHidden = 20;
+constexpr int kNumSwaps = 25, kNumHidden = 20;
+inline int SwapSize() { return GAME_CLASS_SIZE("building_swap_struct", 0x0C); }         // 0x0C on 32-bit, 0x10 on x86-64
+inline int HiddenSize() { return GAME_CLASS_SIZE("invisibility_setting_struct", 0x04); }  // 4 on 32-bit, 8 on x86-64
 std::set<int> g_ourSwaps, g_ourHidden, g_ourIpls;
 std::vector<MapEdit> g_undoEdits;
 
@@ -2635,21 +2641,26 @@ void RunPartnerEdit(const MapEdit& e) {
         Cmd(e.op).F(e.at.x).F(e.at.y).F(e.at.z).F(e.radius).I(e.a).I(e.b).Run();
         return;
     }
-    uint8_t swaps[kNumSwaps * kSwapSize], hidden[kNumHidden * 4];
-    memcpy(swaps, (const void*)game::ResolveKey(kBuildingSwaps), sizeof(swaps));
-    memcpy(hidden, (const void*)game::ResolveKey(kHiddenEntities), sizeof(hidden));
+    const int swapSize = SwapSize(), hiddenSize = HiddenSize();
+    std::vector<uint8_t> swaps((size_t)kNumSwaps * swapSize), hidden((size_t)kNumHidden * hiddenSize);
+    memcpy(swaps.data(), (const void*)game::ResolveKey(kBuildingSwaps), swaps.size());
+    memcpy(hidden.data(), (const void*)game::ResolveKey(kHiddenEntities), hidden.size());
     Cmd(e.op).F(e.at.x).F(e.at.y).F(e.at.z).F(e.radius).I(e.a).I(e.b).Run();
     bool entry = false;
-    for (int i = 0; i < kNumSwaps; ++i)
-        if (memcmp((const void*)(game::ResolveKey(kBuildingSwaps) + i * kSwapSize), swaps + i * kSwapSize, kSwapSize)) {
-            overlay::KeepAs((void*)(game::ResolveKey(kBuildingSwaps) + i * kSwapSize), swaps + i * kSwapSize, kSwapSize);
+    for (int i = 0; i < kNumSwaps; ++i) {
+        uint8_t* at = (uint8_t*)(game::ResolveKey(kBuildingSwaps) + (uintptr_t)i * swapSize);
+        if (memcmp(at, swaps.data() + (size_t)i * swapSize, swapSize)) {
+            overlay::KeepAs(at, swaps.data() + (size_t)i * swapSize, swapSize);
             g_ourSwaps.insert(i), entry = true;
         }
-    for (int i = 0; i < kNumHidden; ++i)
-        if (memcmp((const void*)(game::ResolveKey(kHiddenEntities) + i * 4), hidden + i * 4, 4)) {
-            overlay::KeepAs((void*)(game::ResolveKey(kHiddenEntities) + i * 4), hidden + i * 4, 4);
+    }
+    for (int i = 0; i < kNumHidden; ++i) {
+        uint8_t* at = (uint8_t*)(game::ResolveKey(kHiddenEntities) + (uintptr_t)i * hiddenSize);
+        if (memcmp(at, hidden.data() + (size_t)i * hiddenSize, hiddenSize)) {
+            overlay::KeepAs(at, hidden.data() + (size_t)i * hiddenSize, hiddenSize);
             g_ourHidden.insert(i), entry = true;
         }
+    }
     if (entry) return;
     for (const MapEdit& u : g_undoEdits)
         if (u.op == e.op && u.a == e.a && u.b == e.b && (u.at - e.at).Length() < 1.0f) return;
@@ -2672,23 +2683,28 @@ void KeepOwnIpl(int slot) {
 // CEntity's flags +0x1C bits 7 and 0), and the parts of the map as CIplStore::Load would set them from our own save
 void UndoPhoneHostMap() {
     int swaps = 0, hidden = 0, other = 0, parts = 0;
+    const int swapSize = SwapSize(), hiddenSize = HiddenSize();
+    const int oldModelOff = GAME_FIELD_OFFSET("building_swap_struct", "OldModelIndex", 0x08);
+    const int newModelOff = GAME_FIELD_OFFSET("building_swap_struct", "NewModelIndex", 0x04);
+    const int buildingOff = GAME_FIELD_OFFSET("building_swap_struct", "pBuilding", 0x00);
     for (int i : g_ourSwaps) {
-        uintptr_t e = game::ResolveKey(kBuildingSwaps) + i * kSwapSize;
+        uintptr_t e = game::ResolveKey(kBuildingSwaps) + (uintptr_t)i * swapSize;
         const uint8_t* own = overlay::Own((const void*)e);
         if (!own) continue;  // our game restarted since: its own entries
-        void* now = Ref<void*>(e);
-        void* was = *(void* const*)own;
-        if (now && now != was) CallMethod<0x403EC0>(now, Ref<int32_t>(e + 8));  // CBuilding::ReplaceWithNewModel: the map's
-        if (was) CallMethod<0x403EC0>(was, *(const int32_t*)(own + 4));         // our own swap again
+        void* now = Field<void*>((const void*)e, buildingOff);
+        void* was = *(void* const*)(own + buildingOff);
+        if (now && now != was) CallMethod<0x403EC0>(now, Field<int32_t>((const void*)e, oldModelOff));  // CBuilding::ReplaceWithNewModel: the map's
+        if (was) CallMethod<0x403EC0>(was, *(const int32_t*)(own + newModelOff));         // our own swap again
         overlay::PutBack((void*)e);
         ++swaps;
     }
+    const int entityOff = GAME_FIELD_OFFSET("invisibility_setting_struct", "pEntity", 0x00);
     for (int i : g_ourHidden) {
-        uintptr_t e = game::ResolveKey(kHiddenEntities) + i * 4;
+        uintptr_t e = game::ResolveKey(kHiddenEntities) + (uintptr_t)i * hiddenSize;
         const uint8_t* own = overlay::Own((const void*)e);
         if (!own) continue;
-        void* now = Ref<void*>(e);
-        void* was = *(void* const*)own;
+        void* now = Field<void*>((const void*)e, entityOff);
+        void* was = *(void* const*)(own + entityOff);
         if (now && now != was) Field<uint32_t>(now, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x81;      // visible and solid again
         if (was && was != now) Field<uint32_t>(was, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) &= ~0x81u;   // our own hidden one hidden again
         overlay::PutBack((void*)e);
@@ -2711,8 +2727,8 @@ void UndoPhoneHostMap() {
         } else if (held) {
             Call<0x405890>(slot);  // CIplStore::RemoveIplAndIgnore
         } else {
-            def[0x2F] = 0;
-            def[0x30] = far;
+            Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignore", 0x2F)) = 0;
+            Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignoreWhenDeleted", 0x30)) = far;
         }
         ++parts;
     }
@@ -2831,7 +2847,9 @@ void ForEachIpl(F f) {  // CIplStore::ms_pPool: slot, name, IplDef (0x34 bytes: 
 
 void SendIplState() {
     std::vector<std::pair<std::string, bool>> parts;
-    ForEachIpl([&](int, const std::string& name, uint8_t* def) { parts.push_back({name, def[0x2D] && def[0x2F]}); });
+    ForEachIpl([&](int, const std::string& name, uint8_t* def) {
+        parts.push_back({name, Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D)) && Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignore", 0x2F))});
+    });
     if (parts.empty()) return;
     Writer w(proto::G_IPL);
     w.U8(IPL_STATE);
@@ -2848,7 +2866,7 @@ void ApplyIplState() {
     ForEachIpl([&](int slot, const std::string& name, uint8_t* def) {
         auto it = host.find(ToLower(name));
         if (it == host.end()) return;  // a part this game alone has: its own
-        bool held = def[0x2D] && def[0x2F];
+        bool held = Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D)) && Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignore", 0x2F));
         if (it->second && !held) {
             KeepOwnIpl(slot);
             Call<0x405850>(slot);  // CIplStore::RequestIplAndIgnore
@@ -5025,7 +5043,7 @@ void ApplyBlip(const BlipRecord& b) {
             CVector at = b.pos;
             if (enex) CallMethod<0x43EA00>(enex, &at);
             int ours = -1;
-            if (auto* pool = Ref<CPoolHeader*>(kEnexPool); pool && enex) ours = (int)(((uint8_t*)enex - pool->objects) / kEnexSize);
+            if (auto* pool = Ref<CPoolHeader*>(kEnexPool); pool && enex) ours = (int)(((uint8_t*)enex - pool->objects) / EnexSize());
             LOGI("Host blip %d at %.1f,%.1f,%.1f: the host's entrance %d, ours %d (%.8s): on the radar at %.1f,%.1f", b.index,
                  b.pos.x, b.pos.y, b.pos.z, b.enex, ours, enex ? (const char*)enex : "-", at.x, at.y);
         }

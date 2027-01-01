@@ -468,6 +468,7 @@ struct CPlayerInfo {
     CPlayerPed*& Ped() { return Field<CPlayerPed*>(this, GAME_FIELD_OFFSET("CPlayerInfo", "pPed", 0x00)); }
     CVehicle*& RemoteVehicle() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CPlayerInfo", "pRemoteVehicle", 0xB0)); }
     int32_t& Money() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "Score", 0xB8)); }
+    int32_t& DisplayMoney() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "DisplayScore", 0xBC)); }
     uint8_t& PlayerState() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "PlayerState", 0xDC)); }
     uint8_t& MaxHealth() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "MaxHealth", 0x14F)); }
     uint8_t& MaxArmour() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "MaxArmour", 0x150)); }

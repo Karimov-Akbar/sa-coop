@@ -186,7 +186,7 @@ bool __fastcall HookInAirAffectsPed(void* ev, void* edx, CPed* ped) {
 // and a body left with none stands in the bind pose
 bool HasBodyPose(CPed* ped) {
     for (void* a = anim::First(ped->RwObject()); a; a = anim::Next(a))
-        if (!(anim::Flags(a) & anim::F_PARTIAL) && anim::BlendDelta(a) >= 0.0f && Field<void*>(anim::Hierarchy(a), 4))
+        if (!(anim::Flags(a) & anim::F_PARTIAL) && anim::BlendDelta(a) >= 0.0f && Field<void*>(anim::Hierarchy(a), GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)))
             return true;
     return false;
 }
@@ -197,7 +197,7 @@ std::string DescribeAnims(CPed* ped) {
         int block = -1, idx = -1;
         anim::Locate(anim::Hierarchy(a), block, idx);
         s += Format(" %s/%d:%.2f/%.1f/%04X%s", block >= 0 ? (const char*)anim::Block(block) : "?", block >= 0 ? idx : anim::Id(a),
-                    anim::BlendAmount(a), anim::BlendDelta(a), anim::Flags(a), Field<void*>(anim::Hierarchy(a), 4) ? "" : "!seq");
+                    anim::BlendAmount(a), anim::BlendDelta(a), anim::Flags(a), Field<void*>(anim::Hierarchy(a), GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)) ? "" : "!seq");
     }
     return s.empty() ? " none" : s;
 }

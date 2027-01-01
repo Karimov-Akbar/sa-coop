@@ -225,9 +225,9 @@ void __fastcall HookHeliPreRender(void* heli) {
     if (disabled && lightOn) *lightOn = 1;
     if (count && lights) {
         for (uint32_t i = before; i < *count && i < 8; ++i) {
-            uint8_t* l = lights + (size_t)i * 0x4c;
-            if (std::fabs(Field<float>(l, 0x1c) - VehicleState::kScriptLight) < 0.001f)
-                Field<float>(l, 0x18) = std::min(Field<float>(l, 0x18), 5.0f);
+            uint8_t* l = lights + (size_t)i * GAME_CLASS_SIZE("HeliSearchLight", 0x4C);
+            if (std::fabs(Field<float>(l, GAME_FIELD_OFFSET("HeliSearchLight", "brightness", 0x1C)) - VehicleState::kScriptLight) < 0.001f)
+                Field<float>(l, GAME_FIELD_OFFSET("HeliSearchLight", "radius", 0x18)) = std::min(Field<float>(l, GAME_FIELD_OFFSET("HeliSearchLight", "radius", 0x18)), 5.0f);
         }
         if (*count > 4) *count = 4;
     }

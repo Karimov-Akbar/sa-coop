@@ -56,7 +56,7 @@ uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(PathsBase() + GAME_FIEL
 const uint8_t* Node(uint32_t a) {
     uint32_t area = a & 0xFFFF, id = a >> 16;
     if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "NumNodes", 0xFA4) + area * 4)) return nullptr;  // m_anNumNodes
-    return AreaNodes(area) + id * 0x1C;
+    return AreaNodes(area) + (size_t)id * GAME_CLASS_SIZE("CPathNode", 0x1C);
 }
 CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsX", 0x08)) / 8.0f, Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsY", 0x0A)) / 8.0f}; }
 float Dist(CVector2D a, CVector2D b) { return std::hypot(a.x - b.x, a.y - b.y); }
@@ -70,8 +70,9 @@ uint32_t Nearest(CVector2D p, uint8_t fill) {
         const uint8_t* nodes = AreaNodes(area);
         uint32_t n = nodes ? Ref<uint32_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "NumNodesCarNodes", 0x10C4) + area * 4) : 0;  // m_anNumVehicleNodes: they come first
         for (uint32_t i = 0; i < n; ++i) {
-            const uint8_t* node = nodes + i * 0x1C;
-            if (node[0x17] != fill || (node[0x18] & 0x80)) continue;  // m_nFloodFill, m_bWaterNode
+            const uint8_t* node = nodes + (size_t)i * GAME_CLASS_SIZE("CPathNode", 0x1C);
+            if (Field<uint8_t>(node, GAME_FIELD_OFFSET("CPathNode", "Group", 0x17)) != fill ||
+                (Field<uint8_t>(node, GAME_FIELD_OFFSET("CPathNode", "WaterNode", 0x18)) & 0x80)) continue;  // m_nFloodFill (Group), m_bWaterNode
             CVector2D q = NodePos(node);
             float d = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y);
             if (d < bestD) bestD = d, best = area | i << 16;
@@ -130,7 +131,7 @@ void Search(const CVector& from, CVector2D to) {
     float reach = -1;
     for (float t = 1.0f; s && t > 0.1f && reach < 0; t *= 0.5f) {
         CVector2D p{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t};
-        uint32_t end = Nearest(p, s[0x17]);
+        uint32_t end = Nearest(p, Field<uint8_t>(s, GAME_FIELD_OFFSET("CPathNode", "Group", 0x17)));
         if (end == kNoNode || end == start) break;
         if (end == last) continue;
         last = end;

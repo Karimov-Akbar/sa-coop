@@ -421,12 +421,13 @@ bool PedWalkGroup(int group) {
            Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) &&
            Ref<uint8_t>(ped + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10));  // CAnimBlock::bLoaded
 }
-// ms_aAnimAssocDefinitions (0x30 bytes each, the name first): the game's 118 and animgrp.dat's after them (man is 118,
-// woman 129, skate 138), as many as ms_numAnimAssocDefinitions says
+// ms_aAnimAssocDefinitions (0x30 bytes each on 32-bit, 0x38 on x86-64; the name first): the game's 118 and animgrp.dat's
+// after them (man is 118, woman 129, skate 138), as many as ms_numAnimAssocDefinitions says
 int WalkGroupByName(const char* name) {
     int n = std::min<int>((int)Ref<uint32_t>(game::ResolveKey(0xB4EA28)), 200);
+    const int stride = GAME_CLASS_SIZE("CAnimManager::AnimAssocDefinition", 0x30);
     for (int i = 0; name && *name && i < n; ++i)
-        if (!_strnicmp((const char*)(game::ResolveKey(0x8AA5A8) + (uintptr_t)i * 0x30), name, 16)) return i;
+        if (!_strnicmp((const char*)(game::ResolveKey(0x8AA5A8) + (uintptr_t)i * stride), name, 16)) return i;
     return -1;
 }
 
