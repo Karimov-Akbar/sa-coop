@@ -1,0 +1,34 @@
+# sa_modern v0.5.0 x64 compatibility (Windows)
+
+Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
+`0ecdc6be3952128f7128e360977aff49548f51c66819f4da8c81e81e64427433`.
+
+## Layout and symbol generation
+
+- `tools/modern/layouts.py` accepts PDB type record indentation with any leading whitespace; v0.5.0 PDB type indices >=
+  `0x10000` use three spaces instead of four. Without the fix, roughly half the PDB classes/fields are dropped.
+- `tools/modern/symbols.py` generates the supplemental symbols file from PDB public symbols and data globals using the
+  executable's PE section table. The generated files are keyed by the executable SHA-256 under
+  `package/coop/layouts/` and `package/coop/symbols/`.
+- `tools/modern/offline.py` selects the supplemental symbols file matching the executable SHA-256.
+
+## v0.5.0 layout/semantic adaptations
+
+- `CStreamingInfo` is 0x20 bytes in v0.5.0 (PC/v0.4: 0x14), with `m_status` at offset 0x18; all streaming-table
+  indexing uses `GAME_CLASS_SIZE`/`GAME_FIELD_OFFSET`.
+- `CTheScripts::MissionCleanUp` holds 256 entries in v0.5.0 (PC: 75); cleanup scans use the layout-derived slot count.
+- `ProcObjectMan_c` limits changed (256 surface kinds, 8192 entity items); procedural-object list access uses layout
+  field offsets/class sizes instead of 32-bit offsets.
+- `CTheScripts::ScriptSpace` is a pointer to `CTheScripts::ms_aPcScriptSpace` in v0.5.0. The catalog maps the legacy
+  `0xA49960` key to `ms_aPcScriptSpace`, which is correct for the stock v1.0 `main.scm`. A modded `main.scm` that makes
+  `FitScriptSpace` allocate a larger buffer is not supported by this target yet.
+- `CWorld::TestSphereAgainstWorld`, `InteriorManager_c::GetPedsInteriorGroup`, `CAEStreamThread::MainLoop`,
+  `CCutsceneMgr::ms_pCutsceneObjects` and the `CGtasamfUi::Entries` render-state helpers use the v0.5.0 symbol names.
+- The overlay renderer uses the game's Direct3D 9 device; use `Renderer=d3d9` in `sa.ini` when running with the overlay.
+
+## Validation
+
+`tools/modern/audit.py` and `tools/modern/offline.py` report 0 errors for the v0.5.0 executable with the shipped
+layout/symbol files. The x64 test scenarios (smoke, feature-host, two-client, feature-paired, reconnect, save-load,
+cutscene-skin, mission-playthrough, fuzz seeds 1/2, cross-target) and legacy smoke/features are exercised against
+isolated game directories.

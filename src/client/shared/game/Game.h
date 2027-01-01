@@ -666,6 +666,12 @@ constexpr int kVehiclePoolElemSize = 0xA18;
 constexpr int kObjectPoolElemSize = 0x19C;
 #endif
 
+// Number of entries in CTheScripts::MissionCleanUp::cleanup_entities (v0.5.0: 256, PC: 75).
+inline int MissionCleanupSlots() {
+    static const int n = GAME_FIELD_OFFSET("CMissionCleanup", "Count", 600) / GAME_CLASS_SIZE("cleanup_entity_struct", 8);
+    return n;
+}
+
 int GetPedRef(CPed* ped);
 CPed* GetPed(int handle);
 int GetVehicleRef(CVehicle* v);

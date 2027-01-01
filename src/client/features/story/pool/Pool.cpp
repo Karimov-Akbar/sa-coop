@@ -41,7 +41,7 @@ enum : uint8_t {
     OP_BUSY = 10
 };
 constexpr uintptr_t kMissionLocals = 0xA48960;   // CTheScripts::LocalVariablesForCurrentMission
-constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {u8 type, i32 handle}
+constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: mission cleanup list
 inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }    // CTheScripts::ScriptParams: the last command's arguments
 constexpr uintptr_t kMouse = 0xB73418;           // CPad::NewMouseControllerState: the move at +0x0C, +0x10
 // POOL2's (mission 8) locals: our cue, the opponent's, the opponent (the second player's place), the mode for two, whose
@@ -292,7 +292,7 @@ void SendObjects() {
     };
     std::vector<Entry> list;
     int ourCue = Local(kOurCue), theirCue = Local(kTheirCue);
-    for (int i = 0; i < 75; ++i) {
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i) {
         uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8);
         int h = Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4));
         CObject* o = Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 ? GetObject(h) : nullptr;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT

@@ -30,7 +30,7 @@ namespace {
 using namespace game;
 using game::script::Cmd;
 
-constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {uint8 type, int32 handle}
+constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: mission cleanup list
 constexpr int TASK_SIMPLE_HOLD_ENTITY = 307, TASK_SIMPLE_PICKUP_ENTITY = 308, TASK_SIMPLE_PUTDOWN_ENTITY = 309;
 constexpr uint8_t HOLD_ENTITY_UPDATE_TRANSLATION_ONLY = 0x10;
 constexpr int kPedNodes = 19;
@@ -144,7 +144,7 @@ bool IsCopy(CObject* o);  // one of the other game's things here
 
 // the host's mission objects go over as such (mission-objects), with their moves
 bool MissionObject(int handle) {
-    for (int i = 0; i < 75; ++i) {
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i) {
         uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8);
         if (Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 && Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == handle) return true;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
     }
@@ -250,7 +250,7 @@ void Scan() {
     // our side activity's objects (its mission script's list): the host's story mission's go with Objects.cpp
     std::vector<int32_t> activity;
     if (!(Net().IsHost() && HostReplicating()))
-        for (int i = 0; i < 75; ++i)
+        for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)
             if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3) activity.push_back(Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)));
 
     std::vector<std::pair<CObject*, Prop>> found;

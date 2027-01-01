@@ -95,12 +95,12 @@ bool IsValidModForVehicleCompat(uint32_t modelId, CVehicle* v) {
 
 void SetVehicleCreatedBy(CVehicle* v, uint8_t by) { CallMethod<0x6D5D70>(v, (int)by); }  // keeps CCarCtrl counters right
 
-// A script of this game holds the car: its mission's list (CTheScripts::MissionCleanUp, 75 x {type, handle}, 1 a car)
+// A script of this game holds the car: its mission's list (CTheScripts::MissionCleanUp, mission cleanup list, 1 a car)
 // or the car STORE_CAR_CHAR_IS_IN stored (CTheScripts::StoreVehicleIndex). Such a car stays a mission car here.
 bool ScriptHolds(CVehicle* v) {
     int h = GetVehicleRef(v);
     if (h == Ref<int32_t>(0xA447EC)) return true;
-    for (int i = 0; i < 75; ++i)
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)
         if (Ref<uint8_t>(game::ResolveKey(0xA90850) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8) + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 1 && Ref<int32_t>(game::ResolveKey(0xA90850) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8) + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == h) return true;
     return false;
 }

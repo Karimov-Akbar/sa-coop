@@ -28,7 +28,7 @@ namespace {
 using namespace game;
 using game::script::Cmd;
 
-constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {uint8 type, int32 handle}
+constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: mission cleanup list
 enum : uint8_t { REMOVE_GONE = 0, REMOVE_BROKE = 1 };
 
 struct NetObject {
@@ -330,7 +330,7 @@ void Announce(int h, CObject* o, bool scm = false) {
 void HostScan() {
     std::vector<int> handles;
     if (HostReplicating())
-        for (int i = 0; i < 75; ++i)
+        for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)
             if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3)  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
                 handles.push_back(Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)));
     // the cash bags Big Smoke's courier dropped (Courier.cpp): no mission's, the courier runs outside missions
@@ -1179,7 +1179,7 @@ uint16_t MissionObjectNetId(void* object) {
 void AnnounceScmObject(int handle) {
     game::CObject* o = game::GetObject(handle);
     if (!o || FindByObject(g_owned, o)) return;
-    for (int i = 0; i < 75; ++i)  // the mission's own (a bottle of "Nines and AKs" turned by SET_OBJECT_HEADING): HostScan's
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)  // the mission's own (a bottle of "Nines and AKs" turned by SET_OBJECT_HEADING): HostScan's
         if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 && Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == handle) return;
     Announce(handle, o, true);
 }

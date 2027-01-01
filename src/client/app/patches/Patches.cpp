@@ -965,16 +965,24 @@ std::string CodeAt(void* addr) {
                   (unsigned)((uintptr_t)addr - (uintptr_t)mod));
 }
 void ForgetProcObject(void* object, void* by) {
-    int kinds = std::min(game::Ref<int32_t>(game::ResolveKey(kProcObjMan) + 4), 128);
+    void* man = (void*)game::ResolveKey(kProcObjMan);
+    if (!man) return;
+    int surfaceOff = GAME_FIELD_OFFSET("ProcObjectMan_c", "m_procSurfaceInfos", 0x08);
+    int itemsOff = GAME_FIELD_OFFSET("ProcObjectMan_c", "m_entityItems", 0x2408);
+    int maxKinds = (itemsOff - surfaceOff) / GAME_CLASS_SIZE("ProcSurfaceInfo_c", 0x48);
+    int kinds = std::min(game::Field<int32_t>(man, GAME_FIELD_OFFSET("ProcObjectMan_c", "m_numProcSurfaceInfos", 0x04)), maxKinds);
     for (int i = 0; i < kinds; ++i) {
-        void* list = (void*)(game::ResolveKey(kProcObjMan) + 8 + (uintptr_t)i * 0x48 + 0x3C);  // ProcSurfaceInfo_c::m_Objects
-        for (void* item = game::Ref<void*>((uintptr_t)list); item; item = game::Field<void*>(item, 4)) {
-            if (game::Field<void*>(item, 8) != object) continue;  // ProcObjectListItem::m_Obj
+        void* list = (void*)((uint8_t*)man + surfaceOff + (uintptr_t)i * GAME_CLASS_SIZE("ProcSurfaceInfo_c", 0x48) + GAME_FIELD_OFFSET("ProcSurfaceInfo_c", "m_entityList", 0x3C));
+        for (void* item = game::Ref<void*>((uintptr_t)list + GAME_FIELD_OFFSET("List_c", "m_head", 0x00)); item; item = game::Field<void*>(item, GAME_FIELD_OFFSET("ListItem_c", "m_next", 4))) {
+            if (game::Field<void*>(item, GAME_FIELD_OFFSET("EntityItem_c", "pData", 0x08)) != object) continue;
             game::CallMethod<0x4A8E30>(list, item);                            // List_c::RemoveItem
-            game::CallMethod<0x4A8DF0>((void*)(game::ResolveKey(kProcObjMan) + 0x4C08), item);  // List_c::AddItem: the manager's free items
-            game::Field<void*>(item, 8) = nullptr;
+            game::CallMethod<0x4A8DF0>((void*)((uint8_t*)man + GAME_FIELD_OFFSET("ProcObjectMan_c", "m_entityPool", 0x4C08)), item);  // List_c::AddItem: the manager's free items
+            game::Field<void*>(item, GAME_FIELD_OFFSET("EntityItem_c", "pData", 0x08)) = nullptr;
             if (uint16_t& temps = game::Ref<uint16_t>(0xBB4A70); temps) --temps;  // CObject::nNoTempObjects: counted it
-            if (uint8_t& matrix = game::Field<uint8_t>(item, 0x10); matrix) --game::Ref<int32_t>(game::ResolveKey(kProcObjMan)), matrix = 0;
+            if (uint8_t& matrix = game::Field<uint8_t>(item, GAME_FIELD_OFFSET("EntityItem_c", "m_allocatedMatrix", 0x10)); matrix) {
+                --game::Field<int32_t>(man, GAME_FIELD_OFFSET("ProcObjectMan_c", "m_numAllocatedMatrices", 0x00));
+                matrix = 0;
+            }
             static int told = 0;
             if (told++ < 5)
                 LOGW("A procedural object (model %d) deleted by %s, not by its manager: off its list", game::Field<int16_t>(object, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)),
