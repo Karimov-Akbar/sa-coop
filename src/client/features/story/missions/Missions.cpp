@@ -780,7 +780,7 @@ struct PartnerEdit {
 std::vector<PartnerEdit> g_partnerEdits;
 
 int32_t ResolvedModel(int32_t m) {  // a script's object model below 0 is an index into CTheScripts::UsedObjectArray
-    return m < 0 && m > -395 ? Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)(-m) * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18)) : m;
+    return m < 0 && -m < game::UsedObjectCount() ? Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)(-m) * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18)) : m;
 }
 
 void SendMapEdit(const MapEdit& e) {

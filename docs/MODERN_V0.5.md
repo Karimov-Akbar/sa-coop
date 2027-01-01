@@ -19,6 +19,9 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
 - `CTheScripts::MissionCleanUp` holds 256 entries in v0.5.0 (PC: 75); cleanup scans use the layout-derived slot count.
 - `ProcObjectMan_c` limits changed (256 surface kinds, 8192 entity items); procedural-object list access uses layout
   field offsets/class sizes instead of 32-bit offsets.
+- v0.5.0 expands model/resource counts (`NUM_MODEL_INFOS` 32768, `NUM_RESOURCE_IDS_ALL` 51685) and
+  `UsedObjectArray` up to 4096; model/resource bounds and `NumberOfUsedObjects` use the v0.5.0 values via layout/symbol
+  lookup (stock legacy resource numbering is kept for cross-target save rooms).
 - `CTheScripts::ScriptSpace` is a pointer to `CTheScripts::ms_aPcScriptSpace` in v0.5.0. The catalog maps the legacy
   `0xA49960` key to `ms_aPcScriptSpace`, which is correct for the stock v1.0 `main.scm`. A modded `main.scm` that makes
   `FitScriptSpace` allocate a larger buffer is not supported by this target yet.
@@ -31,4 +34,5 @@ Supported build: sa_modern v0.5.0 Windows x64 release, executable SHA-256
 `tools/modern/audit.py` and `tools/modern/offline.py` report 0 errors for the v0.5.0 executable with the shipped
 layout/symbol files. The x64 test scenarios (smoke, feature-host, two-client, feature-paired, reconnect, save-load,
 cutscene-skin, mission-playthrough, fuzz seeds 1/2, cross-target) and legacy smoke/features are exercised against
-isolated game directories.
+isolated game directories, including a four-instance 2x2 windowed run (`feature-host`, `save-load`,
+`cutscene-skin`, `mission-playthrough`) with distinct `WindowRect` values and isolated user dirs; all passed.

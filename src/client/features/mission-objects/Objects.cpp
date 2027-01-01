@@ -580,7 +580,7 @@ void WatchHold() {
 // the fire button the same way and drops them, and the host's game carries the real ones under its copy of the toy. The
 // bomb stays the host's: the script blows up only the one its own magnet dropped.
 int UsedModel(const char* name) {  // a model of main.scm's list (CTheScripts::UsedObjectArray: name, index)
-    for (int i = 1; i < 395; ++i)
+    for (int i = 1, n = game::UsedObjectCount(); i < n; ++i)
         if (!_stricmp((const char*)(game::ResolveKey(0xA44B70) + (uintptr_t)i * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Name", 0x00)), name)) return Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)i * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18));
     return -1;
 }

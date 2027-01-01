@@ -84,9 +84,13 @@ void LoadAllRequestedModels(bool onlyPriority) { Call<0x40EA10>(onlyPriority); }
 // sa_modern exposes the tables and counts directly; the legacy code-byte probes (legacy low addresses) are not valid.
 static uintptr_t LoadStates() { return addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10); }
 uintptr_t ModelInfoTable() { return addr::ModelInfoPtrs; }
-int ModelCount() { return 20000; }
+int ModelCount() { return 32768; }         // sa_modern v0.5.0 NUM_MODEL_INFOS
 int IfpBase() { return 25575; }
-int ResourceCount() { return 26316; }
+int ResourceCount() { return 51685; }      // sa_modern v0.5.0 NUM_RESOURCE_IDS_ALL
+int UsedObjectCount() {
+    static uint16_t* count = reinterpret_cast<uint16_t*>(binding::Symbol("?NumberOfUsedObjects@CTheScripts@@2GA"));
+    return count ? (int)std::min<uint16_t>(*count, 4096) : 395;
+}
 uintptr_t AnimBlocksTable() { return ResolveKey(0xB5D4A0); }   // CAnimManager::ms_aAnimBlocks
 uintptr_t AnimationsTable() { return ResolveKey(0xB4EA40); }   // CAnimManager::ms_aAnimations
 bool ModelTablesKnown() { return true; }
@@ -115,6 +119,7 @@ uintptr_t ModelInfoTable() { return ImmAfter(0x4089CF, {0x8B, 0x1C, 0xB5}, addr:
 int ModelCount() { return Sane(ImmAfter(0x4089C6, {0x81, 0xFE}, 20000), 20000); }                     // cmp esi, models
 int IfpBase() { return Sane(ImmAfter(0x408A76, {0x81, 0xFE}, 25575), 25575); }                        // cmp esi, first IFP
 int ResourceCount() { return Sane(ImmAfter(0x408AAA, {0x81, 0xFE}, 26230), 26230) + 86; }              // cmp esi, first SCM
+int UsedObjectCount() { return 395; }
 uintptr_t AnimBlocksTable() { return ImmAfter(0x4D39A5, {0x2D}, 0xB5D4A0); }                         // sub eax, ms_aAnimBlocks
 uintptr_t AnimationsTable() { return ImmAfter(0x4CDE57, {0x8E, 0x04, 0xC5}, 0xB4EA40); }             // lea eax, [eax*8 + table]
 

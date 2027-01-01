@@ -701,7 +701,8 @@ uint8_t* StreamingInfoOf(int model);
 uintptr_t ModelInfoTable();  // CModelInfo::ms_modelInfoPtrs
 int ModelCount();            // model ids, the first txd's resource id (20000 in the game)
 int IfpBase();               // the first IFP's resource id (25575 in the game)
-int ResourceCount();         // all streamed resources (26316 in the game)
+int ResourceCount();         // all streamed resources (v0.5.0: 51685; legacy: 26316)
+int UsedObjectCount();       // CTheScripts::NumberOfUsedObjects (v0.5.0 up to 4096; legacy: 395)
 bool ModelTablesKnown();     // the code they are read from is the game's or corrected in place
 void* ModelInfoOf(int model);  // CModelInfo::GetModelInfo, null for none
 uintptr_t AnimBlocksTable();   // CAnimManager::ms_aAnimBlocks (0x20 bytes each)

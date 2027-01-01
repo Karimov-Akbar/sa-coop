@@ -89,6 +89,8 @@ def accept_device_selection():
 
 
 def kill_workspace_games():
+    if os.environ.get('COOP_TEST_PARALLEL') == '1':
+        return
     cmd = (
         "Get-Process gta_sa,coop-server -ErrorAction SilentlyContinue | "
         "Where-Object { $_.Path -like 'D:\\Temp\\GTA_SA_Experiments\\*' } | Stop-Process -Force"
