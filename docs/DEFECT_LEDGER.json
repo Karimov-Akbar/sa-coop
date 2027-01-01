@@ -204,6 +204,21 @@
       "problem": "Static analyzer flagged nullable CPed*/pool arrays/level indices/key capture index; guarded paths and array bounds.",
       "fix": "Null guards for Passenger/HookGangDriveByProcess/pool loops/Emotes pair spot/Radio nv; bounds guards for Minigames level arrays and ConnectMenu capture index.",
       "test": "clang-analyzer findings reviewed and guarded; affected targets built; feature-host, cutscene-skin and save-load pass"
+    },
+    {
+      "id": "DEEP-2027-01-02-012",
+      "class": "raw_field_offset",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp"
+      ],
+      "symbols": [
+        "CPedIntelligence::m_taskManager",
+        "CTaskManager::SetTask"
+      ],
+      "problem": "Swim-to-boat passenger entry passed (uint8_t*)mind + 4 as CTaskManager*; m_taskManager is at offset 8 on x86-64 (legacy 4), so CTaskManager::SetTask operated on the wrong fields.",
+      "fix": "Use game::TaskManagerOf(mind) (layout GAME_FIELD_OFFSET); added raw cast-pointer literal offset scanner in deep_audit.py with reviewed non-game exceptions.",
+      "test": "deep_audit.py raw_memory 0 errors; feature-host/paired-passenger paths pass"
     }
   ],
   "reviewed_exception_policy": {

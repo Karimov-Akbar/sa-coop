@@ -119,6 +119,22 @@ REVIEWED_CALLS = {
 REVIEWED_RAW_FIELD = {
     ('src/client/app/patches/Patches.cpp', '14'): 'nested GAME_FIELD_OFFSET fallback false positive; runtime offset comes from layout field',
 }
+REVIEWED_POINTER_LITERALS = {
+    ('src/client/features/story/contest/Contest.cpp', 711): 'script opcode parameter string layout (type byte + chars), script VM wire format',
+    ('src/client/features/story/mission-rules/MissionRules.cpp', 558): 'script opcode parameter string layout (type byte + chars)',
+    ('src/client/features/story/missions/Missions.cpp', 984): 'script opcode parameter string layout (8-byte static string +1)',
+    ('src/client/features/story/missions/Missions.cpp', 985): 'script opcode parameter string layout (16-byte static string +1)',
+    ('src/client/features/story/missions/Missions.cpp', 986): 'script opcode parameter string layout (length-prefixed string +2)',
+    ('src/client/features/story/missions/Missions.cpp', 2377): 'script label log offset +8 (CRunningScript::ScriptName via ScriptLabel elsewhere)',
+    ('src/client/features/story/missions/Missions.cpp', 3859): 'ScriptSpace upper-bound check for script IP',
+    ('src/client/features/story/missions/Missions.cpp', 7211): 'COOP_TESTBOT script array test layout offset',
+    ('src/client/features/story/missions/Missions.cpp', 7226): 'COOP_TESTBOT script test pointer check (+4 global-param test constant)',
+    ('src/client/entities/session/Flow.cpp', 1018): 'pointer arithmetic on string literal "BLOCK"+5, not game memory',
+    ('src/client/app/crash-handler/CrashHandler.cpp', 141): 'OS stack pointer bounded by base/limit',
+    ('src/client/app/patches/Patches.cpp', 932): 'ScriptSpace upper-bound check for script IP',
+    ('src/client/app/patches/Patches.cpp', 1271): 'script label log offset +8',
+    ('src/client/features/anims/Ifp.h', 30): 'IFP animation file record name at file offset +8',
+}
 REVIEWED_RAW_PLUS = {
     ('src/client/features/story/cutscene-partner/ScenePartner.cpp', 1444): 'position field(+0x30) inside 64-byte RwMatrix (RenderWare C struct, size fixed on both targets)',
     ('src/client/features/story/cutscene-partner/ScenePartner.cpp', 498): 'position field(+0x30) inside 64-byte RwMatrix',
@@ -836,6 +852,12 @@ def main() -> int:
                     add('raw_memory', 'reviewed', rel, no, f'raw +0x{m.group(1)}', reason=REVIEWED_RAW_PLUS[(rel, no)])
                 else:
                     add('raw_memory', 'error', rel, no, f'raw +0x{m.group(1)}: {line.strip()[:180]}')
+            if re.search(r'\(\s*(?:const\s+)?(?:uint8_t|char|void|unsigned char)\s*\*\s*\)\s*[^;\n]*?\+\s*(?:0x[0-9A-Fa-f]+|\d+)\b', line):
+                if (rel, no) in REVIEWED_POINTER_LITERALS:
+                    add('raw_memory', 'reviewed', rel, no, 'raw cast-pointer literal offset',
+                        reason=REVIEWED_POINTER_LITERALS[(rel, no)])
+                else:
+                    add('raw_memory', 'error', rel, no, f'raw cast-pointer literal offset: {line.strip()[:180]}')
     inventory['field_macros'] = len(re.findall(r'\bGAME_FIELD_OFFSET\s*\(', '\n'.join(texts.values())))
     inventory['class_macros'] = len(re.findall(r'\bGAME_CLASS_SIZE\s*\(', '\n'.join(texts.values())))
 

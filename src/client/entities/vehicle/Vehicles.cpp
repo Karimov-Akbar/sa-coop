@@ -127,6 +127,9 @@ void SetVehicleMatrix(CVehicle* v, const CVector& pos, const Quat& q) {
 // CAutomobile::Damage, CBike::m_nWheelStatus: the 32-bit layout's offsets, the running build's on x86-64 (0x5A0 is
 // CVehicle::pPassengers there: writing the owner's damage over it put the owner's pointer bytes into the copy's seats)
 int DamageManagerOffset() { return GAME_FIELD_OFFSET("CAutomobile", "Damage", 0x5A0); }
+int DamageEngineOffset() { return DamageManagerOffset() + GAME_FIELD_OFFSET("CDamageManager", "m_Engine", 4); }
+int DamageDoorOffset() { return DamageManagerOffset() + GAME_FIELD_OFFSET("CDamageManager", "m_Door", 9); }
+int DamagePanelsOffset() { return DamageManagerOffset() + GAME_FIELD_OFFSET("CDamageManager", "m_Panels", 20); }
 int BikeTyresOffset() { return GAME_FIELD_OFFSET("CBike", "m_nWheelStatus", 0x65C); }
 
 bool HasDamageManager(CVehicle* v) {  // CAutomobile and its subclasses
@@ -152,18 +155,22 @@ void SetupDamageAfterLoad(CVehicle* v) {  // of the exact class
 // lost since the last rebuild falls once; the ones lost before are only hidden: the spawn gives up with 150 temporary
 // objects about (CObject::nNoTempObjects).
 void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
-    uint8_t* dm = (uint8_t*)v + DamageManagerOffset() + 4;
+    const int base = DamageEngineOffset();
+    uint8_t* dm = (uint8_t*)v + base;
+    const int doorOff = DamageDoorOffset() - base, panelsOff = DamagePanelsOffset() - base;
     if (!memcmp(dm, damage, sizeof(damage))) return;
     uint8_t fresh[20];  // the new state with what the copy had lost already left on
     memcpy(fresh, damage, sizeof(fresh));
     for (int d = 0; d < 6; ++d)  // bonnet, boot, the four doors
-        if (dm[5 + d] == 4) fresh[5 + d] = 0;  // DAMSTATE_NOTPRESENT
+        if (doorOff >= 0 && doorOff + d < 20 && dm[doorOff + d] == 4) fresh[doorOff + d] = 0;  // DAMSTATE_NOTPRESENT
     uint32_t had, panels;
-    memcpy(&had, dm + 16, 4);
-    memcpy(&panels, fresh + 16, 4);
-    for (int p : {0, 1, 5, 6})  // the wings, the bumpers
-        if (((had >> 4 * p) & 0xF) == 3) panels &= ~(0xFu << 4 * p);  // DAMSTATE_OPENED_DAMAGED
-    memcpy(fresh + 16, &panels, 4);
+    if (panelsOff >= 0 && panelsOff + 4 <= 20) {
+        memcpy(&had, dm + panelsOff, 4);
+        memcpy(&panels, fresh + panelsOff, 4);
+        for (int p : {0, 1, 5, 6})  // the wings, the bumpers
+            if (((had >> 4 * p) & 0xF) == 3) panels &= ~(0xFu << 4 * p);  // DAMSTATE_OPENED_DAMAGED
+        memcpy(fresh + panelsOff, &panels, 4);
+    }
     CallMethod<0x6A3440>(v);  // CAutomobile::Fix
     memcpy(dm, fresh, sizeof(fresh));
     SetupDamageAfterLoad(v);
@@ -177,7 +184,7 @@ void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
 
 VehicleLook CaptureLook(CVehicle* v) {
     VehicleLook l;
-    if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + DamageManagerOffset() + 4, sizeof(l.damage));
+    if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + DamageEngineOffset(), sizeof(l.damage));
     if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy(l.bikeTyres, (uint8_t*)v + BikeTyresOffset(), 2);
     memcpy(l.colors, v->Colors(), 4);
     memcpy(l.upgrades, v->Upgrades(), sizeof(l.upgrades));

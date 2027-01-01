@@ -2686,7 +2686,7 @@ static bool SwimToSeat(CPlayerPed* me, CVehicle* v, int seat) {
     Call<0x64E740, CVector*>(&at, v, door);  // CCarEnterExit::GetPositionToOpenCarDoor
     Field<CVector>(swim, GAME_FIELD_OFFSET("CTaskSimpleSwim", "m_vecTargetPos", 0x14)) = at;          // CTaskSimpleSwim::m_vecPos
     Field<uint32_t>(swim, GAME_FIELD_OFFSET("CTaskSimpleSwim", "m_nSwimTimer", 0x58)) = 5000;       // CTaskSimpleSwim::m_nTimeStep
-    CallMethod<0x681AF0>((uint8_t*)mind + 4, task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
+    CallMethod<0x681AF0>(game::TaskManagerOf(mind), task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
     LOGI("G in water: swimming to door %d of model %d for seat %d", door, model, seat);
     return true;
 }
