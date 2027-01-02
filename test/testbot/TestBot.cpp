@@ -411,6 +411,9 @@ std::string StateJson() {
       << ",\"x\":" << x << ",\"y\":" << y << ",\"z\":" << z
       << ",\"model\":" << (p ? (int)p->ModelIndex() : 0)
       << ",\"emote_id\":" << (unsigned)anims::PlayingId()
+      << ",\"emote_stage\":" << anims::TestEmoteStage()
+      << ",\"emote_at\":" << anims::TestEmoteAt()
+      << ",\"emote_total\":" << anims::TestEmoteTotal()
       << ",\"health\":" << health << ",\"armour\":" << armour << ",\"heading\":" << heading
       << ",\"ped_state\":" << pedState << ",\"move_state\":" << moveState << ",\"area\":" << area
       << ",\"money\":" << money
@@ -973,7 +976,8 @@ std::string Exec(const std::string& raw) {
         std::string emote;
         if (!kv("emote", emote)) return ErrorJson("anims_play needs emote=");
         bool ok = ui::TestPlayEmote((uint16_t)Iarg(emote));
-        return std::string("{\"ok\":") + (ok ? "true" : "false") + "}";
+        std::string why = ok ? "" : anims::WhyNot();
+        return std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"why\":\"" + JsonEscape(why) + "\"}";
     }
     if (cmd == "skins_toggle") {
         bool handled = OnKeyDown(VK_F4, false);

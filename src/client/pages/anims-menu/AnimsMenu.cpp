@@ -118,7 +118,9 @@ bool TestPlayEmote(uint16_t emote) {
     const Emote* e = anims::Find(emote);
     if (!e) return false;
     std::string why;
-    return anims::Play(*e, why);
+    if (!anims::Play(*e, why)) return false;
+    SetAnimsMenuVisible(false);  // as PlayChosen does on the menu's Play button
+    return true;
 }
 
 void RenderAnimsMenu() {

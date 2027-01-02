@@ -111,7 +111,7 @@ void* FindTask(CPed* ped, int type) {
 // partial themselves (KO_*, KD_*: laid over the rest, not the upper body only).
 bool CurrentActivity(CPed* ped, Activity& out) {
     void* named = FindTask(ped, TASK_SIMPLE_NAMED_ANIM);
-    void* script = named ? Field<void*>(named, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_bIsFinished", 0x08)) : nullptr;  // CTaskSimpleAnim::m_pAnim, only compared
+    void* script = named ? Field<void*>(named, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_pAnim", 0x08)) : nullptr;  // CTaskSimpleAnim::m_pAnim, only compared
     // a knife's kill from behind, either side of it (KILL_KNIFE_PLAYER; KILL_KNIFE_PED_DAMAGE, _DIE): the copy did neither
     // by itself, the attacker's game decides it (Damage.cpp, #125)
     void* stealth = FindTask(ped, TASK_SIMPLE_STEALTH_KILL);

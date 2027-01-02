@@ -962,6 +962,8 @@ def main() -> int:
     layout_path = Path(args.game_dir) / 'coop' / 'layouts'
     layout_file = next(layout_path.glob('*.txt'), None) if layout_path.exists() else None
     layout_classes = {}
+    layout_fields = {}
+    layout_bases = {}
     if layout_file:
         for line in layout_file.read_text(encoding='utf-8', errors='ignore').splitlines():
             pp = line.split('\t')
@@ -970,6 +972,38 @@ def main() -> int:
                     layout_classes[pp[1]] = int(pp[2])
                 except ValueError:
                     pass
+            elif len(pp) == 4 and pp[0] == 'field':
+                layout_fields.setdefault(pp[1], {})[pp[2]] = int(pp[3])
+            elif len(pp) == 4 and pp[0] == 'base':
+                layout_bases.setdefault(pp[1], []).append((pp[2], int(pp[3])))
+    def find_layout_field(cls, member, depth=0):
+        if depth > 32 or cls not in layout_classes:
+            return None
+        if member in layout_fields.get(cls, {}):
+            return layout_fields[cls][member]
+        for b, bo in layout_bases.get(cls, []):
+            r = find_layout_field(b, member, depth + 1)
+            if r is not None:
+                return bo + r
+        return None
+    # Field type/name semantic guard: a pointer Field<> reading a boolean-named field means the wrong
+    # member name (resolved to a valid but wrong x64 offset) - the 2027-01-02 04:22 smoking-emote crash.
+    for f, text in texts.items():
+        rel = f'{Path(f).relative_to(ROOT).as_posix()}' if Path(f).is_relative_to(ROOT) else f
+        for no, line in enumerate(text.splitlines(), 1):
+            for m in re.finditer(r'GAME_FIELD_OFFSET\s*\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,', line):
+                cls, member = m.group(1), m.group(2)
+                pre = line[:m.start()]
+                tms = list(re.finditer(r'\bField\s*<([^>]+)>\s*\(', pre))
+                if not tms:
+                    continue
+                typ = tms[-1].group(1).strip()
+                is_bool_name = bool(re.match(r'^(?:m_b[A-Z]|b[A-Z]|b_|m_bool$)', member))
+                if not is_bool_name:
+                    continue
+                if '*' in typ or typ in ('float', 'double'):
+                    add('field_binding', 'error', rel, no,
+                        f'Field<{typ}> reads boolean-named field {cls}::{member} (x64 offset {find_layout_field(cls, member)}); likely wrong member name for the intended field: {line.strip()[:160]}')
     legacy_sizes = {0x38: ['CDummy/CEntity']}
     for f, text in texts.items():
         for m in re.finditer(r'GAME_CLASS_SIZE\s*\(\s*"([^"]+)"\s*,\s*(0x[0-9A-Fa-f]+|\d+)', text):
@@ -999,9 +1033,11 @@ def main() -> int:
     required_checks = [
         'gps_route_geometry', 'bike_anim_group_probe', 'tipped_bike_pickup_entry',
         'bike_anim_group_preserved', 'cheat_key_length_semantics', 'tag_state_sync_layout',
-        'remote_rocket_explosion_fire_abi',
+        'remote_rocket_explosion_fire_abi', 'emote_smoke_intro_to_main',
+        'emote_menu_started', 'emote_smoke_stop_cleanup',
     ]
-    required_commands = ['anim_probe', 'tip_vehicle', 'enter_driver', 'cheat_match', 'gps_route', 'tag_set', 'tag_send_state']
+    required_commands = ['anim_probe', 'tip_vehicle', 'enter_driver', 'cheat_match', 'gps_route', 'tag_set', 'tag_send_state',
+                         'anims_menu', 'anims_play']
     for cname in required_checks:
         if not re.search(r"check\(\s*['\"]" + re.escape(cname) + r"['\"]", testrun_txt):
             add('test_coverage', 'error', 'tools/modern/testrun.py', 1, f'required semantic regression check missing: {cname}')

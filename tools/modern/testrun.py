@@ -912,6 +912,34 @@ def run_feature_host(args):
               and cm3.get('ok') and cm3.get('id') == -1,
               {'exact': cm1, 'with_older_suffix': cm2, 'none': cm3})
 
+        # Animation menu Play regression: Smoke (201) has an intro (M_smk_in) -> main loop (M_smk_loop)
+        # -> out. The INTRO wait reads CTaskSimpleAnim::m_pAnim; a wrong member name (m_bIsFinished) resolved
+        # to the x64 bool offset 24 and crashed in anim::CurrentTime (read 0x38 / non-canonical).
+        c.send('pad_reset'); c.send('anims_menu emote=201', timeout=10.0)
+        c.wait_for(lambda s: s.get('anims_menu'), 'anims menu open for emote', timeout=7)
+        pre_emote = c.state()
+        ap = {}
+        for attempt in range(12):
+            ap = c.send('anims_play emote=201', timeout=10.0)
+            if ap.get('ok'):
+                break
+            time.sleep(0.35)
+        st_em = c.wait_for(lambda s: s.get('emote_id') == 201 and not s.get('anims_menu'), 'emote smoke started', timeout=10)
+        check('emote_menu_started', ap.get('ok') and st_em.get('emote_id') == 201 and not st_em.get('anims_menu')
+              and c.alive and not c.crash_new(), {'play': ap, 'emote': st_em.get('emote_id'), 'menu': st_em.get('anims_menu')})
+        st_em2 = c.wait_for(lambda s: s.get('emote_id') == 201 and s.get('emote_stage') == 3 and s.get('emote_total', 0) > 0.0,
+                            'emote smoke main loop', timeout=20)
+        move = math.hypot(st_em2.get('x', 0) - pre_emote.get('x', 0), st_em2.get('y', 0) - pre_emote.get('y', 0))
+        check('emote_smoke_intro_to_main',
+              st_em2.get('emote_id') == 201 and st_em2.get('emote_stage') == 3 and st_em2.get('emote_total', 0) > 0.0
+              and st_em2.get('emote_at', 0) > 0.0 and st_em2.get('health', 0) > 0.0 and move < 1.0
+              and c.alive and not c.crash_new(),
+              {'stage': st_em2.get('emote_stage'), 'at': st_em2.get('emote_at'), 'total': st_em2.get('emote_total'), 'move': round(move, 3)})
+        c.send('pad_set ButtonTriangle=255'); time.sleep(0.35); c.send('pad_clear')
+        st_em3 = c.wait_for(lambda s: s.get('emote_id') == 0, 'emote smoke stopped', timeout=12)
+        check('emote_smoke_stop_cleanup', st_em3.get('emote_id') == 0 and c.alive and not c.crash_new(),
+              {'emote': st_em3.get('emote_id'), 'health': st_em3.get('health')})
+
         gp = c.send('gps_route 2495 -1665 13.5 2400 -1620', timeout=15.0)
         check('gps_route_found', gp.get('ok') and gp.get('nodes', 0) >= 2, gp)
         first = gp.get('first') or [1e9, 1e9]

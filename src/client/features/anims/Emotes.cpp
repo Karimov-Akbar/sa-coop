@@ -692,7 +692,7 @@ void Update() {
             if (!t && NowMs() - g_run.sinceMs < 400) return;  // the script command's task comes with CJ's next events
             if (!t) return End(true, true);                   // a hit, a fall: the game's
             if (react) return StopByPlayer(me);
-            void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_bIsFinished", 0x08));  // CTaskSimpleAnim::m_pAnim
+            void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_pAnim", 0x08));  // CTaskSimpleAnim::m_pAnim
             if (a && anim::CurrentTime(a) >= anim::TotalTime(anim::Hierarchy(a)) - 0.02f) {
                 g_run.stage = Run::MAIN;
                 PlayStage(me, g_run.main, g_run.flags & LOOP, g_run.flags & HOLD);
@@ -714,7 +714,7 @@ void Update() {
                 bool done = g_run.total > 0 && g_run.at >= g_run.total - 0.15f;
                 return End(true, !done && NowMs() - g_run.sinceMs > 200);
             }
-            if (void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleRunNamedAnim", "m_pAnim", 0x08))) g_run.at = anim::CurrentTime(a), g_run.total = anim::TotalTime(anim::Hierarchy(a));
+            if (void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_pAnim", 0x08))) g_run.at = anim::CurrentTime(a), g_run.total = anim::TotalTime(anim::Hierarchy(a));
             // a gesture of the upper body goes on while CJ walks; the rest stop at the player's word (Lasting)
             if (react && !(g_run.flags & PART)) StopByPlayer(me);
             return;
@@ -1000,6 +1000,11 @@ const Emote* Find(uint16_t id) {
 }
 
 uint16_t PlayingId() { return g_run.stage == Run::OFF ? 0 : g_run.id; }
+#ifdef COOP_TESTBOT
+int TestEmoteStage() { return (int)g_run.stage; }
+float TestEmoteAt() { return g_run.at; }
+float TestEmoteTotal() { return g_run.total; }
+#endif
 
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
