@@ -125,4 +125,20 @@ Fixes:
   normalize perks, clamp weapon ammo. Valid/invalid profile apply tests preserve state.
 - **Players-menu money-gift wording** corrected from weapon text.
 
-Verification pending final full run after this second pass.
+Additional permanent regressions:
+- `feature-paired`: `partner_arrow_heading_sync`, `partner_arrow_map_formula`,
+  `money_sync_to_partner`, `money_gift_transfer`, `players_menu_gift_voice`,
+  `weapon_gift_transfer`, `weapon_gift_second_slot`, `weapon_gift_occupied_slot_return`,
+  `save_transfer_partner_tag_layout` (real host tag alpha 55 -> host snapshot -> server ->
+  partner world reload; directly covers the tag-from-host-save path).
+- `save-load`: `save_check_script_space_base`, `save_semantic_variant_load_accepted`,
+  `save_semantic_valid_load` (money 123456, tag alpha 55), `save_check_rejects_hostile_fields`
+  (8 hostile fields), `profile_capture_valid`, `profile_accepts_valid_variant`,
+  `profile_rejects_malformed` (7 malformed cases), `profile_state_preserved`.
+- Save format mutation sweep: 1,923 checksum-corrected mutations of all 28 blocks -> all 1,573
+  expected-reject cases rejected by `save::Check`; 335 accepted observations reviewed; valid
+  semantic variants loaded and verified in the game. Profile sweep: malformed cases rejected,
+  valid money variant applied with state preserved.
+- Builds: client64, client, client64_test, client_test, dist all warning-free; static gates all
+  green (deep_audit 0/0, audit 0/12, abi_audit 0/0, offline 0/0, fsd/i18n ok, layout contract
+  51/119); full runtime suite + fuzz-host seed 3 + launcher all PASS.

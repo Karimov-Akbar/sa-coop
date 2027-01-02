@@ -1270,6 +1270,36 @@ def run_feature_paired(args):
               {'explosions': len(ex_results), 'host_alive': host.alive, 'partner_alive': partner.alive,
                'host_ready': hs_after.get('player_ready'), 'partner_ready': ps_after.get('player_ready')})
 
+        # Host save transfer regression (tags from the host's world save to the partner): set a
+        # real host tag alpha, let the server ask the host for a fresh snapshot and have the partner
+        # leave/rejoin so it loads that save through C_WORLD_*/S_WORLD_* -> LoadHostWorld ->
+        # save::Check -> GenericLoad. The old TagDesc stride bug crashed the partner on this path.
+        host.send(f'tag_set 0 {ho[0]} 55')
+        htag = host.send('tag_get 0', timeout=5.0)
+        check('host_tag_state_for_save_transfer', htag.get('bound') and htag.get('alpha') == 55, htag)
+        partner.send('leave')
+        partner.wait_for(lambda s: not s.get('online') and not s.get('in_coop'), 'partner left before world reload', timeout=15)
+        time.sleep(0.8)
+        partner.send('join 127.0.0.1 7788')
+        partner.wait_for(lambda s: s.get('online') and s.get('in_coop'), 'partner rejoined for world transfer', timeout=60)
+        loaded_tag = None; pworld = None
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            if partner.crash_new() or not partner.alive:
+                break
+            pworld = partner.state()
+            if pworld.get('in_host_world') and pworld.get('in_shared_world'):
+                t0 = partner.send('tag_get 0', timeout=5.0)
+                if t0.get('bound') and t0.get('alpha') == 55:
+                    loaded_tag = t0
+                    break
+            time.sleep(0.5)
+        check('save_transfer_partner_tag_layout',
+              loaded_tag is not None and loaded_tag.get('alpha') == 55 and partner.alive and not partner.crash_new()
+              and host.alive and not host.crash_new(),
+              {'tag0': loaded_tag, 'host_tag': htag, 'phase': pworld.get('flow_phase') if pworld else None,
+               'partner_online': pworld.get('online') if pworld else None})
+
         final_h = host.state(); final_p = partner.state()
         report['final_host'] = final_h; report['final_partner'] = final_p
         check('pair_still_connected', final_h.get('peers', 0) >= 1 and final_p.get('peers', 0) >= 1 and final_h.get('online') and final_p.get('online'))

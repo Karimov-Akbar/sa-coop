@@ -82,3 +82,5 @@ Full evidence summary: [DEFECT_AUDIT.md](DEFECT_AUDIT.md).
 
 The 04:22 smoking-emote field-binding crash and its regression checks are recorded in
 [DEFECT_AUDIT.md](DEFECT_AUDIT.md) and [INCIDENT_2027-01-02.md](INCIDENT_2027-01-02.md).
+
+Code-first causal study and save/profile format decompositions: [CODE_FIRST_CAUSAL_STUDY.md](CODE_FIRST_CAUSAL_STUDY.md), [CODE_MAP.md](CODE_MAP.md), [SAVE_FORMAT.md](SAVE_FORMAT.md), [PROFILE_FORMAT.md](PROFILE_FORMAT.md).

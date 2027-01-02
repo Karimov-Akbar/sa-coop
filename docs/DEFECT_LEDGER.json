@@ -32,7 +32,7 @@
       "tools/i18n_check.py",
       "gta_toolkit/tools/check_layout_contract.py"
     ],
-    "causal_map": "tools/modern/causal_map.py -> docs/CODE_MAP.{json,md} (protocol handlers/writers, modules, hooks, TestBot commands, checks, save blocks)",
+    "causal_map": "tools/modern/causal_map.py -> docs/CODE_MAP.{json,md} (all protocol handlers/writers, modules, hooks, TestBot commands, checks, save blocks)",
     "save_format": "tools/modern/save_format.py -> docs/SAVE_FORMAT.{json,md} + boundary mutation generator",
     "profile_format": "tools/modern/profile_format.py -> docs/PROFILE_FORMAT.{json,md} + SCPF mutation generator"
   },
@@ -321,7 +321,7 @@
       "symbols": [],
       "problem": "CPickups::Load loads u16 CollectedPickUpIndex with no validation; later pickup collection writes aPickUpsCollected[CollectedPickUpIndex] (ring size 20) out of bounds.",
       "fix": "save::Check rejects CollectedPickUpIndex >=20 and hostile mutation; save_format decomposes all 28 blocks and mutates 1923 fields (1573 expected-reject rejected).",
-      "test": "save_check_rejects_hostile_fields collected_pickup_index rejected"
+      "test": "save_check_rejects_hostile_fields collected_pickup_index rejected; feature-paired save_transfer_partner_tag_layout passes real host tag alpha 55 through host snapshot -> server -> partner LoadHostWorld/save::Check/GenericLoad"
     },
     {
       "id": "DEEP-2027-01-02-019",
@@ -363,7 +363,7 @@
       "symbols": [],
       "problem": "ApplyProfile accepted profiles with weapon slot count >13, malformed side-progress counts, non-finite stat/clothes floats, and unknown body clothes keys (could leave malformed parsing/unbuildable look).",
       "fix": "ApplyProfile rejects n>13, bounds side counts via bool ReadSideProgress, checks finite stat/fat/muscle floats, sanitizes/validates clothes with TakeOffUnknownClothes, normalizes perk bools, clamps weapon ammo; profile_format decomposes SCPF and profile apply/capture tests cover valid/invalid variants and state preservation.",
-      "test": "profile_accepts_valid_variant money 777; profile_rejects_malformed all false; profile_state_preserved money 777"
+      "test": "profile_accepts_valid_variant money 777; profile_capture_valid; profile_rejects_malformed all false; profile_state_preserved money 777; feature-paired money_sync_to_partner/money_gift_transfer/weapon_gift* PASS"
     },
     {
       "id": "DEEP-2027-01-02-022",
@@ -400,7 +400,8 @@
       "a1b830e",
       "76443cb",
       "0791ade",
-      "083ba87"
+      "083ba87",
+      "db62cf5"
     ],
     "gta_toolkit": [
       "e3a9266",

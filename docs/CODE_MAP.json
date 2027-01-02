@@ -5856,6 +5856,8 @@
     "tag_layout_preconditions",
     "tag_state_sync_layout",
     "remote_rocket_explosion_fire_abi",
+    "host_tag_state_for_save_transfer",
+    "save_transfer_partner_tag_layout",
     "pair_still_connected",
     "initial_join",
     "leave_command",

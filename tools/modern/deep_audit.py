@@ -1040,6 +1040,7 @@ def main() -> int:
         'emote_menu_started', 'emote_smoke_stop_cleanup',
         'partner_arrow_heading_sync', 'partner_arrow_map_formula',
         'save_check_script_space_base', 'save_check_rejects_hostile_fields', 'save_semantic_valid_load',
+        'save_transfer_partner_tag_layout',
         'profile_accepts_valid_variant', 'profile_rejects_malformed', 'profile_state_preserved',
     ]
     required_commands = ['anim_probe', 'tip_vehicle', 'enter_driver', 'cheat_match', 'gps_route', 'tag_set', 'tag_send_state',
