@@ -956,6 +956,41 @@ def main() -> int:
                 add('raw_memory', 'review', rel, line,
                     f'fixed literal {m.group(1)} size {size}: {text[op:cl+1].strip()[:140]}')
 
+    # ------------------------------------------------------------------ legacy pool/class size literals
+    # Derive legacy!=x64 sizes from GAME_CLASS_SIZE fallbacks, plus CDummy/CEntity whose legacy size is 0x38
+    # (the actual bug fixed in WorldObjects.cpp) even if a future edit removes the macro.
+    layout_path = Path(args.game_dir) / 'coop' / 'layouts'
+    layout_file = next(layout_path.glob('*.txt'), None) if layout_path.exists() else None
+    layout_classes = {}
+    if layout_file:
+        for line in layout_file.read_text(encoding='utf-8', errors='ignore').splitlines():
+            pp = line.split('\t')
+            if len(pp) >= 3 and pp[0] == 'class':
+                try:
+                    layout_classes[pp[1]] = int(pp[2])
+                except ValueError:
+                    pass
+    legacy_sizes = {0x38: ['CDummy/CEntity']}
+    for f, text in texts.items():
+        for m in re.finditer(r'GAME_CLASS_SIZE\s*\(\s*"([^"]+)"\s*,\s*(0x[0-9A-Fa-f]+|\d+)', text):
+            cls, leg = m.group(1), int(m.group(2), 0)
+            x64 = layout_classes.get(cls)
+            if x64 is not None and x64 != leg:
+                legacy_sizes.setdefault(leg, []).append(cls)
+    for f, text in texts.items():
+        rel = f'{Path(f).relative_to(ROOT).as_posix()}' if Path(f).is_relative_to(ROOT) else f
+        for no, line in enumerate(text.splitlines(), 1):
+            if 'GAME_CLASS_SIZE' in line or 'GAME_FIELD_OFFSET' in line:
+                continue
+            if not re.search(r'(?i)pool|dummy|stride', line):
+                continue
+            for m in re.finditer(r'(?:%|/|\*)\s*(0x[0-9A-Fa-f]+|\d+)\b', line):
+                val = int(m.group(1), 0)
+                if val >= 16 and val in legacy_sizes:
+                    add('raw_memory', 'error', rel, no,
+                        f'legacy class/pool size 0x{val:X} in stride arithmetic ({legacy_sizes[val][:2]}): {line.strip()[:160]}')
+                    break
+
     # ------------------------------------------------------------------ regression-test coverage gate
     testrun_path = ROOT / 'tools/modern/testrun.py'
     testbot_path = ROOT / 'test/testbot/TestBot.cpp'
