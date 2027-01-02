@@ -10,8 +10,11 @@ Categories (generalized defect classes, not features):
                and return type compatibility
   raw_memory   raw Field offsets, raw +0x offsets and fixed-size memory copies/zeroes in active x64
                code; reviewed entries need an explicit allowlist reason
+  field_binding Field<T> type/name semantic mismatches against GAME_FIELD_OFFSET member names
+               (e.g. pointer/float Field reading a boolean-named field resolves to a wrong x64 offset)
   memory_safe  unbounded string operations and suspicious allocation/copy forms
   script_vm    hardcoded ScriptSpace offsets and script command opcodes in active x64 code
+  test_coverage required semantic regression checks and TestBot commands present in the tree
 
 Exit 0 means there are no unreviewed errors. `--json` writes the machine-readable ledger.
 """

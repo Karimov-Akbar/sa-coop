@@ -79,3 +79,6 @@ It must report 0 errors and 0 unreviewed findings alongside `audit.py`, `abi_aud
 `offline.py`, `fsd_check.py`, `i18n_check.py`, and the toolkit layout contract (51 classes/119 fields).
 
 Full evidence summary: [DEFECT_AUDIT.md](DEFECT_AUDIT.md).
+
+The 04:22 smoking-emote field-binding crash and its regression checks are recorded in
+[DEFECT_AUDIT.md](DEFECT_AUDIT.md) and [INCIDENT_2027-01-02.md](INCIDENT_2027-01-02.md).

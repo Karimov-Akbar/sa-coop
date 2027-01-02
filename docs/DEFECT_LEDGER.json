@@ -13,7 +13,8 @@
     "raw_memory": "raw Field offsets, raw +0x arithmetic, and class-sized fixed literal memcpy/memset/memmove",
     "memory_safe": "unbounded string operations and analyzer-detected null/dangling/overflow hazards",
     "script_vm": "ScriptSpace accesses (stock main.scm globals or bounds-validated dynamic offsets)",
-    "test_coverage": "required real-path semantic regression checks and TestBot commands"
+    "test_coverage": "required real-path semantic regression checks and TestBot commands",
+    "field_binding": "Field<T> type/name semantic binding: pointer/float Field reading a boolean-named GAME_FIELD_OFFSET member (resolves to a valid but wrong x64 field offset)"
   },
   "tools": {
     "deep_audit": "tools/modern/deep_audit.py (--json writes the machine-readable scan ledger)",
@@ -249,6 +250,28 @@
       "problem": "Dummy() validated CObject::m_pRelatedDummy against CPools::ms_pDummyPool with the legacy 0x38-byte slot stride; x86-64 CDummy/CEntity size is 88 (0x58), so validation rejected real dummies and Shared() map-object logic failed.",
       "fix": "Use GAME_CLASS_SIZE(\"CDummy\", 0x38) for stride; add CDummy 88, CEntity 88, CPlaceable 32 to layout contract (51 classes/119 fields).",
       "test": "deep_audit.py 0 errors; layout contract ok; feature-host PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-015",
+      "class": "field_binding",
+      "status": "fixed",
+      "files": [
+        "src/client/features/anims/Emotes.cpp",
+        "src/client/features/anims/Anims.cpp",
+        "src/client/features/anims/Emotes.h",
+        "src/client/pages/anims-menu/AnimsMenu.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/deep_audit.py",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [
+        "CTaskSimpleAnim::m_pAnim",
+        "CTaskSimpleAnim::m_bIsFinished",
+        "anim::CurrentTime"
+      ],
+      "problem": "The Smoke emote (id 201) crashed in game::anim::CurrentTime because GAME_FIELD_OFFSET(\"CTaskSimpleAnim\", \"m_bIsFinished\", 0x08) was meant to be m_pAnim (legacy 0x08, x64 0x10) but resolved the named boolean field m_bIsFinished at x64 offset 0x18 (24). Reading 8 bytes there produced a non-canonical pointer and CurrentTime read a+0x38. Same wrong member name existed in Anims.cpp CurrentActivity.",
+      "fix": "Use \"m_pAnim\" in Emotes INTRO/MAIN and Anims CurrentActivity (x64 16, legacy fallback 8); add field_binding guard to deep_audit.py; add TestBot emote stage probes and feature-host menu Play checks.",
+      "test": "Pre-fix testbot repro crashed at CurrentTime; post-fix feature-host emote_menu_started, emote_smoke_intro_to_main (stage 3, total 3.333, at>0, health/pos preserved) and emote_smoke_stop_cleanup PASS; full runtime suite PASS; deep_audit 0 errors"
     }
   ],
   "reviewed_exception_policy": {
@@ -270,7 +293,8 @@
       "3c56195",
       "a1b830e",
       "76443cb",
-      "0791ade"
+      "0791ade",
+      "083ba87"
     ],
     "gta_toolkit": [
       "e3a9266",
@@ -341,8 +365,8 @@
       "fuzz-host seed3"
     ],
     "active_v050_dll_sha256": {
-      "coop64.dll": "4114747edc3aa6d8797521aad8cdb09802ac2bc9d59156774dedb62b760e22d7",
-      "coop64_test.dll": "1596139158e77761a2ed82d81eb8b0afdb6f77d85d89fe0c41339c37ea6c40de"
+      "coop64.dll": "b4c960510b2e664d6adfb50bfa5b12f49786a14e881ade5a1d34d5fa47d5e9c8",
+      "coop64_test.dll": "9df7e1443efb4af4f82bac02fd0ece8427c812934d79fd7808c0480a58c0fd9e"
     },
     "no_stale_processes": true,
     "audit": {

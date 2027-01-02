@@ -18,6 +18,7 @@ rather than per-feature checks. Machine-readable records: `docs/DEFECT_LEDGER.js
 | C API signatures | non-decorated RenderWare/Vorbis/D3D9 functions from `c_api_signatures.json` | 54 signatures |
 | symbol/overload binding | named symbol existence, vtable slot symbol, wrong overload arguments | catches legacy two-arg `CKeyGen::GetKey` vs emitted one-arg |
 | layout fields/sizes/strides | `GAME_FIELD_OFFSET`/`GAME_CLASS_SIZE` resolution; raw Field/+0x; cast-pointer literal offsets; class-sized fixed literal memops | 1,498 layout macro references, 0 unresolved |
+| field binding | `field_binding`: pointer/float `Field<T>` reading a boolean-named (`m_bX`/`bX`) field whose lookup resolves to a valid but wrong x64 offset | 0 findings after fix (would catch both pre-fix `m_bIsFinished` sites) |
 | memory safety | all-src unbounded string scan; normal and class-sized memops; clang-analyzer null/bounds sweep | 0 unbounded calls; analyzer findings guarded |
 | script VM | ScriptSpace accesses (stock main.scm offsets or bounds-validated dynamic offsets) | 202 command ids, 37 reviewed offset sites, 0 unreviewed |
 | network/state surface | registered handlers inventory and protocol references | 107 registered handlers |
@@ -65,6 +66,14 @@ rather than per-feature checks. Machine-readable records: `docs/DEFECT_LEDGER.js
 12. **Null/bounds hardening** (`3c56195`): guards for `Passenger`, `HookGangDriveByProcess`,
     `Props::Scan` pool pointers, `Emotes::Key`, `Radio::DriverUpdate`, `Minigames::MoveGirl`
     level arrays and `ConnectMenuKey` capture index, from clang-analyzer findings.
+13. **Field-name semantic mismatch** (`083ba87`, 2027-01-02 04:22 smoking emote crash):
+    `GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_bIsFinished", 0x08)` was intended for
+    `CTaskSimpleAnim::m_pAnim` (legacy 0x08, x64 0x10). On x64 `RequiredFieldOffset` resolved the
+    named field `m_bIsFinished` at 0x18 and `Field<void*>` read 8 bytes there, yielding garbage;
+    `anim::CurrentTime` then read `a+0x38` and crashed. Fixed both `Emotes.cpp` INTRO/MAIN and the
+    latent `Anims.cpp::CurrentActivity` site; added `field_binding` static guard and permanent
+    menu-Play runtime checks (`emote_menu_started`, `emote_smoke_intro_to_main`,
+    `emote_smoke_stop_cleanup`). Full details: `INCIDENT_2027-01-02.md`.
 
 ## Verification (final active v0.5.0 build)
 
@@ -74,10 +83,11 @@ rather than per-feature checks. Machine-readable records: `docs/DEFECT_LEDGER.js
   (488 prologues decoded, 0 failures); `fsd_check.py`: ok; `i18n_check.py`: exit 0.
 - `check_layout_contract.py`: ok (51 classes, 119 fields).
 - Builds: client64, client, client64_test, client_test, dist all warning-free/BUILD OK.
-- Runtime scenario suite: smoke-host, feature-host, feature-paired, two-client, cutscene-skin,
-  save-load, mission-playthrough, reconnect, cross-target, legacy-smoke, legacy-features,
-  fuzz-host seed 3 all PASS; active v0.5.0 DLLs synced to all six dirs; no stale processes.
-- Active binaries: `coop64.dll` `4114747e...`, `coop64_test.dll` `15961391...`.
+- Runtime scenario suite: smoke-host, feature-host (incl. emote menu Play regression),
+  feature-paired, two-client, cutscene-skin, save-load, mission-playthrough, reconnect,
+  cross-target, legacy-smoke, legacy-features, fuzz-host seed 3 all PASS; launcher test PASS;
+  active v0.5.0 DLLs synced to all six dirs; no stale processes.
+- Active binaries: `coop64.dll` `b4c96051...`, `coop64_test.dll` `9df7e144...` (after `083ba87`).
 
 ## Residual risks / documented limits
 
