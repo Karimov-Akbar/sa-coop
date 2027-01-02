@@ -142,3 +142,5 @@ Additional permanent regressions:
 - Builds: client64, client, client64_test, client_test, dist all warning-free; static gates all
   green (deep_audit 0/0, audit 0/12, abi_audit 0/0, offline 0/0, fsd/i18n ok, layout contract
   51/119); full runtime suite + fuzz-host seed 3 + launcher all PASS.
+
+Final active binaries: `coop64.dll` `598aea89...`, `coop64_test.dll` `9231581a...` (synced to all six active v0.5.0 dirs; no stale processes).

@@ -401,12 +401,14 @@
       "76443cb",
       "0791ade",
       "083ba87",
-      "db62cf5"
+      "db62cf5",
+      "1ee6d5d"
     ],
     "gta_toolkit": [
       "e3a9266",
       "934c41a",
-      "cd610ea"
+      "cd610ea",
+      "842d9db"
     ]
   },
   "surface_inventory": {
@@ -472,13 +474,40 @@
       "fuzz-host seed3"
     ],
     "active_v050_dll_sha256": {
-      "coop64.dll": "b4c960510b2e664d6adfb50bfa5b12f49786a14e881ade5a1d34d5fa47d5e9c8",
-      "coop64_test.dll": "9df7e1443efb4af4f82bac02fd0ece8427c812934d79fd7808c0480a58c0fd9e"
+      "coop64.dll": "598aea896c4a6cd48616ca67f68cb1613dba2c370e8a5be9cadec21845c3ca90",
+      "coop64_test.dll": "9231581aed5c59a5c07108eb5106feed4ba8ff2d06261bfc9c3a6995a74563a6"
     },
     "no_stale_processes": true,
     "audit": {
       "errors": 0,
       "warnings": 12
+    },
+    "second_pass_runtime_checks": [
+      "partner_arrow_heading_sync",
+      "partner_arrow_map_formula",
+      "money_sync_to_partner",
+      "money_gift_transfer",
+      "players_menu_gift_voice",
+      "weapon_gift_transfer",
+      "weapon_gift_second_slot",
+      "weapon_gift_occupied_slot_return",
+      "save_transfer_partner_tag_layout",
+      "save_check_script_space_base",
+      "save_semantic_variant_load_accepted",
+      "save_semantic_valid_load",
+      "save_check_rejects_hostile_fields",
+      "profile_capture_valid",
+      "profile_accepts_valid_variant",
+      "profile_rejects_malformed",
+      "profile_state_preserved"
+    ],
+    "save_mutation_sweep": {
+      "blocks": 28,
+      "fields": 1319,
+      "total": 1923,
+      "expected_reject_rejected": 1573,
+      "accepted_observed": 335,
+      "accepted_reviewed": true
     }
   }
 }
