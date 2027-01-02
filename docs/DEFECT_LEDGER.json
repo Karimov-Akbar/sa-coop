@@ -264,5 +264,90 @@
     "clang-analyzer is an offline diagnostic sweep, not part of the 1-second deep_audit default gate; remaining analyzer warnings are reviewed style/false-positive paths recorded in scratch/tidy_analyzer.txt.",
     "Ten partial and two gap catalog mechanics remain v0.4.0-audit findings to re-verify on v0.5.0.",
     "Modded main.scm FitScriptSpace resize remains unsupported by the ScriptSpace catalog mapping."
-  ]
+  ],
+  "commits": {
+    "sa_coop": [
+      "3c56195",
+      "a1b830e",
+      "76443cb",
+      "0791ade"
+    ],
+    "gta_toolkit": [
+      "e3a9266",
+      "934c41a",
+      "cd610ea"
+    ]
+  },
+  "surface_inventory": {
+    "files": 155,
+    "catalog_entries": 717,
+    "hooks": 215,
+    "vtable_hooks": 5,
+    "calls": 677,
+    "symbol_references": 83,
+    "network_handlers": 107,
+    "script_command_ids": 202,
+    "field_macros": 1498,
+    "catalog_in_executable": 488
+  },
+  "verification": {
+    "abi_audit": {
+      "errors": 0,
+      "warnings": 0,
+      "sensitive_symbols": 20,
+      "reviewed_hooks": 11
+    },
+    "deep_audit": {
+      "errors": 0,
+      "unreviewed": 0,
+      "hooks_ok": 212,
+      "vtable_ok": 5,
+      "calls_ok": 674,
+      "reviewed_raw": 29,
+      "reviewed_script": 37
+    },
+    "offline": {
+      "errors": 0,
+      "warnings": 0,
+      "missing": 0,
+      "prologues_decoded": 488
+    },
+    "fsd_check": "ok",
+    "i18n_check": "exit 0",
+    "layout_contract": {
+      "ok": true,
+      "classes": 51,
+      "fields": 119
+    },
+    "builds": [
+      "client64",
+      "client",
+      "client64_test",
+      "client_test",
+      "dist"
+    ],
+    "runtime_scenarios_pass": [
+      "smoke-host",
+      "feature-host",
+      "feature-paired",
+      "two-client",
+      "cutscene-skin",
+      "save-load",
+      "mission-playthrough",
+      "reconnect",
+      "cross-target",
+      "legacy-smoke",
+      "legacy-features",
+      "fuzz-host seed3"
+    ],
+    "active_v050_dll_sha256": {
+      "coop64.dll": "4114747edc3aa6d8797521aad8cdb09802ac2bc9d59156774dedb62b760e22d7",
+      "coop64_test.dll": "1596139158e77761a2ed82d81eb8b0afdb6f77d85d89fe0c41339c37ea6c40de"
+    },
+    "no_stale_processes": true,
+    "audit": {
+      "errors": 0,
+      "warnings": 12
+    }
+  }
 }

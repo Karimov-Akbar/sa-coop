@@ -77,3 +77,5 @@ records the defects found/fixed in this pass and the explicit reviewed exception
 
 It must report 0 errors and 0 unreviewed findings alongside `audit.py`, `abi_audit.py`,
 `offline.py`, `fsd_check.py`, `i18n_check.py`, and the toolkit layout contract (51 classes/119 fields).
+
+Full evidence summary: [DEFECT_AUDIT.md](DEFECT_AUDIT.md).

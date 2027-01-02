@@ -68,43 +68,43 @@ REVIEWED_FIXED_MEMORY = {
 # ScriptSpace accesses: stock main.scm offsets or bounds-validated dynamic offsets (modded main.scm resize
 # is explicitly unsupported in docs/MODERN_V0.5.md).
 REVIEWED_SCRIPT_VM = {
-    ('src/client/app/core/Core.cpp', 483): 'generic script-global accessor; offset supplied and bounds-checked by callers',
-    ('src/client/app/patches/Patches.cpp', 932): 'bounds check limiting script IP to 200000+69000 bytes of ScriptSpace',
-    ('src/client/entities/player/Players.cpp', 990): 'stock main.scm $PLAYER_ACTOR variable at fixed offset 12; stock script layout assumption',
-    ('src/client/features/anims/Anims.cpp', 583): 'generic script-global lambda; offset supplied by caller',
-    ('src/client/features/host-vars/HostVars.cpp', 41): 'generic HostVars accessor; offset supplied by protocol/scripts',
-    ('src/client/features/progress/Progress.cpp', 283): 'generic script-global accessor by variable number',
-    ('src/client/features/property/Property.cpp', 42): 'generic script-global accessor; offset supplied by caller',
-    ('src/client/features/property/Property.cpp', 43): 'generic script-float accessor; offset supplied by caller',
-    ('src/client/features/story/contest/Contest.cpp', 55): 'generic script-global accessor; offset supplied by caller',
-    ('src/client/features/story/courier/Courier.cpp', 111): 'stock main.scm courier bag globals; stock script layout assumption',
-    ('src/client/features/story/exports/Exports.cpp', 59): 'generic script-global accessor by variable number',
-    ('src/client/features/story/exports/Exports.cpp', 119): 'stock main.scm export mission idle/redraw IP comparison; stock script layout assumption',
-    ('src/client/features/story/jobs/Jobs.cpp', 305): 'generic script-global accessor; offset supplied by caller',
-    ('src/client/features/story/minigames/Minigames.cpp', 58): 'generic script-global accessor; offset supplied by caller',
-    ('src/client/features/story/minigames/Minigames.cpp', 657): 'stock main.scm dance minigame camera globals; stock script layout assumption',
-    ('src/client/features/story/mission-rules/MissionRules.cpp', 45): 'stock main.scm $PLAYER_ACTOR variable at offset 12',
-    ('src/client/features/story/mission-rules/MissionRules.cpp', 776): 'mission block offset relative to ScriptSpace; mission start/size from stock main.scm',
-    ('src/client/features/story/missions/Missions.cpp', 231): 'stock script variable offset read from main.scm; stock layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 638): 'script IP range check against kMainScriptSize (loaded main.scm bounds)',
-    ('src/client/features/story/missions/Missions.cpp', 875): 'stock main.scm $PLAYER_ACTOR variable at offset 12',
-    ('src/client/features/story/missions/Missions.cpp', 1926): 'stock main.scm noise global offset; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 2212): 'stock main.scm gym menu counter variable offset; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 2224): 'stock main.scm shared mission-block offset; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 2457): 'script parameter-derived offset for ANNOUNCE_SCM_OBJECT; checked by script bounds in caller',
-    ('src/client/features/story/missions/Missions.cpp', 2512): 'stock main.scm noise global offset; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 3300): 'mission script pointer within chalked ScriptSpace; offset from script PC',
-    ('src/client/features/story/missions/Missions.cpp', 3303): 'script global offset derived from script data; stock layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 3583): 'script IP range check against kScriptSpaceSize (stock main.scm bound)',
-    ('src/client/features/story/missions/Missions.cpp', 3657): 'stock main.scm shared mission-block offset; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 3675): 'stock main.scm script offsets 1636/104; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 3859): 'script IP range check limiting to 200000+69000 bytes of ScriptSpace',
-    ('src/client/features/story/missions/Missions.cpp', 5561): 'script variable sync bounds-checked against kMainScriptSize (inVars)',
-    ('src/client/features/story/missions/Missions.cpp', 5590): 'script variable write guarded by inVars(off) bounds check',
-    ('src/client/features/story/missions/Missions.cpp', 5678): 'stock main.scm airport gate global; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 5989): 'stock main.scm script variable 728; stock script layout assumption',
-    ('src/client/features/story/missions/Missions.cpp', 6915): 'stock main.scm airport gate global; stock script layout assumption',
-    ('src/client/shared/game/Script.cpp', 112): 'generic script variable address resolution for type 0x02; caller bounds checked',
+    ('src/client/app/core/Core.cpp', 'return game::Ref<int32_t>(game::addr::ScriptSpace + (uintptr_t)off) != 0;'): 'generic script-global accessor; offset supplied and bounds-checked by callers',
+    ('src/client/app/patches/Patches.cpp', 'if (ip < (uint8_t*)game::addr::ScriptSpace || ip >= (uint8_t*)game::addr::ScriptSpace + 200000 + 69000)'): 'bounds check limiting script IP to 200000+69000 bytes of ScriptSpace',
+    ('src/client/entities/player/Players.cpp', '(!g_loadKept && (GetPedRef(self) == Ref<int32_t>(addr::ScriptSpace + 12) || g_loadSeen >= g_loadCount));'): 'stock main.scm $PLAYER_ACTOR variable at fixed offset 12; stock script layout assumption',
+    ('src/client/features/anims/Anims.cpp', 'auto global = [](int at) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)at); };'): 'generic script-global lambda; offset supplied by caller',
+    ('src/client/features/host-vars/HostVars.cpp', 'int32_t& Var(uint16_t off) { return Ref<int32_t>(addr::ScriptSpace + off); }'): 'generic HostVars accessor; offset supplied by protocol/scripts',
+    ('src/client/features/progress/Progress.cpp', 'int32_t& Global(uint16_t n) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)n * 4); }'): 'generic script-global accessor by variable number',
+    ('src/client/features/property/Property.cpp', 'float GlobalF(int offset) { return Ref<float>(addr::ScriptSpace + offset); }'): 'generic script-float accessor; offset supplied by caller',
+    ('src/client/features/property/Property.cpp', 'int32_t& Global(int offset) { return Ref<int32_t>(addr::ScriptSpace + offset); }'): 'generic script-global accessor; offset supplied by caller',
+    ('src/client/features/story/contest/Contest.cpp', 'int32_t Global(uint32_t off) { return Ref<int32_t>(addr::ScriptSpace + off); }'): 'generic script-global accessor; offset supplied by caller',
+    ('src/client/features/story/courier/Courier.cpp', 'int h = Ref<int32_t>(addr::ScriptSpace + kBags + (uintptr_t)i * 4);'): 'stock main.scm courier bag globals; stock script layout assumption',
+    ('src/client/features/story/exports/Exports.cpp', 'if (ip == (uint8_t*)(addr::ScriptSpace + kIdleIp) && !Local(s, kMode) && !Local(s, kStep)) ip = (uint8_t*)(addr::ScriptSpace + kRedrawIp);'): 'stock main.scm export mission idle/redraw IP comparison; stock script layout assumption',
+    ('src/client/features/story/exports/Exports.cpp', 'int32_t& Global(uint16_t n) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)n * 4); }'): 'generic script-global accessor by variable number',
+    ('src/client/features/story/jobs/Jobs.cpp', 'int32_t& Global(uint32_t offset) { return Ref<int32_t>(addr::ScriptSpace + offset); }'): 'generic script-global accessor; offset supplied by caller',
+    ('src/client/features/story/minigames/Minigames.cpp', 'for (int i = 0; i < kDanceCamFloats; ++i) w.F32(Ref<float>(addr::ScriptSpace + kDanceCams + i * 4));'): 'stock main.scm dance minigame camera globals; stock script layout assumption',
+    ('src/client/features/story/minigames/Minigames.cpp', 'int32_t& Var(uint32_t off) { return Ref<int32_t>(addr::ScriptSpace + off); }'): 'generic script-global accessor; offset supplied by caller',
+    ('src/client/features/story/mission-rules/MissionRules.cpp', 'int32_t& Actor() { return Ref<int32_t>(addr::ScriptSpace + 12); }'): 'stock main.scm $PLAYER_ACTOR variable at offset 12',
+    ('src/client/features/story/mission-rules/MissionRules.cpp', 'uint16_t there = Ref<uint16_t>(addr::ScriptSpace + (kMissionBlock - 0xA49960) + s.at - s.start) & 0x7FFF;'): 'mission block offset relative to ScriptSpace; mission start/size from stock main.scm',
+    ('src/client/features/story/missions/Missions.cpp', '!spaceTold && (ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + kScriptSpaceSize)) {'): 'script IP range check against kScriptSpaceSize (stock main.scm bound)',
+    ('src/client/features/story/missions/Missions.cpp', 'AnnounceScmObject(Ref<int32_t>(addr::ScriptSpace + *(const uint16_t*)(ip + 3)));'): 'script parameter-derived offset for ANNOUNCE_SCM_OBJECT; checked by script bounds in caller',
+    ('src/client/features/story/missions/Missions.cpp', 'Ref<int32_t>(addr::ScriptSpace + (uintptr_t)Ref<int32_t>(0xA476AC)) = 0;'): 'stock script variable offset read from main.scm; stock layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'Ref<int32_t>(addr::ScriptSpace + 1636) = 0, Ref<int32_t>(addr::ScriptSpace + 104) = 1;'): 'stock main.scm script offsets 1636/104; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'Ref<int32_t>(addr::ScriptSpace + 728) = 1;'): 'stock main.scm script variable 728; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'Ref<int32_t>(addr::ScriptSpace + kAirportGateOpen) = 1, g_gateOpenSet = true;'): 'stock main.scm airport gate global; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'Ref<int32_t>(addr::ScriptSpace + kNoiseVar) = 100;'): 'stock main.scm noise global offset; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'Ref<int32_t>(addr::ScriptSpace + kNoiseVar) = v;'): 'stock main.scm noise global offset; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'auto var = [&](uint32_t off) { w.I32(off && off + 4 <= (uint32_t)Ref<int32_t>(kMainScriptSize) ? Ref<int32_t>(addr::ScriptSpace + off) : 0); };'): 'script variable sync bounds-checked against kMainScriptSize (inVars)',
+    ('src/client/features/story/missions/Missions.cpp', 'const uint8_t* ip = (const uint8_t*)addr::ScriptSpace + at;'): 'mission script pointer within chalked ScriptSpace; offset from script PC',
+    ('src/client/features/story/missions/Missions.cpp', 'if (g_gateOpenSet) Ref<int32_t>(addr::ScriptSpace + kAirportGateOpen) = 0, g_gateOpenSet = false;'): 'stock main.scm airport gate global; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'if (inVars(off)) Ref<int32_t>(addr::ScriptSpace + off) = v;'): 'script variable write guarded by inVars(off) bounds check',
+    ('src/client/features/story/missions/Missions.cpp', 'if (ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + 200000 + 69000) return;'): 'script IP range check limiting to 200000+69000 bytes of ScriptSpace',
+    ('src/client/features/story/missions/Missions.cpp', 'if (ip == (uint8_t*)(addr::ScriptSpace + (0xA7A6A0 - 0xA49960))) {'): 'stock main.scm shared mission-block offset; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'if (op != 0x010F || (uintptr_t)ip != (uintptr_t)(addr::ScriptSpace + (0xA7A6A0 - 0xA49960) + kTorenoStars) || _strnicmp(ScriptLabel(script), "driv3", 8) ||'): 'stock main.scm shared mission-block offset; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'int32_t cj = Ref<int32_t>(addr::ScriptSpace + 12);'): 'stock main.scm $PLAYER_ACTOR variable at offset 12',
+    ('src/client/features/story/missions/Missions.cpp', 'int32_t v = Ref<int32_t>(addr::ScriptSpace + f[0]);'): 'script global offset derived from script data; stock layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'int32_t& frames = Ref<int32_t>(addr::ScriptSpace + kGymMenuFrames);'): 'stock main.scm gym menu counter variable offset; stock script layout assumption',
+    ('src/client/features/story/missions/Missions.cpp', 'return ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + Ref<int32_t>(kMainScriptSize);'): 'script IP range check against kMainScriptSize (loaded main.scm bounds)',
+    ('src/client/shared/game/Script.cpp', 'if (a[0] == 0x02) return (int32_t*)(addr::ScriptSpace + n);'): 'generic script variable address resolution for type 0x02; caller bounds checked',
 }
 REVIEWED_CALLS = {
     0x64E740: 'static CVector return: raw out pointer in RCX (hidden return buffer), legacy-verified',
@@ -991,12 +991,49 @@ def main() -> int:
         for no, line in enumerate(text.splitlines(), 1):
             if not re.search(r'\bScriptSpace\s*\+', line):
                 continue
-            key = (rel, no)
+            key = (rel, line.strip())
             if key in REVIEWED_SCRIPT_VM:
                 add('script_vm', 'reviewed', rel, no, 'ScriptSpace access reviewed',
                     reason=REVIEWED_SCRIPT_VM[key])
             else:
                 add('script_vm', 'review', rel, no, f'raw ScriptSpace offset: {line.strip()[:180]}')
+
+    # ------------------------------------------------------------------ full surface inventory (machine-readable)
+    def relpath(f):
+        return Path(f).relative_to(ROOT).as_posix() if Path(f).is_relative_to(ROOT) else f
+    surface = {
+        'hooks': [{k: (relpath(v) if k == 'file' else v) for k, v in site.items() if k != 'args'}
+                  for site in hook_sites],
+        'vtable_hooks': [],
+        'calls': [{'file': relpath(f), 'line': line, 'helper': helper, 'key': f'0x{key:08X}',
+                   'symbol': CATALOG.get(key), 'return_type': ret_txt, 'arg_count': len(call_args)}
+                  for f, line, helper, key, ret_txt, call_args in calls],
+        'symbol_references': [],
+        'network_handlers': [],
+        'script_command_ids': sorted({int(m.group(1), 16) for f, text in texts.items()
+                                      for m in re.finditer(r'\bCmd\s*\(\s*0x([0-9A-Fa-f]+)', text)}),
+    }
+    for f, text in texts.items():
+        rel = relpath(f)
+        for no, line in enumerate(text.splitlines(), 1):
+            for m in re.finditer(r'binding::Symbol\s*\(\s*"([^"]+)"\s*\)', line):
+                surface['symbol_references'].append({'file': rel, 'line': no, 'symbol': m.group(1)})
+            for m in re.finditer(r'\.SetHandler\s*\(\s*proto::(\w+)', line):
+                surface['network_handlers'].append({'file': rel, 'line': no, 'message': m.group(1)})
+        # vtable sites were parsed without storing all; re-scan cheaply for the inventory
+    for f, text in texts.items():
+        rel = relpath(f)
+        for m in re.finditer(r'mem::SwapVTableKey\s*\(', text):
+            op = text.find('(', m.start()); cl = balanced(text, op, '(', ')')
+            if cl < 0:
+                continue
+            cargs = split_args(text[op + 1:cl])
+            key = int(re.fullmatch(r'0x([0-9A-Fa-f]+)', cargs[0].strip()).group(1), 16) if cargs and re.fullmatch(r'0x([0-9A-Fa-f]+)', cargs[0].strip()) else None
+            idx = int(cargs[1].strip()) if len(cargs) > 1 and re.fullmatch(r'[0-9]+', cargs[1].strip()) else None
+            det = next((dm.group(1) for a in cargs[2:] for dm in [re.search(r'&\s*(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)', a)] if dm and not dm.group(1).startswith('g_')), None)
+            surface['vtable_hooks'].append({'file': rel, 'line': text.count('\n', 0, m.start()) + 1,
+                                            'key': f'0x{key:08X}' if key else None, 'index': idx,
+                                            'symbol': CATALOG.get(key) if key else None, 'detour': det})
 
     # ------------------------------------------------------------------ whole-tree unbounded string check
     all_src_files = []
@@ -1033,6 +1070,7 @@ def main() -> int:
         'finding_count': len(findings),
         'error_count': len(errors),
         'findings': findings,
+        'surface_inventory': surface,
     }
     if args.json_out:
         Path(args.json_out).parent.mkdir(parents=True, exist_ok=True)
