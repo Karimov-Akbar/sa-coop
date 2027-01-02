@@ -47,7 +47,7 @@ bool OtherPlayerInside(const CVector& at);
 
 int LocalWantedLevel() {
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? Field<int32_t>(wanted, 0x2C) : 0;
+    return wanted ? Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;
 }
 
 void UpdateSuppression() {
@@ -65,7 +65,7 @@ void UpdateSuppression() {
             // around its player. Both CJs on Zero's roof, the partner's toy had none of its own and none of the host's
             // (31.10).
             CVector ours = me->GetPosition(), theirs = src->state.pos;
-            if (CVehicle* toy = PlayerInfos()[0].remoteVehicle) ours = toy->GetPosition();
+            if (CVehicle* toy = PlayerInfos()[0].RemoteVehicle()) ours = toy->GetPosition();
             if (CVehicle* t = RemoteToy(*src)) theirs = t->GetPosition();
             return src->state.area == game::PlayerArea(me) && (theirs - ours).Length2D() < limit;
         };
@@ -97,7 +97,7 @@ void UpdateSuppression() {
     // a game's start (and of a respawn) fill them at once, but they place people 10 m away in view and park cars next to
     // the player ("NPCs and cars pop up in front of me"): only behind a dark screen.
     // Not indoors: the countdown filled the house of "Home Invasion" with people behind its fades.
-    if (g_suppress && !want && Ref<float>(addr::TheCamera + 0xBFC) > 200.0f &&  // CCamera's fade alpha
+    if (g_suppress && !want && Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC)) > 200.0f &&  // CCamera's fade alpha
         core::IsPlayerReady() && FindPlayerPed(0)->AreaCode() == 0) {
         Ref<uint8_t>(0xC0EC23) = 2;  // CPopulation::m_CountDownToPedsAtStart
         Ref<uint8_t>(0x9690C0) = 2;  // CCarCtrl::CountDownToCarsAtStart
@@ -215,6 +215,23 @@ PossiblyRemoveFn g_origPossiblyRemove = nullptr;
 void __cdecl HookPossiblyRemoveVehicle(CVehicle* v) {
     // kept for the other player while this game has ground under it (see HookManagePed), then given to it; a wreck
     // goes as usual (kept, they filled the vehicle pool around two players)
+    if (!v || !IsVehicleValid(v)) {
+        LOGW("PossiblyRemoveVehicle called on an invalid vehicle %p: skipped", (void*)v);
+        return;
+    }
+    {
+        CPed* d = v->Driver();
+        bool bad = d && !IsPedValid(d);
+        for (int i = 0; i < 8; ++i) {
+            CPed* p = v->Passengers()[i];
+            if (p && !IsPedValid(p)) bad = true;
+        }
+        if (bad) {
+            LOGW("PossiblyRemoveVehicle: vehicle %p model %d handle %d has invalid occupant pointers (driver %p passengers %p %p): skipped",
+                 (void*)v, (int)v->ModelIndex(), GetVehicleRef(v), (void*)d, (void*)v->Passengers()[0], (void*)v->Passengers()[1]);
+            return;
+        }
+    }
     uint8_t who = 0;
     if (Net().Online() && v && v->Status() != 5 /* STATUS_WRECKED */)
         if (const CVector* r = NearestRemote(v->GetPosition(), 140.0f, v->AreaCode(), &who)) {
@@ -361,7 +378,7 @@ CarGenBlockageFn g_origCarGenBlockage = nullptr;
 bool __fastcall HookCarGenBlockage(void* gen, void* edx, int model) {
     if (g_origCarGenBlockage(gen, edx, model)) return true;
     if (!Net().Online() || !core::IsPlayerReady()) return false;
-    CVector at{Field<int16_t>(gen, 0x04) / 8.0f, Field<int16_t>(gen, 0x06) / 8.0f, Field<int16_t>(gen, 0x08) / 8.0f};  // CompressedLargeVector
+    CVector at{Field<int16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "nX", 0x04)) / 8.0f, Field<int16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "nY", 0x06)) / 8.0f, Field<int16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "nZ", 0x08)) / 8.0f};  // CompressedLargeVector
     if (!NearestRemote(at, 20.0f, 0) && !SeenByOther(at, 90.0f)) return false;
     static uint64_t toldMs = 0;
     if (NowMs() - toldMs > 30000) toldMs = NowMs(), LOGI("A car generator's car (model %d) waits: the other player is by its spot or sees it", model);
@@ -379,10 +396,38 @@ class Population : public Module {
 public:
     const char* Name() const override { return "Population"; }
     void OnInstallHooks() override {
+#ifdef _WIN64
+        // In sa_modern InteriorGroup_c::Update calls the split SetupHousePeds / SetupShopPeds functions directly;
+        // hook both calls with the two legacy detours chained.
+        for (const char* setup : {"?SetupHousePeds@InteriorGroup_c@@AEAAXXZ", "?SetupShopPeds@InteriorGroup_c@@AEAAXXZ"}) {
+            mem::RedirectCallInShift<&HookSetupInteriorPeds>("?Update@InteriorGroup_c@@QEAAXXZ", setup, 0,
+                                                             &g_origSetupInteriorPeds,
+                                                             "InteriorGroup_c::Update -> SetupPeds (inside)");
+            mem::RedirectCallInShift<&HookSetupPeds>("?Update@InteriorGroup_c@@QEAAXXZ", setup, 0, &g_origSetupPeds,
+                                                     "InteriorGroup_c::Update -> SetupPeds (house)");
+        }
+        mem::RedirectCallIn("?TransitionFinished@CEntryExit@@QEAA_NPEAVCPed@@@Z", "?RemoveAllRandomPeds@CPopulation@@SAXXZ",
+                            0, &HookRemoveAllRandomPeds, &g_origRemoveAllRandom,
+                            "CEntryExit::TransitionFinished -> RemoveAllRandomPeds");
+#else
         mem::RedirectCallFn(0x59690F, &HookSetupInteriorPeds, &g_origSetupInteriorPeds);  // InteriorGroup_c::Update
         mem::RedirectCallFn(0x43E983, &HookPopulateInterior, &g_origPopulateInterior);    // CEntryExit::GenerateAmbientPeds
         mem::RedirectCallFn(0x59690F, &HookSetupPeds, &g_origSetupPeds);                // InteriorGroup_c::Update
         mem::RedirectCallFn(0x4407B7, &HookRemoveAllRandomPeds, &g_origRemoveAllRandom);  // CEntryExit::TransitionFinished
+#endif
+#ifdef _WIN64
+        // Hook the whole functions in sa_modern: the legacy internal caller names for IsPositionClearForPed and
+        // GenerateCarCreationCoors2 are not all in the symbol file, and these guards apply to every caller.
+        if (uintptr_t fn = game::binding::Symbol("?GeneratePedsAtAttractors@CPopulation@@SAHVCVector@@MMMMHH@Z"))
+            mem::Hook(fn, (void*)&HookAttractorPeds, (void**)&g_origAttractorPeds, "CPopulation::GeneratePedsAtAttractors");
+        else LOGW("CPopulation::GeneratePedsAtAttractors is missing from this build");
+        if (uintptr_t fn = game::binding::Symbol("?IsPositionClearForPed@CPedPlacement@@SA_NAEBVCVector@@MHPEAPEAVCEntity@@EEE@Z"))
+            mem::Hook(fn, (void*)&HookClearForPed, (void**)&g_origClearForPed, "CPedPlacement::IsPositionClearForPed");
+        else LOGW("CPedPlacement::IsPositionClearForPed is missing from this build");
+        if (uintptr_t fn = game::binding::Symbol("?GenerateCarCreationCoors2@CCarCtrl@@SA_NVCVector@@MMM_NMMPEAV2@PEAVCNodeAddress@@3PEAM11@Z"))
+            mem::Hook(fn, (void*)&HookCarCoors, (void**)&g_origCarCoors, "CCarCtrl::GenerateCarCreationCoors2");
+        else LOGW("CCarCtrl::GenerateCarCreationCoors2 is missing from this build");
+#else
         mem::RedirectCallFn(0x616837, &HookAttractorPeds, &g_origAttractorPeds);          // CPopulation::Update
         // CPedPlacement::IsPositionClearForPed in AddToPopulation where "not clear" gives up (its other two calls use
         // the entities it lists, or go on when it says no), CCarCtrl::GenerateCarCreationCoors2 in GenerateOneRandomCar
@@ -391,14 +436,20 @@ public:
         // and the same spot search where the police, an ambulance or a fire engine come out (GenerateOneEmergencyServicesCar)
         // and at 0x444B37: they came out right in front of the other player ("out of nowhere", 27.10)
         for (uintptr_t at : {0x42B86A, 0x444B37}) mem::RedirectCallFn(at, &HookCarCoors, &g_origCarCoors);
+#endif
         Net().SetHandler(proto::G_INTERIOR_POP, &HandleInteriorPop);
         mem::HookFn(0x616650, &HookPopulationUpdate, &g_origPopUpdate, "CPopulation::Update");
         mem::HookFn(0x4341C0, &HookGenerateRandomCars, &g_origGenerateRandomCars, "CCarCtrl::GenerateRandomCars");
         // at its only call (CGame::Process) and not at its first bytes: a game with many plugins fell twice right at its
         // start into freed memory with the same low 16 bits, the way a plugin's own hook there copying our jump without
         // fixing its offset would end (crash.log of 08.12, a guess); with ours on the call, its first bytes stay the game's
+#ifdef _WIN64
+        mem::RedirectCallIn("?Process@CGame@@SAXXZ", "?Process@CTheCarGenerators@@SAXXZ", 0, &HookCarGeneratorsProcess,
+                            &g_origCarGenerators, "CGame::Process -> CTheCarGenerators::Process");
+#else
         mem::RedirectCallFn(0x53C06A, &HookCarGeneratorsProcess, &g_origCarGenerators);  // CTheCarGenerators::Process
-        mem::HookFn(0x6F32E0, &HookCarGenBlockage, &g_origCarGenBlockage, "CCarGenerator::CheckForBlockage");
+#endif
+        mem::HookFnShift<&HookCarGenBlockage>(0x6F32E0, &g_origCarGenBlockage, "CCarGenerator::CheckForBlockage");
         mem::HookFn(0x611FC0, &HookManagePed, &g_origManagePed, "CPopulation::ManagePed");
         mem::HookFn(0x424F80, &HookPossiblyRemoveVehicle, &g_origPossiblyRemove, "CCarCtrl::PossiblyRemoveVehicle");
     }

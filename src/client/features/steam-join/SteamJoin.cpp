@@ -91,7 +91,7 @@ void Settle() {
 // first, ours works and GInput's comes second. The earliest point of the main thread out of the loader's lock is the
 // game's CRT start-up: its call of GetCommandLineA (0x824675) comes before _cinit and WinMain, where modloader loads its
 // plugins. Once: Frame tries again later, as before, if Steam is not up yet.
-constexpr uintptr_t kCrtCommandLine = 0x824675;    // __CrtMain: call [__imp_GetCommandLineA]
+[[maybe_unused]] constexpr uintptr_t kCrtCommandLine = 0x824675;    // __CrtMain: call [__imp_GetCommandLineA]
 constexpr uintptr_t kImpCommandLine = 0x858148;    // the game's import of GetCommandLineA
 using CommandLineFn = char*(WINAPI*)();
 char* WINAPI CrtCommandLine() {
@@ -107,8 +107,14 @@ class Module : public coop::Module {
 public:
     const char* Name() const override { return "SteamJoin"; }
     void OnInstallHooks() override {
-        static const uint8_t kCall[] = {0xFF, 0x15, 0x48, 0x81, 0x85, 0x00};  // call [0x858148]
         if (!Cfg().steamWay) return;
+#ifdef _WIN64
+        // sa_modern has no CRT GetCommandLineA call to patch; Steam starts with the first menu (Frame), as on a game
+        // the legacy patch did not know.
+        LOGI("Steam: x64 start-up patch skipped; Steam starts with the first menu");
+        return;
+#else
+        static const uint8_t kCall[] = {0xFF, 0x15, 0x48, 0x81, 0x85, 0x00};  // call [0x858148]
         if (!mem::Check(kCrtCommandLine, kCall, sizeof kCall)) {
             LOGW("Steam: the game's start-up is not the one known, Steam starts with the first menu");
             return;
@@ -117,6 +123,7 @@ public:
         int32_t rel = (int32_t)((uintptr_t)&CrtCommandLine - (kCrtCommandLine + 5));
         memcpy(patch + 1, &rel, 4);
         mem::Write(kCrtCommandLine, patch, sizeof patch);
+#endif
     }
     void OnGameExit() override {
         g_gate.reset();

@@ -39,11 +39,11 @@ constexpr int kTrainModels[] = {449, 537, 538, 569, 570, 590};  // tram, freight
 constexpr float kOwnRandomFrom = 220.0f;
 constexpr float kSendWithin = 300.0f;  // a train is sent this near another player (a copy goes 3 s after the last state)
 
-float& Speed(CVehicle* t) { return Field<float>(t, 0x5A4); }         // CTrain::m_fTrainSpeed
-float& RailDistance(CVehicle* t) { return Field<float>(t, 0x5A8); }  // CTrain::m_fCurrentRailDistance
-uint16_t Flags(CVehicle* t) { return Field<uint16_t>(t, 0x5B8); }
-int8_t Track(CVehicle* t) { return Field<int8_t>(t, 0x5C0); }
-CVehicle* NextCarriage(CVehicle* t) { return Field<CVehicle*>(t, 0x5D4); }
+float& Speed(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "LinearSpeed", 0x5A4)); }         // CTrain::m_fTrainSpeed
+float& RailDistance(CVehicle* t) { return Field<float>(t, GAME_FIELD_OFFSET("CTrain", "PositionOnTrack", 0x5A8)); }  // CTrain::m_fCurrentRailDistance
+uint16_t Flags(CVehicle* t) { return Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)); }
+int8_t Track(CVehicle* t) { return Field<int8_t>(t, GAME_FIELD_OFFSET("CTrain", "TrainType", 0x5C0)); }
+CVehicle* NextCarriage(CVehicle* t) { return Field<CVehicle*>(t, GAME_FIELD_OFFSET("CTrain", "pLinkedToBackward", 0x5D4)); }
 
 // ours
 std::map<CVehicle*, uint8_t> g_kinds;  // engines CTrain::CreateMissionTrain made here, and their kind
@@ -98,8 +98,8 @@ bool IsEngine(CVehicle* v) { return IsVehicleValid(v) && v->IsTrain() && (Flags(
 // made there went onto the other track, where the owner's rail distance is another place ("Catalyst": the partner saw
 // only the tarp). The nearest node of the owner's own track keeps it there.
 int NearestNode(int track, const CVector& p) {
-    int n = Ref<int32_t>(0xC38014 + (uintptr_t)track * 4);               // NumTrackNodes
-    auto* nodes = Ref<const uint8_t*>(0xC38024 + (uintptr_t)track * 4);  // pTrackNodes: x, y, z in 1/8 m, 10 bytes each
+    int n = Ref<int32_t>(game::ResolveKey(0xC38014) + (uintptr_t)track * 4);               // NumTrackNodes
+    auto* nodes = Ref<const uint8_t*>(game::ResolveKey(0xC38024) + (uintptr_t)track * sizeof(void*));  // pTrackNodes: x, y, z in 1/8 m, 10 bytes each
     int best = -1;
     float bestD = 1e30f;
     for (int i = 0; nodes && i < n; ++i) {
@@ -201,7 +201,7 @@ void HandleDriver(uint8_t from, uint8_t op, uint16_t id, Reader& r) {
 // our player sets off into the cab of a copy: the copy of our player there walks in too
 void SendEntering() {
     void* task = nullptr;
-    CVehicle* target = ActivePrimaryTaskType(FindPlayerPed(0), &task) == 701 ? Field<CVehicle*>(task, 0x0C) : nullptr;  // TASK_COMPLEX_ENTER_CAR_AS_DRIVER
+    CVehicle* target = ActivePrimaryTaskType(FindPlayerPed(0), &task) == 701 ? Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) : nullptr;  // TASK_COMPLEX_ENTER_CAR_AS_DRIVER
     if (target == g_entering) return;
     g_entering = target;
     for (auto& [key, c] : g_copies)
@@ -229,7 +229,7 @@ void SendDriven() {
 
 void ForgetDriven() {  // our trains are their own again
     for (auto& [t, d] : g_driven)
-        if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, 0x5B8) &= ~kMissionTrain;
+        if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)) &= ~kMissionTrain;
     g_driven.clear();
     g_entering = nullptr;
 }
@@ -319,18 +319,18 @@ using DummyTrainEngineFn = void(__fastcall*)(void*, void*, void*);
 DummyTrainEngineFn g_origDummyTrainEngine = nullptr;
 void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     g_origDummyTrainEngine(audio, edx, vp);
-    auto* train = Field<CVehicle*>(vp, 0x10);  // cVehicleParams::m_pVehicle
+    auto* train = Field<CVehicle*>(vp, GAME_FIELD_OFFSET("cVehicleParams", "pVehicle", 0x10));  // cVehicleParams::m_pVehicle
     CPlayerPed* me = FindPlayerPed(0);
     if (!Net().Online() || !train || !me || train->Driver() == me) return;  // ours: the game does it right after
     const RemotePlayer* rp = train->Driver() ? Players::Instance().FindByPed(train->Driver()) : nullptr;
     bool ownEngine = me->InVehicle() && me->Vehicle() && me->Vehicle()->Driver() == me;
     if (!rp || ownEngine || !(Flags(train) & kFrontCarriage)) {
-        if (Field<int16_t>(audio, 0x156) == 0)  // m_SurfaceSoundType: its squeal still on, it stops with the copy's brake
+        if (Field<int16_t>(audio, GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_SurfaceSoundID", 0x156)) == 0)  // m_SurfaceSoundType: its squeal still on, it stops with the copy's brake
             CallMethod<0x4FA630>(audio, (int16_t)-1, 1.0f, -100.0f);  // PlayTrainBrakeSound
         return;
     }
-    int16_t bank = Field<int16_t>(audio, 0xDE);  // m_PlayerEngineBank: GENRL_TRAIN_P
-    void* hardware = (void*)0xB5F8B8;            // AEAudioHardware
+    int16_t bank = Field<int16_t>(audio, GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_PlayerEngineBank", 0xDE));  // m_PlayerEngineBank: GENRL_TRAIN_P
+    void* hardware = (void*)game::ResolveKey(0xB5F8B8);            // AEAudioHardware
     if (!CallMethod<0x4D88C0, bool>(hardware, (uint16_t)bank, (int16_t)40)) {  // IsSoundBankLoaded
         CallMethod<0x4D88A0>(hardware, (uint16_t)bank, (int16_t)40);           // LoadSoundBank: heard from the next frames
         return;
@@ -338,11 +338,53 @@ void __fastcall HookDummyTrainEngine(void* audio, void* edx, void* vp) {
     CPad* pad = GetPad(0);
     CPad keep = *pad;
     pad->NewState = rp->padNew, pad->OldState = rp->padOld, pad->DisablePlayerControls = 0;
-    Field<uint16_t>(pad, 0x10A) = 0;  // CPad::Mode: its buttons come in the game's own control set (Players: OwnPad)
-    uint8_t& status = Field<uint8_t>(train, 0x36);  // CEntity::m_nStatus in the high 5 bits: STATUS_PLAYER is 0
+    Field<uint16_t>(pad, GAME_FIELD_OFFSET("CPad", "Mode", 0x10A)) = 0;  // CPad::Mode: its buttons come in the game's own control set (Players: OwnPad)
+    uint8_t& status = Field<uint8_t>(train, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36));  // CEntity::m_nStatus in the high 5 bits: STATUS_PLAYER is 0
     uint8_t was = status;
     status &= 7;
+#ifdef _WIN64
+    // CAEVehicleAudioEntity::ProcessPlayerTrainBrakes is inlined into ProcessVehicle in sa_modern, so it has no
+    // emitted address to call. Re-run its brake squeal here with the remote player's pad and status; the engine's
+    // own PlayTrainBrakeSound method (a symbol) takes the computed bank sound, frequency and volume.
+    if (audio && train) {
+        const uint16_t flags = Flags(train);
+        float speed = (flags & (1u << 8)) ? 0.0f : Speed(train);  // bDerailed
+        if (!(flags & kClockwise)) speed = -speed;                  // bDirection
+        const float ratio = std::min(1.0f, std::fabs(speed));
+        float brake = 0.0f;
+        const uint8_t trainStatus = Field<uint8_t>(train, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) >> 3;
+        if (trainStatus == 0) {  // STATUS_PLAYER, set for the call by the caller when the copy is the driver
+            if (pad) {
+                if (std::fabs(speed) < 0.001f) brake = 0.0f;
+                else if (speed > 0.0f) brake = (float)CallMethod<0x540080, int16_t>(pad);  // CPad::GetBrake
+                else brake = (float)CallMethod<0x5403F0, int16_t>(pad);                    // CPad::GetAccelerate
+            }
+        }
+        auto play = [&](int id, float frequency, float volume) {
+            CallMethod<0x4FA630>(audio, (int16_t)id, frequency, volume);  // CAEVehicleAudioEntity::PlayTrainBrakeSound
+        };
+        if ((flags & (1u << 8)) || !(flags & kFrontCarriage)) {  // derailed, or not the engine
+            play(-1, 1.0f, -100.0f);
+        } else {
+            static const float kPoints[4][2] = {{0.0f, 0.0f}, {0.001f, 0.0f}, {0.1f, 1.0f}, {1.0001f, 1.0f}};
+            float linear = kPoints[3][1];
+            for (int i = 0; i < 3; ++i) {
+                if (ratio >= kPoints[i][0] && ratio <= kPoints[i + 1][0]) {
+                    const float span = kPoints[i + 1][0] - kPoints[i][0];
+                    linear = span > 0.0f ? kPoints[i][1] + (ratio - kPoints[i][0]) / span * (kPoints[i + 1][1] - kPoints[i][1])
+                                         : kPoints[i + 1][1];
+                    break;
+                }
+            }
+            const float volume = brake / 255.0f * linear;
+            const float frequency = 0.68f + ratio * (1.0f - 0.68f);
+            if (volume < -100.0f) play(-1, frequency, -100.0f);
+            else play(0, frequency, 20.0f * std::log10(volume) + 9.0f);  // SND_GENRL_TRAIN_P_TRAIN_BRAKES_A is 0
+        }
+    }
+#else
     CallMethod<0x500AB0>(audio, vp);  // ProcessPlayerTrainBrakes
+#endif
     status = was;
     *pad = keep;
 }
@@ -353,7 +395,7 @@ public:
 
     void OnInstallHooks() override {
         mem::HookFn(0x6F7550, &HookCreateMissionTrain, &g_origCreateTrain, "CTrain::CreateMissionTrain");
-        mem::HookFn(0x500710, &HookDummyTrainEngine, &g_origDummyTrainEngine, "CAEVehicleAudioEntity::ProcessDummyTrainEngine");
+        mem::HookFnShift<&HookDummyTrainEngine>(0x500710, &g_origDummyTrainEngine, "CAEVehicleAudioEntity::ProcessDummyTrainEngine");
         Net().SetHandler(proto::G_TRAIN, &HandleTrain);
     }
     void OnSessionEnd() override {
@@ -403,11 +445,11 @@ public:
             CVehicle* t = it->first;
             Driven& d = it->second;
             if (!IsEngine(t) || NowMs() - d.ms > 1000) {
-                if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, 0x5B8) &= ~kMissionTrain;
+                if (IsEngine(t) && !d.wasMission) Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)) &= ~kMissionTrain;
                 it = g_driven.erase(it);
                 continue;
             }
-            Field<uint16_t>(t, 0x5B8) |= kMissionTrain;
+            Field<uint16_t>(t, GAME_FIELD_OFFSET("CTrain", "m_nTrainFlags", 0x5B8)) |= kMissionTrain;
             Speed(t) = d.speed;
             RailDistance(t) = d.rail + d.speed * (float)(NowMs() - d.ms) / 20.0f;
             ++it;

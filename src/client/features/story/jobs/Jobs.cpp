@@ -25,18 +25,18 @@ using namespace game;
 using game::script::Cmd;
 
 constexpr uintptr_t kMissionLocals = 0xA48960;  // CTheScripts::LocalVariablesForCurrentMission
-constexpr uintptr_t kScriptParams = 0xA43C78;   // CTheScripts::ScriptParams: the arguments a command read
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }   // CTheScripts::ScriptParams: the arguments a command read
 constexpr int kAmbulance = 416;
 constexpr int kPatient = 77, kOwnAmbulance = 34;  // AMBULAN: the patient its subroutine handles, its player's ambulance
 
-int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
-int32_t Int(int i) { return ((const int32_t*)kScriptParams)[i]; }
+int32_t Local(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
+int32_t Int(int i) { return ((const int32_t*)ScriptParamsPtr())[i]; }
 float Float(int i) {
     float f;
-    memcpy(&f, (const int32_t*)kScriptParams + i, 4);
+    memcpy(&f, (const int32_t*)ScriptParamsPtr() + i, 4);
     return f;
 }
-bool Named(void* script, const char* name) { return !_strnicmp(Field<char[8]>(script, 0x08), name, 8); }
+bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 
 // the copies of who joined our job
 std::vector<CPed*> Helpers() {
@@ -118,7 +118,7 @@ int32_t* AmbulanceBefore(uint16_t op, const uint8_t* ip, CPed* helper) {
         arg = game::script::NextArg(arg);
     }
     int32_t* var = game::script::OutVar(arg);
-    if (!car || car != CarOf(helper) || var != (int32_t*)(kMissionLocals + kOwnAmbulance * 4)) return nullptr;
+    if (!car || car != CarOf(helper) || var != (int32_t*)(game::ResolveKey(kMissionLocals) + kOwnAmbulance * 4)) return nullptr;
     return var;
 }
 
@@ -210,7 +210,7 @@ int32_t* BloodBefore(uint16_t op, const uint8_t* ip, int32_t& now) {
     if ((op != 0x0227 && op != 0x0224) || !g_bloodBy) return nullptr;
     CVehicle* car = NowMs() - g_bloodMs < 200 && IsPedValid(g_bloodBy) ? CarOf(g_bloodBy) : nullptr;
     int32_t* var = game::script::OutVar(ip + 2);
-    if (!car || var != (int32_t*)(kMissionLocals + kBloodCar * 4)) {
+    if (!car || var != (int32_t*)(game::ResolveKey(kMissionLocals) + kBloodCar * 4)) {
         if (!car) g_bloodBy = nullptr;
         return nullptr;
     }
@@ -228,7 +228,7 @@ int32_t* BloodBefore(uint16_t op, const uint8_t* ip, int32_t& now) {
 // 0x0023 30/50 > 78@, the rock at 62@..64@): within that of the other player too. "Sabotage" (34@ 7) blows a bomb pushed to
 // safety once both its player and its dozer are 21 m from it (0x0021 78@ 21, 79@ 21; the bomb at 59@..61@): not while the
 // other player is that near. The literal is the command's ScriptParams[0], the variable is read in place.
-float LocalF(int n) { return Ref<float>(kMissionLocals + (uintptr_t)n * 4); }
+float LocalF(int n) { return Ref<float>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 int Quarry(uint16_t op, CPed* helper) {
     int stage = Local(34);
     if (op == 0x0023 && stage == 5 && (Float(0) == 30.0f || Float(0) == 50.0f))
@@ -248,7 +248,7 @@ constexpr int kPimpCar = 40, kPimpGirls = 35, kPimpGirl = 37;
 int g_pimpOwn = -1;  // our player's own car of the job: 40@ as it began
 int Pimp(uint16_t op, CPlayerPed* me, CPed* helper) {
     if (Int(0) != GetPedRef(me)) return -1;
-    int32_t& car = Ref<int32_t>(kMissionLocals + kPimpCar * 4);
+    int32_t& car = Ref<int32_t>(game::ResolveKey(kMissionLocals) + kPimpCar * 4);
     CVehicle* ours = CarOf(me);
     if (g_pimpOwn < 0 && ours && GetVehicleRef(ours) == car) g_pimpOwn = car;
     CVehicle* theirs = CarOf(helper);
@@ -323,7 +323,7 @@ CVehicle* VanNear(const CVector& at) {
 // who joined: a thing in hand put down at the van's back, as BURGJB takes it of its player. True: into the van now.
 bool StashAtVan(CPlayerPed* me) {
     CEntity* held = HeldBy(me);
-    if (me->InVehicle() || !held || !held->IsObject() || !(Field<uint32_t>(held, 0x140) & 0x2000)) return false;  // bIsLiftable
+    if (me->InVehicle() || !held || !held->IsObject() || !(Field<uint32_t>(held, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x2000)) return false;  // bIsLiftable
     CVehicle* van = VanNear(me->GetPosition());
     CMatrix* m = van ? van->Matrix() : nullptr;
     if (!m || !Within(me->GetPosition(), van->GetPosition() - m->forward * 6.0f, 3.5f, 3.5f, 2.0f)) return false;
@@ -341,14 +341,19 @@ bool StashAtVan(CPlayerPed* me) {
 // again leaves a stolen one out (Interior_c::PlaceObject). A thing one player lifts goes from the other's house as well:
 // hidden, no collision, not liftable, its record stolen. Not deleted: the interior deletes its furniture as its player
 // leaves (Interior_c::Unfurnish), and a second delete crashes.
-constexpr uintptr_t kThings = 0xBB3A1C, kThingCount = 0xBB3A18;  // g_interiorMan (0xBAF670) +0x43AC, +0x43A8
-uint8_t* Thing(int i) { return (uint8_t*)(kThings + (uintptr_t)i * 0x1C); }
-int ThingCount() { return std::clamp(Ref<int32_t>(kThingCount), 0, 32); }
-int ThingModel(int i) { return *(int32_t*)(Thing(i) + 4); }
-CVector ThingPlace(int i) { return *(CVector*)(Thing(i) + 0x0C); }
+uint8_t* InteriorMan() { return reinterpret_cast<uint8_t*>(game::ResolveKey(0xBAF670)); }  // g_interiorMan
+uint8_t* Thing(int i) {
+    return InteriorMan() + GAME_FIELD_OFFSET("InteriorManager_c", "m_stealableInfos", 0x43AC) +
+           (uintptr_t)i * GAME_CLASS_SIZE("StealableInfo_t", 0x1C);
+}
+int ThingCount() {
+    return std::clamp(game::Field<int32_t>(InteriorMan(), GAME_FIELD_OFFSET("InteriorManager_c", "m_numStealableObjects", 0x43A8)), 0, 32);
+}
+int ThingModel(int i) { return game::Field<int32_t>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "modelIndex", 0x04)); }
+CVector ThingPlace(int i) { return game::Field<CVector>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "pos", 0x0C)); }
 // its object while it is there: the record keeps the pointer of a house left (deleted since)
 CObject* ThingObject(int i) {
-    auto* o = *(CObject**)Thing(i);
+    auto* o = game::Field<CObject*>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "pEntity", 0x00));
     return o && IsObjectValid(o) && o->ModelIndex() == ThingModel(i) ? o : nullptr;
 }
 struct Gone {
@@ -363,11 +368,11 @@ void HideGone(CPlayerPed* me) {
     for (const Gone& g : g_gone)
         for (int i = 0; i < ThingCount(); ++i) {
             if (ThingModel(i) != g.model || (ThingPlace(i) - g.at).Length() > 0.05f) continue;
-            Thing(i)[0x18] = 1;  // stolen: a house furnished again leaves it out
+            game::Field<uint8_t>(Thing(i), GAME_FIELD_OFFSET("StealableInfo_t", "isStolen", 0x18)) = 1;  // stolen: a house furnished again leaves it out
             CObject* o = ThingObject(i);
-            if (!o || (CEntity*)o == mine || !(Field<uint32_t>(o, 0x140) & 0x2000)) continue;
+            if (!o || (CEntity*)o == mine || !(Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x2000)) continue;
             o->Flags() &= ~(0x80u | 1u);            // CEntity: m_bIsVisible, m_bUsesCollision
-            Field<uint32_t>(o, 0x140) &= ~0x2000u;  // CObject: bIsLiftable
+            Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) &= ~0x2000u;  // CObject: bIsLiftable
             LOGI("Joint burglary: a thing (model %d) the other player lifted is gone here too", g.model);
         }
 }
@@ -400,7 +405,7 @@ bool g_meterShown = false;
 bool g_ownerWoke = false;  // owner: its residents' waking told
 
 bool HasText(const char* key) {
-    const char* t = CallMethod<0x6A0050, const char*>((void*)0xC1B340, key);  // CText::Get (TheText): the BURGLAR table
+    const char* t = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), key);  // CText::Get (TheText): the BURGLAR table
     return t && *t;
 }
 void Print(const char* key, int ms) {
@@ -467,9 +472,9 @@ struct Opened {
 };
 std::vector<Opened> g_opened;  // the entrances given hours here
 uint64_t g_openScanMs = 0;
-uint8_t* Hours(CPoolHeader* pool, int i) { return (uint8_t*)pool->objects + (uintptr_t)i * 0x3C + 0x34; }  // m_nTimeOn, m_nTimeOff
+uint8_t* Hours(CPoolHeader* pool, int i) { return (uint8_t*)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C) + GAME_FIELD_OFFSET("CEntryExit", "openTime", 0x34); }  // m_nTimeOn, m_nTimeOff
 void DoorMiddle(CPoolHeader* pool, int i, float& x, float& y) {
-    const float* r = (const float*)((uint8_t*)pool->objects + (uintptr_t)i * 0x3C + 0x08);  // m_recEntrance
+    const float* r = (const float*)((uint8_t*)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C) + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance
     x = (r[0] + r[2]) * 0.5f, y = (r[1] + r[3]) * 0.5f;
 }
 void OpenAllHouses(bool on) {
@@ -518,17 +523,17 @@ void LogDoorByUs(CPlayerPed* me) {
     lastMs = NowMs();
     CVector p = me->GetPosition();
     for (int i = 0; i < pool->size; ++i) {
-        uint8_t* e = (uint8_t*)pool->objects + (uintptr_t)i * 0x3C;
-        uint16_t flags = *(uint16_t*)(e + 0x30);
-        const float* r = (const float*)(e + 0x08);  // m_recEntrance
+        uint8_t* e = (uint8_t*)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C);
+        uint16_t flags = *(uint16_t*)(e + GAME_FIELD_OFFSET("CEntryExit", "flags", 0x30));
+        const float* r = (const float*)(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance
         if (pool->byteMap[i] < 0 || !(flags & 0x1000) || std::hypot(p.x - (r[0] + r[2]) * 0.5f, p.y - (r[1] + r[3]) * 0.5f) > 4.0f)
             continue;
         char line[320];
         snprintf(line, sizeof line,
                  "%.8s %d: flags %04X, hours %d-%d, area %d, link %d, in it %d; entering %d, all off %d, houses on %d, "
                  "controls off %04X, cutscene %d, may start %d, area now %d",
-                 (const char*)e, i, flags, e[0x34], e[0x35], (int8_t)e[0x32], *(void**)(e + 0x38) != nullptr,
-                 CallMethod<0x43E460, bool>((void*)e, &p),  // CEntryExit::IsInArea
+                 (const char*)e, i, flags, e[GAME_FIELD_OFFSET("CEntryExit", "openTime", 0x34)], e[GAME_FIELD_OFFSET("CEntryExit", "shutTime", 0x35)], (int8_t)e[GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)], *(void**)(e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38)) != nullptr,
+                 game::EntryExitIsInArea(e, p),  // CEntryExit::IsInArea
                  Ref<int32_t>(0x96A7CC), Ref<int8_t>(0x96A7C8), Ref<uint8_t>(0x96A730),  // ms_exitEnterState, ms_bDisabled, ms_bBurglaryHousesEnabled
                  GetPad(0)->DisablePlayerControls, Ref<uint8_t>(0xB5F852),  // CCutsceneMgr::ms_cutsceneProcessing
                  CallMethod<0x609590, bool>(me), Ref<int32_t>(0xB72914));   // CPlayerPed::CanPlayerStartMission, CGame::currArea
@@ -683,7 +688,7 @@ std::string LootText(std::string& hint) {
 
 int Stashed() {
     if (!OwnBurglary()) return 0;
-    int32_t& things = Ref<int32_t>(kMissionLocals + kVanThings * 4);
+    int32_t& things = Ref<int32_t>(game::ResolveKey(kMissionLocals) + kVanThings * 4);
     things += 1;
     Cmd(0x097A).F(-1000.0f).F(-1000.0f).F(-1000.0f).I(1058).Run();  // REPORT_MISSION_AUDIO_EVENT_AT_POSITION: as BURGJB's
     LOGI("Joint burglary: the other player's thing into our van (%d)", things);
@@ -701,7 +706,7 @@ void Alarm(float x, float y, float z) {
         return;  // another house
     if (OwnBurglary()) {  // its heap full: BURGJB's meter and the brains do the rest
         if (Local(kInHouse) != 1 || Local(kWoke) == 1 || Global(kResidentUp) == 1) return;
-        Ref<float>(kMissionLocals + kNoiseHeap * 4) = 150.0f;
+        Ref<float>(game::ResolveKey(kMissionLocals) + kNoiseHeap * 4) = 150.0f;
     } else if (g_houses && !g_wokeMs) {
         g_noise = 150.0f;
     } else {
@@ -784,7 +789,7 @@ int Answer(void* script, uint16_t op) {
 constexpr uint32_t kValetShift = 7480, kValetCar = 43736;
 bool ValetThread(void* script) { return script && Named(script, "valet"); }
 void* ValetShift() {
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
         if (ValetThread(s)) return Global(kValetShift) == 1 ? s : nullptr;
     return nullptr;
 }
@@ -834,7 +839,7 @@ void RangeHit(uint8_t from, void* object, float damage, int weapon) {  // the mi
 bool RangeCopy(uint8_t owner, int model) {
     if (!jobs::g_rangeJoined || owner != SideLeader()) return false;
     for (int m = 319; m <= 326; ++m)  // TARGET_FRAME..TARGET_HEAD, the script's -319..-326 (CTheScripts::UsedObjectArray)
-        if (model == game::Ref<int32_t>(0xA44B70 + (uintptr_t)m * 0x1C + 0x18)) return true;
+        if (model == game::Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)m * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18))) return true;
     return false;
 }
 

@@ -17,6 +17,11 @@ public:
     void Open();
     void Close();
     bool IsOpen() const { return m_open; }
+#ifdef COOP_TESTBOT
+    int TestLineCount() const { return (int)m_lines.size(); }
+    std::wstring TestLastLine() const { return m_lines.empty() ? std::wstring() : m_lines.back().text; }
+    uint32_t TestLastColor() const { return m_lines.empty() ? 0u : m_lines.back().color; }
+#endif
 
     // Feeds per-frame input while open. Returns true if the chat should close.
     void ProcessInput();

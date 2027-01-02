@@ -76,7 +76,7 @@ void __fastcall HookDoBulletImpact(void* weapon, void* edx, CEntity* by, CEntity
     if (!car || ((CPed*)by != me && !aircraft) || (int)g_ours.size() >= kMaxPerFrame) return;
     CVector to = victim && hit ? *(CVector*)hit : *end;  // CColPoint::m_vecPoint: where it stopped
     // an aircraft's round is drawn as the fixed guns' (38: Draw), whichever gun it was (31 or 38)
-    uint8_t type = aircraft ? 38 : (uint8_t)Field<int32_t>(weapon, 0x00);  // CWeapon::m_eWeaponType
+    uint8_t type = aircraft ? 38 : (uint8_t)Field<int32_t>(weapon, GAME_FIELD_OFFSET("CWeapon", "m_eWeaponType", 0x00));  // CWeapon::m_eWeaponType
     g_ours.push_back({{start->x, start->y, start->z}, {to.x, to.y, to.z}, type});
     if (aircraft && NowMs() - g_aircraftToldMs > 5000) LOGD("Our aircraft's guns fire: the rounds go to the other games");
     if (aircraft) g_aircraftToldMs = NowMs();
@@ -125,7 +125,7 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
     bool fixed = b.weapon == 38;
     if (fixed) Call<0x723750>(&from, &to, 0.02f, 750u, (uint8_t)150);            // CBulletTraces::AddTrace
     else Call<0x726AF0>(&from, &to, (int)b.weapon, (CEntity*)rp.ped);           // CBulletTraces::AddTrace
-    CallMethod<0x4A0DE0>((void*)0xA9AE00, (CEntity*)nullptr, &from, &dir, true);  // g_fx.TriggerGunshot: the muzzle flash
+    CallMethod<0x4A0DE0>((void*)game::ResolveKey(0xA9AE00), (CEntity*)nullptr, &from, &dir, true);  // g_fx.TriggerGunshot: the muzzle flash
     if (uint64_t& told = g_gunsToldMs[rp.id]; fixed && NowMs() - told > 5000)
         LOGD("Player %d's vehicle guns fire: drawn here", rp.id);
     if (fixed) g_gunsToldMs[rp.id] = NowMs();
@@ -137,7 +137,7 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
     // loop on the copy, and the loop never stopped: after a police boat's guns the other player's copy kept sounding of a
     // minigun on foot until a save was loaded (09.11).
     CEntity* source = fixed && rp.ped->InVehicle() && rp.ped->Vehicle() ? (CEntity*)rp.ped->Vehicle() : (CEntity*)rp.ped;
-    CallMethod<0x506F40>((void*)0xB6BC90, fixed ? 149 : 145, fixed ? 31 : (int)b.weapon, source);  // AudioEngine.ReportWeaponEvent
+    CallMethod<0x506F40>((void*)game::ResolveKey(0xB6BC90), fixed ? 149 : 145, fixed ? 31 : (int)b.weapon, source);  // AudioEngine.ReportWeaponEvent
 }
 
 // A minigun's firing loop that its owner's gun does not feed any more. The gun's sound entity (CPed +0x394) stops it 0.3 s
@@ -145,10 +145,13 @@ void Draw(RemotePlayer& rp, const Bullet& b) {
 // go on for good, CJ standing with the barrels still, and only the pause menu silenced it (20.12). Why it goes on is not
 // known: the line in the log tells which of the two it is, shots still coming in or the entity asked no more.
 void StopStuckMinigun(CPed* ped, uint32_t& since) {
-    constexpr int kAudio = 0x394;  // CAEPedWeaponAudioEntity: the loop is on +0x7D, its state +0x7F, its last shot +0x90
+    const int audioOff = GAME_FIELD_OFFSET("CPed", "m_PedWeaponAudioEntity", 0x394);
+    uint8_t* audio = (uint8_t*)ped + audioOff;  // CAEPedWeaponAudioEntity (base CAEWeaponAudioEntity)
     void* intel = ped->Intelligence();
-    auto task = [intel](int type) { return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, type); };  // FindActiveTaskByType
-    if (!Field<uint8_t>(ped, kAudio + 0x7D) || ped->AttachedTo() || task(1017) || task(1022)) {  // USE_GUN, GANG_DRIVEBY
+    auto task = [intel](int type) { return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type); };  // FindActiveTaskByType
+    auto fireActive = [audio]() -> uint8_t& { return Field<uint8_t>(audio, GAME_FIELD_OFFSET("CAEWeaponAudioEntity", "m_bMiniGunFireActive", 0x7D)); };
+    auto state = [audio]() -> uint8_t& { return Field<uint8_t>(audio, GAME_FIELD_OFFSET("CAEWeaponAudioEntity", "m_nMiniGunState", 0x7F)); };
+    if (!fireActive() || ped->AttachedTo() || task(1017) || task(1022)) {  // USE_GUN, GANG_DRIVEBY
         since = 0;
         return;
     }
@@ -156,11 +159,11 @@ void StopStuckMinigun(CPed* ped, uint32_t& since) {
     if (!since) since = now;
     if (now - since < 1000) return;
     LOGW("A minigun's loop went on with no shots: stopped (%s, gun %d, state %d, last fed %d ms ago)",
-         ped == (CPed*)FindPlayerPed(0) ? "ours" : "a copy", ped->ActiveWeapon().type, Field<uint8_t>(ped, kAudio + 0x7F),
-         (int)(now - Field<uint32_t>(ped, kAudio + 0x90)));
-    CallMethod<0x4EFCD0>((void*)0xB62CB0, (void*)((uint8_t*)ped + kAudio), (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
-    Field<uint8_t>(ped, kAudio + 0x7D) = 0;
-    Field<uint8_t>(ped, kAudio + 0x7F) = 3;  // stopped
+         ped == (CPed*)FindPlayerPed(0) ? "ours" : "a copy", ped->ActiveWeapon().type, state(),
+         (int)(now - Field<uint32_t>(audio, GAME_FIELD_OFFSET("CAEWeaponAudioEntity", "m_nLastMiniGunFireTimeMs", 0x90))));
+    CallMethod<0x4EFCD0>((void*)game::ResolveKey(0xB62CB0), (void*)audio, (uint8_t)1);  // CancelSoundsOwnedByAudioEntity
+    fireActive() = 0;
+    state() = 3;  // stopped
     since = 0;
 }
 
@@ -168,9 +171,16 @@ class Shots : public Module {
 public:
     const char* Name() const override { return "Shots"; }
     void OnInstallHooks() override {
-        mem::HookFn(0x73B550, &HookDoBulletImpact, &g_origImpact, "CWeapon::DoBulletImpact");
+        mem::HookFnShift<&HookDoBulletImpact>(0x73B550, &g_origImpact, "CWeapon::DoBulletImpact");
+#ifdef _WIN64
+        mem::RedirectCallIn("?FireFixedMachineGuns@CVehicle@@QEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
+                            &HookFixedRound, &g_origRound, "FireFixedMachineGuns -> FireOneInstantHitRound (1)");
+        mem::RedirectCallIn("?FireFixedMachineGuns@CVehicle@@QEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
+                            &HookFixedRound, &g_origRound, "FireFixedMachineGuns -> FireOneInstantHitRound (2)");
+#else
         mem::RedirectCallFn(0x73E0BA, &HookFixedRound, &g_origRound);  // CVehicle::FireFixedMachineGuns, its two rounds
         mem::RedirectCallFn(0x73E1F7, &HookFixedRound, &g_origRound);
+#endif
         Net().SetHandler(proto::G_BULLET, &Handle);
     }
     void OnSessionEnd() override { g_ours.clear(), g_theirs.clear(), g_copyFired.clear(), g_traceMs.clear(); }

@@ -37,23 +37,28 @@ uint64_t g_searchMs = 0, g_radarMs = 0;
 
 // A limit adjuster that moves ThePaths (and its layout, perhaps) moves the game's references to it as well: then there is
 // no route rather than reads of the wrong memory. LOAD_PATH_NODES_IN_AREA's "mov ecx, offset ThePaths" at 0x491483.
+uintptr_t PathsBase() { return game::ResolveKey(kPaths); }
 bool PathsInPlace() {
+#ifdef _WIN64
+    return true;
+#else
     static const bool ok = [] {
         bool same = Ref<uint8_t>(0x491483) == 0xB9 && Ref<uint32_t>(0x491484) == kPaths;
         if (!same) LOGW("GPS: ThePaths is not at 0096F050 (a limit adjuster moved it?), no route on the radar");
         return same;
     }();
     return ok;
+#endif
 }
 
-uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(kPaths + 0x804 + area * 4); }  // CPathFind::m_pPathNodes
+uint8_t* AreaNodes(uint32_t area) { return Ref<uint8_t*>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "pNodes", 0x804) + area * sizeof(void*)); }  // CPathFind::m_pPathNodes
 // a node of a loaded area (CPathNode, 0x1C bytes), or null
 const uint8_t* Node(uint32_t a) {
     uint32_t area = a & 0xFFFF, id = a >> 16;
-    if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(kPaths + 0xFA4 + area * 4)) return nullptr;  // m_anNumNodes
-    return AreaNodes(area) + id * 0x1C;
+    if (area >= 72 || !AreaNodes(area) || id >= Ref<uint32_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "NumNodes", 0xFA4) + area * 4)) return nullptr;  // m_anNumNodes
+    return AreaNodes(area) + (size_t)id * GAME_CLASS_SIZE("CPathNode", 0x1C);
 }
-CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, 0x08) / 8.0f, Field<int16_t>(n, 0x0A) / 8.0f}; }
+CVector2D NodePos(const uint8_t* n) { return {Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsX", 0x08)) / 8.0f, Field<int16_t>(n, GAME_FIELD_OFFSET("CPathNode", "CoorsY", 0x0A)) / 8.0f}; }
 float Dist(CVector2D a, CVector2D b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 // The car node of the player's road network (flood fill) nearest to p on the map. A waypoint has no height (0), and the
@@ -63,10 +68,11 @@ uint32_t Nearest(CVector2D p, uint8_t fill) {
     float bestD = 1e30f;
     for (uint32_t area = 0; area < 64; ++area) {
         const uint8_t* nodes = AreaNodes(area);
-        uint32_t n = nodes ? Ref<uint32_t>(kPaths + 0x10C4 + area * 4) : 0;  // m_anNumVehicleNodes: they come first
+        uint32_t n = nodes ? Ref<uint32_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "NumNodesCarNodes", 0x10C4) + area * 4) : 0;  // m_anNumVehicleNodes: they come first
         for (uint32_t i = 0; i < n; ++i) {
-            const uint8_t* node = nodes + i * 0x1C;
-            if (node[0x17] != fill || (node[0x18] & 0x80)) continue;  // m_nFloodFill, m_bWaterNode
+            const uint8_t* node = nodes + (size_t)i * GAME_CLASS_SIZE("CPathNode", 0x1C);
+            if (Field<uint8_t>(node, GAME_FIELD_OFFSET("CPathNode", "Group", 0x17)) != fill ||
+                (Field<uint8_t>(node, GAME_FIELD_OFFSET("CPathNode", "WaterNode", 0x18)) & 0x80)) continue;  // m_nFloodFill (Group), m_bWaterNode
             CVector2D q = NodePos(node);
             float d = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y);
             if (d < bestD) bestD = d, best = area | i << 16;
@@ -75,6 +81,39 @@ uint32_t Nearest(CVector2D p, uint8_t fill) {
     return best;
 }
 
+#ifdef _WIN64
+// sa_modern inlines the legacy pointer-output wrappers and emits C++-ABI methods returning CNodeAddress by value
+// and taking CVector by value (passed by address in the MS x64 ABI).
+struct CNodeAddressX64 { uint16_t Region, Index; };
+// The MSVC x64 call of this member (it returns a CNodeAddress through a hidden output pointer): this in RCX, the
+// hidden return buffer in RDX, CVector by reference in R8, GraphType in R9, cutoff and the booleans on the stack.
+using FindNodeClosestX64Fn = void(__cdecl*)(void*, CNodeAddressX64* out, const CVector*, uint8_t, float, bool, bool, bool,
+                                            bool, bool);
+CNodeAddressX64 FindNodeClosestX64(void* paths, float x, float y, float z, uint8_t graph, float cutoff,
+                                    bool ignoreSwitched, bool ignoreBetween, bool ignoreAlready, bool boats, bool ignoreInteriors) {
+    static const auto fn = reinterpret_cast<FindNodeClosestX64Fn>(
+        game::binding::Symbol("?FindNodeClosestToCoors@CPathFind@@QEAA?AVCNodeAddress@@VCVector@@EM_N1111@Z"));
+    CNodeAddressX64 out{0xFFFF, 0};
+    if (!fn) return out;
+    CVector at{x, y, z};
+    fn(paths, &out, &at, graph, cutoff, ignoreSwitched, ignoreBetween, ignoreAlready, boats, ignoreInteriors);
+    return out;
+}
+using DoPathSearchX64Fn = void(__cdecl*)(void*, uint8_t, const CVector*, uint32_t, const CVector*, void*, int16_t*, int32_t,
+                                         float*, float, void*, float, bool, uint32_t, bool, bool);
+void DoPathSearchX64(void* paths, uint8_t graph, float sx, float sy, float sz, uint32_t start,
+                     float tx, float ty, float tz, void* nodes, int16_t* count, int32_t maxNodes, float* distance,
+                     float cutoff, void* targetNode, float maxSearch, bool againstTraffic, uint32_t avoid,
+                     bool amphibious, bool boat) {
+    static const auto fn = reinterpret_cast<DoPathSearchX64Fn>(
+        game::binding::Symbol("?DoPathSearch@CPathFind@@QEAAXEVCVector@@VCNodeAddress@@0PEAV3@PEAFHPEAMM2M_N155@Z"));
+    if (!fn) return;
+    CVector from{sx, sy, sz}, to{tx, ty, tz};
+    fn(paths, graph, &from, start, &to, nodes, count, maxNodes, distance, cutoff, targetNode, maxSearch, againstTraffic, avoid,
+       amphibious, boat);
+}
+#endif
+
 // The route from the car to the target, else to a point halfway there, a quarter of the way...: the game's search gives
 // up past 4950 nodes (aNodesToBeCleared), a long way through a city. A target in areas not loaded yet gives the route
 // to the nearest loaded road, and the next search goes on from there.
@@ -82,12 +121,17 @@ void Search(const CVector& from, CVector2D to) {
     g_route.clear();
     uint32_t start = kNoNode, last = kNoNode;
     // CPathFind::FindNodeClosestToCoors(car nodes, any distance): the height helps here (a bridge over a road)
-    CallMethod<0x44F460>((void*)kPaths, &start, from.x, from.y, from.z, 0, 999999.0f, 0, 0, 0, 0, 0);
+#ifdef _WIN64
+    CNodeAddressX64 found = FindNodeClosestX64((void*)PathsBase(), from.x, from.y, from.z, 0, 999999.0f, false, false, false, false, false);
+    memcpy(&start, &found, sizeof start);
+#else
+    CallMethod<0x44F460>((void*)PathsBase(), &start, from.x, from.y, from.z, 0, 999999.0f, 0, 0, 0, 0, 0);
+#endif
     const uint8_t* s = Node(start);
     float reach = -1;
     for (float t = 1.0f; s && t > 0.1f && reach < 0; t *= 0.5f) {
         CVector2D p{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t};
-        uint32_t end = Nearest(p, s[0x17]);
+        uint32_t end = Nearest(p, Field<uint8_t>(s, GAME_FIELD_OFFSET("CPathNode", "Group", 0x17)));
         if (end == kNoNode || end == start) break;
         if (end == last) continue;
         last = end;
@@ -95,8 +139,13 @@ void Search(const CVector& from, CVector2D to) {
         float distance = 0.0f;
         // CPathFind::DoPathSearch(car nodes, origin and its node, target, out nodes, out count, room, out distance, max
         // distance, the target's node, max depth, keep to the lane, a node to avoid, water links, boats)
-        CallMethod<0x4515D0>((void*)kPaths, 0, from.x, from.y, from.z, start, p.x, p.y, 0.0f, g_found, &count, kMaxNodes,
+#ifdef _WIN64
+        DoPathSearchX64((void*)PathsBase(), 0, from.x, from.y, from.z, start, p.x, p.y, 0.0f, g_found, &count, kMaxNodes,
+                        &distance, 999999.0f, &end, 999999.0f, false, kNoNode, false, false);
+#else
+        CallMethod<0x4515D0>((void*)PathsBase(), 0, from.x, from.y, from.z, start, p.x, p.y, 0.0f, g_found, &count, kMaxNodes,
                              &distance, 999999.0f, &end, 999999.0f, 0, kNoNode, 0, 0);
+#endif
         for (int i = 0; i < count && i < kMaxNodes; ++i) {
             const uint8_t* n = Node(g_found[i]);
             if (!n) break;
@@ -116,10 +165,10 @@ void Search(const CVector& from, CVector2D to) {
 // them loaded: the game keeps only those within 350 m of the player. Scripts use the same single request, and a script's
 // is never overwritten: it lasts until its RELEASE_PATH_NODES or the mission's cleanup.
 bool OurRequest() {  // m_loadAreaRequestPending and its rectangle
-    return g_requested && Ref<uint8_t>(kPaths + 0x3C6C) && !memcmp(&Ref<float>(kPaths + 0x3C70), g_rect, sizeof g_rect);
+    return g_requested && Ref<uint8_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !memcmp(&Ref<float>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "RequestMinX", 0x3C70)), g_rect, sizeof g_rect);
 }
 void Request(const CVector& from, CVector2D to) {
-    if (Ref<uint8_t>(kPaths + 0x3C6C) && !OurRequest()) {
+    if (Ref<uint8_t>(PathsBase() + GAME_FIELD_OFFSET("CPathFind", "bActiveRequestForRegions", 0x3C6C)) && !OurRequest()) {
         g_requested = false;
         return;
     }
@@ -129,10 +178,10 @@ void Request(const CVector& from, CVector2D to) {
     g_rect[2] = std::max(std::min(from.y, to.y), from.y - kAhead) - kMargin;
     g_rect[3] = std::min(std::max(from.y, to.y), from.y + kAhead) + kMargin;
     g_requested = true;
-    CallMethod<0x450D70>((void*)kPaths, g_rect[0], g_rect[1], g_rect[2], g_rect[3]);  // MakeRequestForNodesToBeLoaded
+    CallMethod<0x450D70>((void*)PathsBase(), g_rect[0], g_rect[1], g_rect[2], g_rect[3]);  // MakeRequestForNodesToBeLoaded
 }
 void Drop() {
-    if (OurRequest()) CallMethod<0x44DD00>((void*)kPaths);  // CPathFind::ReleaseRequestedNodes
+    if (OurRequest()) CallMethod<0x44DD00>((void*)PathsBase());  // CPathFind::ReleaseRequestedNodes
     g_requested = g_targetOn = false;
     g_route.clear();
     g_reach = -1;
@@ -168,11 +217,11 @@ CRGBA g_targetColour = kRed;   // the target's (Target)
 CRGBA g_routeColour = kRed;    // the route found goes in it
 bool Same(const CRGBA& a, const CRGBA& b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
 bool Target(CVector2D& out, CVector2D from) {
-    int h = Ref<int32_t>(addr::MenuManager + 0x2C);  // FrontEndMenuManager.m_nTargetBlipIndex
+    int h = Ref<int32_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "waypoint_blip", 0x2C));  // FrontEndMenuManager.m_nTargetBlipIndex
     uint32_t i = h & 0xFFFF;
-    uintptr_t t = 0xBA86F0 + i * 0x28;  // CRadar::ms_RadarTrace[175]
-    if (h && i < 175 && (Ref<uint8_t>(t + 0x25) & 2) && Ref<uint16_t>(t + 0x14) == (uint16_t)(h >> 16)) {  // in use, counter
-        out = {Ref<float>(t + 0x08), Ref<float>(t + 0x0C)};
+    uintptr_t t = game::ResolveKey(0xBA86F0) + (uintptr_t)i * GAME_CLASS_SIZE("sRadarTrace", 0x28);  // CRadar::ms_RadarTrace[175]
+    if (h && i < 175 && (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(h >> 16)) {  // in use, counter
+        out = {Ref<float>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08)), Ref<float>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08) + 4)};
         g_targetColour = MarkColourChosen(Cfg().markColour) ? MarkRgba(Cfg().markColour) : kRed;
         return true;
     }
@@ -185,12 +234,12 @@ bool Target(CVector2D& out, CVector2D from) {
     bool found = false;
     float best = 1e30f;
     for (int k = 0; k < 175; ++k) {
-        uintptr_t b = 0xBA86F0 + (uintptr_t)k * 0x28;
-        uint8_t bits = Ref<uint8_t>(b + 0x26);
+        uintptr_t b = game::ResolveKey(0xBA86F0) + (uintptr_t)k * GAME_CLASS_SIZE("sRadarTrace", 0x28);
+        uint8_t bits = Ref<uint8_t>(b + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26));
         // tracked (in use) and not short-range, a coordinate blip (m_nBlipType 4) shown on the radar (m_nBlipDisplayFlag 2
         // or 3), no sprite (a contact point, a shop or the waypoint have one)
-        if ((Ref<uint8_t>(b + 0x25) & 6) != 2 || ((bits >> 2) & 0xF) != 4 || !(bits & 2) || Ref<uint8_t>(b + 0x24)) continue;
-        CVector2D p{Ref<float>(b + 0x08), Ref<float>(b + 0x0C)};
+        if ((Ref<uint8_t>(b + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 6) != 2 || ((bits >> 2) & 0xF) != 4 || !(bits & 2) || Ref<uint8_t>(b + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24))) continue;
+        CVector2D p{Ref<float>(b + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08)), Ref<float>(b + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08) + 4)};
         if (float d = Dist(p, from); d < best) best = d, out = p, found = true;
     }
     return found;
@@ -283,7 +332,7 @@ void gps::DrawRoute(const game::CVector2D* remote, const game::CRGBA* remoteColo
     g_partnerColour = remoteColour ? *remoteColour : kRed;
     // where CRadar::DrawMap draws the radar's map: not the menu's (m_bDrawingMap), not the radar of blips only
     // (m_nRadarMode 1), not inside (CGame::currArea)
-    if (Ref<uint8_t>(addr::MenuManager + 0x59) || Ref<int32_t>(addr::MenuManager + 0x24) == 1 || Ref<int32_t>(0xB72914))
+    if (Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_WantsToRestartGame", 0x59)) || Ref<int32_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsRadarMode", 0x24)) == 1 || Ref<int32_t>(0xB72914))
         return;
     g_radarMs = NowMs();
     if (g_route.size() < 2) return;
@@ -298,3 +347,27 @@ void gps::DrawRoute(const game::CVector2D* remote, const game::CRGBA* remoteColo
 }
 
 }  // namespace coop
+
+#ifdef COOP_TESTBOT
+namespace coop::gps {
+DebugRouteStats DebugRoute(float fromX, float fromY, float fromZ, float toX, float toY) {
+    using namespace game;
+    Search(CVector{fromX, fromY, fromZ}, CVector2D{toX, toY});
+    DebugRouteStats out;
+    out.nodes = (int)g_route.size();
+    if (out.nodes) {
+        out.firstX = g_route.front().x, out.firstY = g_route.front().y;
+        out.lastX = g_route.back().x, out.lastY = g_route.back().y;
+        for (size_t i = 1; i < g_route.size(); ++i) {
+            float d = Dist(g_route[i - 1], g_route[i]);
+            out.maxStep = std::max(out.maxStep, d);
+            out.totalLength += d;
+        }
+    }
+    return out;
+}
+int DebugRouteSize(float fromX, float fromY, float fromZ, float toX, float toY) {
+    return DebugRoute(fromX, fromY, fromZ, toX, toY).nodes;
+}
+}  // namespace coop::gps
+#endif

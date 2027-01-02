@@ -30,6 +30,7 @@
 #include "shared/api/net-session/Session.h"
 #include "shared/config/Config.h"
 #include "shared/game/Game.h"
+#include "shared/game/GameTarget.h"
 #include "shared/lib/memory/Memory.h"
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/input/Input.h"
@@ -68,7 +69,8 @@ GenFilenameFn g_origGenerateGameFilename = nullptr;
 
 void __fastcall HookGenerateGameFilename(void* self, void* edx, int slot, char* out) {
     if (slot == flow::kRedirectSlot && !g_redirectPath.empty()) {
-        strcpy(out, g_redirectPath.c_str());
+        strncpy(out, g_redirectPath.c_str(), 259);
+        out[259] = 0;
         return;
     }
     g_origGenerateGameFilename(self, edx, slot, out);
@@ -204,6 +206,9 @@ void RenderOverlay() {
     ui::RenderSkinsMenu();
     ui::RenderConnectMenu();
     g.End();
+#ifdef COOP_TESTBOT
+    TestBotOnOverlay();
+#endif
     ui::In().EndFrame();
     if (!g_screenshotOverlayPath.empty() && NowMs() >= g_screenshotAt) {  // with our overlay
         if (!g.SaveFrame(g_screenshotOverlayPath, g_screenshotScale)) LOGW("Screenshot %s failed", g_screenshotOverlayPath.c_str());
@@ -293,10 +298,11 @@ void LeaveOnExit() {
     flow::OnGameExit();
 }
 
-VoidFn g_origGameShutdown = nullptr;
-void __cdecl HookGameShutdown() {
+using GameShutdownFn = bool(__cdecl*)();
+GameShutdownFn g_origGameShutdown = nullptr;
+bool __cdecl HookGameShutdown() {
     LeaveOnExit();
-    g_origGameShutdown();
+    return g_origGameShutdown();
 }
 
 // MixSets' SkipShutdown takes WinMain's calls of CGame::Shutdown, of the audio's shutdown and of RwTerminate out (0x748E6B,
@@ -399,6 +405,9 @@ void CommonFrame() {
     Heartbeat();
     if (g_lastCommonFrame == g_frameNo) return;
     g_lastCommonFrame = g_frameNo;
+#ifdef COOP_TESTBOT
+    TestBotFrame();
+#endif
 
     if (!ui::In().Installed()) {
         if (void* hwnd = game::GameWindow()) {
@@ -519,7 +528,7 @@ uint64_t g_lastLetterMs = 0;
 template <size_t N>
 bool TypingCheat(int vk, const char* const (&codes)[N]) {
     if (vk < 'A' || vk > 'Z' || NowMs() - g_lastLetterMs > 1500) return false;
-    const char* typed = (const char*)0x969110;
+    const char* typed = (const char*)game::ResolveKey(0x969110);
     size_t n = strnlen(typed, 29);
     char tail[32];
     for (size_t k = n; k >= 1; --k) {  // the longest run of the last keys first
@@ -662,7 +671,7 @@ bool OnKeyDown(int vk, bool repeat) {
 std::wstring SlotPath(int slot) {
     char name[MAX_PATH + 32] = {};
     if (g_origGenerateGameFilename) g_origGenerateGameFilename(nullptr, nullptr, slot - 1, name);
-    else snprintf(name, sizeof name, "%s%d.b", (const char*)0xC16F18, slot);  // not hooked yet: DefaultPCSaveFileName
+    else snprintf(name, sizeof name, "%s%d.b", (const char*)game::ResolveKey(0xC16F18), slot);  // not hooked yet: DefaultPCSaveFileName
     int n = MultiByteToWideChar(CP_ACP, 0, name, -1, nullptr, 0);
     std::wstring w(n, L'\0');
     MultiByteToWideChar(CP_ACP, 0, name, -1, w.data(), n);
@@ -703,7 +712,7 @@ static std::string ToAnsiPath(const std::wstring& w) {
 // The game opens its files by relative paths (CGame::Init2 reads ANIM\PED.IFP and crashes in RwStreamRead when it
 // can't): a current folder left elsewhere by a plugin or a dialog crashed every start of a game on its loading screen
 void KeepGameFolder() {
-    std::string root = (const char*)0xB71AE0;  // CFileMgr::ms_rootDirName: the folder the game started in, with '\'
+    std::string root = (const char*)game::ResolveKey(0xB71AE0);  // CFileMgr::ms_rootDirName: the folder the game started in, with '\'
     while (root.size() > 3 && root.back() == '\\') root.pop_back();
     char cur[MAX_PATH];
     DWORD n = GetCurrentDirectoryA(MAX_PATH, cur);
@@ -753,13 +762,13 @@ bool LoadSaveFile(const std::wstring& path) {
         g_redirectPath.clear();
         return false;
     }
-    game::Ref<uint8_t>(mm + 0x15F) = (uint8_t)flow::kRedirectSlot;  // m_SelectedSlot
-    if (!game::Ref<uint8_t>(mm + 0xE9)) {                            // !m_bMainMenuSwitch -> in game
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "SelectedSlot", 0x15F)) = (uint8_t)flow::kRedirectSlot;  // m_SelectedSlot
+    if (!game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "m_MainMenu", 0xE9))) {                            // !m_bMainMenuSwitch -> in game
         game::CallMethod<0x573330>((void*)mm);                        // DoSettingsBeforeStartingAGame
     }
-    game::Ref<uint8_t>(mm + 0x32) = 1;        // m_bDontDrawFrontEnd
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "m_bWantsToCloseMenu", 0x32)) = 1;        // front end closes
     game::Ref<uint8_t>(0xB72910) = 0;         // CGame::bMissionPackGame
-    game::Ref<uint8_t>(mm + 0x60) = 1;        // m_bLoadingData
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "WantsToLoad", 0x60)) = 1;        // load requested
     LOGI("Loading save %s", g_redirectPath.c_str());
     KeepGameFolder();
     return true;
@@ -769,17 +778,17 @@ bool StartNewGame() {  // what the menu's "Start new game, yes" does (MENU_ACTIO
     const uintptr_t mm = game::addr::MenuManager;
     g_redirectPath.clear();
     game::Ref<uint8_t>(0xB72910) = 0;       // CGame::bMissionPackGame
-    game::Ref<uint8_t>(mm + 0x60) = 0;      // m_bLoadingData: no save
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "WantsToLoad", 0x60)) = 0;      // no save
     game::CallMethod<0x573330>((void*)mm);  // DoSettingsBeforeStartingAGame: m_bStartGameLoading
-    game::Ref<uint8_t>(mm + 0x32) = 1;      // m_bDontDrawFrontEnd
+    game::Ref<uint8_t>(mm + GAME_FIELD_OFFSET("CMenuManager", "m_bWantsToCloseMenu", 0x32)) = 1;      // front end closes
     LOGI("Starting a new game");
     KeepGameFolder();
     return true;
 }
 
 bool InPrologue() {  // a new game's first mission ("INTRO"): it starts by itself and ends once CJ gets on the bike
-    for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-        if (game::Field<uint8_t>(s, 0xDC) && !_strnicmp((const char*)s + 0x08, "intro", 8)) return true;  // m_bIsMission, m_szName
+    for (void* s = game::Ref<void*>(0xA8B42C); s; s = game::ScriptNext(s))  // CTheScripts::pActiveScripts
+        if (game::ScriptMissionFlag(s) && !_strnicmp(game::ScriptLabel(s), "intro", 8)) return true;  // m_bIsMission, m_szName
     return false;
 }
 
@@ -801,14 +810,20 @@ bool SaveWorldSnapshot(std::vector<uint8_t>& out) {
     DWORD wasLen = ansi.size() < 2 || ansi[1] != ':' ? GetCurrentDirectoryW(MAX_PATH, was) : 0;
     if (wasLen) SetCurrentDirectoryW(Cfg().gameDir.c_str());
     // CGenericGameStorage::ms_SaveFileName — GenericSave writes to this path
+#ifdef _WIN64
+    char* saveName = (char*)game::binding::Symbol("?ms_ValidSaveName@CGenericGameStorage@@0PADA");
+#else
     char* saveName = (char*)0xC16DB8;
+#endif
     char backup[260];
+    if (!saveName) return false;
     memcpy(backup, saveName, sizeof(backup));
-    strcpy(saveName, ansi.c_str());
+    strncpy(saveName, ansi.c_str(), 259);
+    saveName[259] = 0;
     // GenericSave ends with CPad::UpdatePads (0x5D171F), a second update in this frame that ate the keys pressed just
     // now: the pads, the keyboard and the mouse are put back as they were (CPad::NewMouseControllerState and Old)
     const std::pair<uintptr_t, size_t> input[] = {{game::addr::Pads, 2 * sizeof(game::CPad)}, {game::addr::NewKeyState, 0x270},
-                                                  {game::addr::OldKeyState, 0x270}, {0xB73418, 0x28}};
+                                                  {game::addr::OldKeyState, 0x270}, {game::ResolveKey(0xB73418), 0x28}};
     std::vector<uint8_t> kept;
     for (auto [at, size] : input) kept.insert(kept.end(), (uint8_t*)at, (uint8_t*)at + size);
     // A save its player did not ask for, at the first moment one may be made: a host's game closed with no report as CJ
@@ -868,6 +883,29 @@ void Init(void* hModule) {
     }
     InstallCrashHandler(coopDir);
 
+#ifdef _WIN64
+    // sa_modern target: the running executable is recognized by its build files (the symbols file next to it and
+    // the layout file shipped under coop\layouts\<sha256>.txt). Until the x86-64 conversion of the client's hooks
+    // and field accesses is complete, a recognized build is only recorded and the mod stays off, leaving the game
+    // untouched; an unknown executable is refused with a message.
+    game::GameTarget target;
+    if (!game::DetectTarget(target, coopDir + L"layouts")) {
+        LOGE("Unsupported game: %s", target.error.c_str());
+        // English only for now: the x86-64 target is still a scaffold, and the translated message waits for it.
+        MessageBoxW(nullptr,
+                    L"SA:COOP does not support this game build yet.\n\nIt supports GTA San Andreas 1.0 US and "
+                    L"sa_modern builds for which the mod has the build's symbols and layout files.\n\nThe mod is off "
+                    L"for now.",
+                    L"SA:COOP", MB_ICONWARNING);
+        return;
+    }
+    game::binding::Stats stats = game::binding::Install(target);
+    game::BindLegacyGlobals();
+    LOGI("sa_modern build %s %s, base %016llX, sha256 %s", target.header.image.c_str(), target.header.kind.c_str(),
+         (unsigned long long)target.moduleBase, target.header.sha256.c_str());
+    LOGI("address catalog: %zu entries, %zu resolved, %zu missing", stats.entries, stats.resolved, stats.missing);
+    LOGI("x86-64 target bound; continuing with the converted startup path");
+#else
     // only gta_sa.exe 1.0 US is supported: every address in this mod is version specific
     wchar_t exePath[MAX_PATH];
     GetModuleFileNameW(nullptr, exePath, MAX_PATH);
@@ -886,6 +924,7 @@ void Init(void* hModule) {
                     L"SA:COOP", MB_ICONWARNING);
         return;
     }
+#endif
 
     if (!mem::Init()) return;
 
@@ -898,21 +937,50 @@ void Init(void* hModule) {
     patches::Apply();
 
     // frame hooks (call-site redirections; chain to whatever was there before)
+#ifdef _WIN64
+    // On x86-64 a call site is found by the names of its caller and callee; the fixed instruction addresses below
+    // belong to the 1.0 US executable only. Commented-out hooks are not converted yet and stay off (their call is
+    // not redirected): the two DebugDisplayTextBuffer redirections (the empty function is folded with other empty
+    // functions by the linker, so a call cannot be told apart by bytes), Idle -> RwCameraEndUpdate (three copies
+    // of the inlined call in Idle; the occurrence must be chosen from the source), and WinMain ->
+    // RsEventHandler(rsTERMINATE) (ten RsEventHandler calls in WinMain; the one passing rsTERMINATE must be told
+    // apart).
+    mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "?Process@CGame@@SAXXZ", 0, &HookGameProcess, &g_origGameProcess,
+                        "Idle -> CGame::Process");
+    mem::RedirectCallInShift<&HookMenuProcess>("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "?Process@CMenuManager@@QEAAXXZ", 0,
+                        &g_origMenuProcess, "AppEventHandler -> CMenuManager::Process");
+    // FrontendIdle was inlined into AppEventHandler by the compiler; its RwCameraEndUpdate call lives there now.
+    mem::RedirectCallIn("?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", "RwCameraEndUpdate", 0,
+                        &HookEndUpdateMenu, &g_origEndUpdateMenu, "AppEventHandler -> RwCameraEndUpdate");
+    // Idle has three RwCameraEndUpdate calls; the last one is the end-of-frame call in DoRWStuffEndOfFrame, where
+    // the legacy hook sat (DebugDisplayTextBuffer is folded/empty in sa_modern, so DrawOverlayIfMissed covers it).
+    mem::RedirectCallIn("?Idle@@YAXPEAX@Z", "RwCameraEndUpdate", 2, &HookEndUpdateIngame, &g_origEndUpdateIngame,
+                        "Idle -> RwCameraEndUpdate");
+    mem::RedirectCallInShift<&HookRadioName>("?Render2dStuff@@YAXXZ", "?DisplayRadioStationName@CAudioEngine@@QEAAXXZ", 0,
+                        &g_origRadioName, "Render2dStuff -> CAudioEngine::DisplayRadioStationName");
+    mem::RedirectCallIn("WinMain", "?Shutdown@CGame@@SA_NXZ", 0, &HookGameShutdown, &g_origGameShutdown,
+                        "WinMain -> CGame::Shutdown");
+    // WinMain calls RsEventHandler(rsTERMINATE) on a failed renderer start and again in the final shutdown; the
+    // legacy call was the final one (occurrence 1).
+    mem::RedirectCallIn("WinMain", "?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z", 1, &HookTerminateEvent,
+                        &g_origTerminateEvent, "WinMain -> RsEventHandler(rsTERMINATE)");
+#else
     mem::RedirectCallFn(0x53E981, &HookGameProcess, &g_origGameProcess);      // Idle -> CGame::Process
     mem::RedirectCallFn(0x53E7A5, &HookMenuProcess, &g_origMenuProcess);      // FrontendIdle -> CMenuManager::Process
     mem::RedirectCallFn(0x53EBE4, &HookDebugTextIngame, &g_origDebugTextIngame);  // Idle -> DebugDisplayTextBuffer
     mem::RedirectCallFn(0x53E86C, &HookDebugTextMenu, &g_origDebugTextMenu);  // FrontendIdle -> DebugDisplayTextBuffer
     mem::RedirectCallFn(0x53EBF5, &HookEndUpdateIngame, &g_origEndUpdateIngame);  // Idle -> RwCameraEndUpdate
     mem::RedirectCallFn(0x53E87D, &HookEndUpdateMenu, &g_origEndUpdateMenu);      // FrontendIdle -> RwCameraEndUpdate
-    mem::HookFn(0x58D490, &HookHudAfterFade, &g_origHudAfterFade, "CHud::DrawAfterFade");
     mem::RedirectCallFn(0x53E4FA, &HookRadioName, &g_origRadioName);  // Render2dStuff -> DisplayRadioStationName
-    mem::HookFn(0x6190A0, &HookGenerateGameFilename, &g_origGenerateGameFilename, "C_PcSave::GenerateGameFilename");
+    mem::RedirectCallFn(0x748E6B, &HookGameShutdown, &g_origGameShutdown);  // WinMain -> CGame::Shutdown
+    mem::RedirectCallFn(0x748E9C, &HookTerminateEvent, &g_origTerminateEvent);  // WinMain -> RsEventHandler(rsTERMINATE)
+#endif
+    mem::HookFn(0x58D490, &HookHudAfterFade, &g_origHudAfterFade, "CHud::DrawAfterFade");
+    mem::HookFnShift<&HookGenerateGameFilename>(0x6190A0, &g_origGenerateGameFilename, "C_PcSave::GenerateGameFilename");
     mem::HookFn(0x53C550, &HookShutDownForRestart, &g_origShutDownForRestart, "CGame::ShutDownForRestart");
     mem::HookFn(0x53C680, &HookInitialiseWhenRestarting, &g_origInitWhenRestarting, "CGame::InitialiseWhenRestarting");
     mem::HookFn(0x5D17B0, &HookGenericLoad, &g_origGenericLoad, "CGenericGameStorage::GenericLoad");
     mem::HookFn(0x53BB80, &HookShutdownRenderWare, &g_origShutdownRenderWare, "CGame::ShutdownRenderWare");  // RwTerminate only
-    mem::RedirectCallFn(0x748E6B, &HookGameShutdown, &g_origGameShutdown);  // WinMain -> CGame::Shutdown
-    mem::RedirectCallFn(0x748E9C, &HookTerminateEvent, &g_origTerminateEvent);  // WinMain -> RsEventHandler(rsTERMINATE)
 
     for (auto* m : Modules()) {
         LOGI("Module: %s", m->Name());

@@ -42,22 +42,77 @@ bool Aircraft(CVehicle* v) {
     return type == VEHICLE_TYPE_HELI || type == VEHICLE_TYPE_PLANE || type == VEHICLE_TYPE_FHELI || type == VEHICLE_TYPE_FPLANE;
 }
 
+#ifdef _WIN64
+// CAutomobile::StopNitroEffect is inlined in sa_modern; kill both nitro effect systems and clear their pointers.
+void StopNitroCompat(CVehicle* v) {
+    using KillFn = void(__fastcall*)(void*);
+    static const KillFn kill = reinterpret_cast<KillFn>(game::binding::Symbol("?Kill@FxSystem_c@@QEAAXXZ"));
+    if (!v) return;
+    void*& a = Field<void*>(v, GAME_FIELD_OFFSET("CAutomobile", "m_pFxSysNitro1", 2952));
+    void*& b = Field<void*>(v, GAME_FIELD_OFFSET("CAutomobile", "m_pFxSysNitro2", 2960));
+    if (a) { if (kill) kill(a); a = nullptr; }
+    if (b) { if (kill) kill(b); b = nullptr; }
+}
+
+// free function IsValidModForVehicle is inlined in sa_modern; mirror its checks through the PDB layouts.
+bool IsValidModForVehicleCompat(uint32_t modelId, CVehicle* v) {
+    using NumWheelsFn = int(__cdecl*)(int);
+    using WheelFn = int(__cdecl*)(int, int);
+    static const uintptr_t infos = game::binding::Symbol("?ms_modelInfoPtrs@CModelInfo@@0PAPEAVCBaseModelInfo@@A");
+    static const NumWheelsFn numWheels = reinterpret_cast<NumWheelsFn>(
+        game::binding::Symbol("?GetNumWheelUpgrades@CVehicleModelInfo@@SAHH@Z"));
+    static const WheelFn wheel = reinterpret_cast<WheelFn>(
+        game::binding::Symbol("?GetWheelUpgrade@CVehicleModelInfo@@SAHHH@Z"));
+    if (!infos || !v) return false;
+    int vmiIndex = Field<uint16_t>(v, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22));
+    void* vehicleInfo = Ref<void*>(infos + (uintptr_t)vmiIndex * sizeof(void*));
+    void* modelInfo = Ref<void*>(infos + (uintptr_t)modelId * sizeof(void*));
+    if (!vehicleInfo || !modelInfo) return false;
+    uint16_t flags = Field<uint16_t>(modelInfo, GAME_FIELD_OFFSET("CBaseModelInfo", "m_flags", 0x12));
+    bool replacement = (flags & 0x100) != 0;
+    int upgradeId = (flags & 0x7C00) >> 10;
+    if (replacement && upgradeId == 2) {  // CAR_WHEEL_RF
+        if (!numWheels || !wheel) return false;
+        int cls = Field<uint8_t>(vehicleInfo, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_wheelUpgradeClass", 0x67));
+        for (int i = 0, n = numWheels(cls); i < n; ++i)
+            if ((uint32_t)wheel(cls, i) == modelId) return true;
+    } else if (!replacement && upgradeId == 17) {  // VEH_UPGRADE_STEREO
+        int audio = GAME_FIELD_OFFSET("CVehicle", "m_VehicleAudioEntity", 400) +
+                    GAME_FIELD_OFFSET("CAEVehicleAudioEntity", "m_VehicleAudioSetting", 148);
+        int radioType = Field<uint8_t>(v, audio + GAME_FIELD_OFFSET("tVehicleAudioSettings", "RadioType", 27));
+        int bass = Field<uint8_t>(v, audio + GAME_FIELD_OFFSET("tVehicleAudioSettings", "BassSetting", 6));
+        bool upgraded = Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) +
+                                             GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bUpgradedStereo", 6)) & 0x10;
+        return radioType == 0 && (bass != 1 || upgraded);
+    } else {
+        for (int i = 0; i < 18; ++i)  // VEH_UPGRADE_MAX
+            if ((uint32_t)Field<int16_t>(vehicleInfo, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_upgradeModels", 0x546) + i * 2) == modelId)
+                return true;
+    }
+    return false;
+}
+#endif
+
 void SetVehicleCreatedBy(CVehicle* v, uint8_t by) { CallMethod<0x6D5D70>(v, (int)by); }  // keeps CCarCtrl counters right
 
-// A script of this game holds the car: its mission's list (CTheScripts::MissionCleanUp, 75 x {type, handle}, 1 a car)
+// A script of this game holds the car: its mission's list (CTheScripts::MissionCleanUp, mission cleanup list, 1 a car)
 // or the car STORE_CAR_CHAR_IS_IN stored (CTheScripts::StoreVehicleIndex). Such a car stays a mission car here.
 bool ScriptHolds(CVehicle* v) {
     int h = GetVehicleRef(v);
     if (h == Ref<int32_t>(0xA447EC)) return true;
-    for (int i = 0; i < 75; ++i)
-        if (Ref<uint8_t>(0xA90850 + (uintptr_t)i * 8) == 1 && Ref<int32_t>(0xA90850 + (uintptr_t)i * 8 + 4) == h) return true;
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)
+        if (Ref<uint8_t>(game::ResolveKey(0xA90850) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8) + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 1 && Ref<int32_t>(game::ResolveKey(0xA90850) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8) + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == h) return true;
     return false;
 }
 
 bool HasPlayerInside(CVehicle* v) {
-    if (v->Driver() && v->Driver()->IsPlayer()) return true;
-    for (int i = 0; i < 8; ++i)
-        if (v->Passengers()[i] && v->Passengers()[i]->IsPlayer()) return true;
+    if (!v || !IsVehicleValid(v)) return false;
+    CPed* driver = v->Driver();
+    if (driver && IsPedValid(driver) && driver->IsPlayer()) return true;
+    for (int i = 0; i < 8; ++i) {
+        CPed* passenger = v->Passengers()[i];
+        if (passenger && IsPedValid(passenger) && passenger->IsPlayer()) return true;
+    }
     return false;
 }
 
@@ -69,7 +124,13 @@ void SetVehicleMatrix(CVehicle* v, const CVector& pos, const Quat& q) {
     CallMethod<0x446F90>(v);  // CEntity::UpdateRW
     CallMethod<0x532B00>(v);  // CEntity::UpdateRwFrame
 }
-constexpr int kDamageManager = 0x5A0, kBikeTyres = 0x65C;  // CAutomobile::m_damageManager, CBike::m_nWheelStatus
+// CAutomobile::Damage, CBike::m_nWheelStatus: the 32-bit layout's offsets, the running build's on x86-64 (0x5A0 is
+// CVehicle::pPassengers there: writing the owner's damage over it put the owner's pointer bytes into the copy's seats)
+int DamageManagerOffset() { return GAME_FIELD_OFFSET("CAutomobile", "Damage", 0x5A0); }
+int DamageEngineOffset() { return DamageManagerOffset() + GAME_FIELD_OFFSET("CDamageManager", "m_Engine", 4); }
+int DamageDoorOffset() { return DamageManagerOffset() + GAME_FIELD_OFFSET("CDamageManager", "m_Door", 9); }
+int DamagePanelsOffset() { return DamageManagerOffset() + GAME_FIELD_OFFSET("CDamageManager", "m_Panels", 20); }
+int BikeTyresOffset() { return GAME_FIELD_OFFSET("CBike", "m_nWheelStatus", 0x65C); }
 
 bool HasDamageManager(CVehicle* v) {  // CAutomobile and its subclasses
     switch (v->VehicleSubClass()) {
@@ -94,18 +155,22 @@ void SetupDamageAfterLoad(CVehicle* v) {  // of the exact class
 // lost since the last rebuild falls once; the ones lost before are only hidden: the spawn gives up with 150 temporary
 // objects about (CObject::nNoTempObjects).
 void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
-    uint8_t* dm = (uint8_t*)v + kDamageManager + 4;
+    const int base = DamageEngineOffset();
+    uint8_t* dm = (uint8_t*)v + base;
+    const int doorOff = DamageDoorOffset() - base, panelsOff = DamagePanelsOffset() - base;
     if (!memcmp(dm, damage, sizeof(damage))) return;
     uint8_t fresh[20];  // the new state with what the copy had lost already left on
     memcpy(fresh, damage, sizeof(fresh));
     for (int d = 0; d < 6; ++d)  // bonnet, boot, the four doors
-        if (dm[5 + d] == 4) fresh[5 + d] = 0;  // DAMSTATE_NOTPRESENT
+        if (doorOff >= 0 && doorOff + d < 20 && dm[doorOff + d] == 4) fresh[doorOff + d] = 0;  // DAMSTATE_NOTPRESENT
     uint32_t had, panels;
-    memcpy(&had, dm + 16, 4);
-    memcpy(&panels, fresh + 16, 4);
-    for (int p : {0, 1, 5, 6})  // the wings, the bumpers
-        if (((had >> 4 * p) & 0xF) == 3) panels &= ~(0xFu << 4 * p);  // DAMSTATE_OPENED_DAMAGED
-    memcpy(fresh + 16, &panels, 4);
+    if (panelsOff >= 0 && panelsOff + 4 <= 20) {
+        memcpy(&had, dm + panelsOff, 4);
+        memcpy(&panels, fresh + panelsOff, 4);
+        for (int p : {0, 1, 5, 6})  // the wings, the bumpers
+            if (((had >> 4 * p) & 0xF) == 3) panels &= ~(0xFu << 4 * p);  // DAMSTATE_OPENED_DAMAGED
+        memcpy(fresh + panelsOff, &panels, 4);
+    }
     CallMethod<0x6A3440>(v);  // CAutomobile::Fix
     memcpy(dm, fresh, sizeof(fresh));
     SetupDamageAfterLoad(v);
@@ -119,8 +184,8 @@ void ApplyDamage(CVehicle* v, const uint8_t (&damage)[20]) {
 
 VehicleLook CaptureLook(CVehicle* v) {
     VehicleLook l;
-    if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + kDamageManager + 4, sizeof(l.damage));
-    if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy(l.bikeTyres, (uint8_t*)v + kBikeTyres, 2);
+    if (HasDamageManager(v)) memcpy(l.damage, (uint8_t*)v + DamageEngineOffset(), sizeof(l.damage));
+    if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy(l.bikeTyres, (uint8_t*)v + BikeTyresOffset(), 2);
     memcpy(l.colors, v->Colors(), 4);
     memcpy(l.upgrades, v->Upgrades(), sizeof(l.upgrades));
     l.lock = (uint8_t)v->DoorLock();
@@ -151,6 +216,30 @@ void __cdecl HookSteerAICarWithPhysics(CVehicle* v) {
 
 // CHeli::HeliSearchLights (0xC1C990) has 4 places and CHeli::AddHeliSearchLight does not check: with the other game's
 // helicopters copied here a night chase can light more, and a 5th wrote over what follows the array
+#ifdef _WIN64
+// AddHeliSearchLight is inlined into CHeli::PreRender in sa_modern; wrap PreRender to cap the four search lights and
+// narrow a script's light once it is stored.
+using HeliPreRenderFn = void(__fastcall*)(void*);
+HeliPreRenderFn g_origHeliPreRender = nullptr;
+void __fastcall HookHeliPreRender(void* heli) {
+    uint32_t* count = (uint32_t*)game::binding::Symbol("?NumberOfSearchLights@CHeli@@2IA");
+    uint8_t* lights = (uint8_t*)game::binding::Symbol("?HeliSearchLights@CHeli@@2PAUHeliSearchLight@@A");
+    uint8_t* lightOn = heli ? &Field<uint8_t>(heli, GAME_FIELD_OFFSET("CHeli", "m_bSearchLightOn", 0xA11)) : nullptr;
+    uint32_t before = count ? *count : 0;
+    bool disabled = false;
+    if (count && lightOn && *count >= 4 && *lightOn) *lightOn = 0, disabled = true;
+    g_origHeliPreRender(heli);
+    if (disabled && lightOn) *lightOn = 1;
+    if (count && lights) {
+        for (uint32_t i = before; i < *count && i < 8; ++i) {
+            uint8_t* l = lights + (size_t)i * GAME_CLASS_SIZE("HeliSearchLight", 0x4C);
+            if (std::fabs(Field<float>(l, GAME_FIELD_OFFSET("HeliSearchLight", "brightness", 0x1C)) - VehicleState::kScriptLight) < 0.001f)
+                Field<float>(l, GAME_FIELD_OFFSET("HeliSearchLight", "radius", 0x18)) = std::min(Field<float>(l, GAME_FIELD_OFFSET("HeliSearchLight", "radius", 0x18)), 5.0f);
+        }
+        if (*count > 4) *count = 4;
+    }
+}
+#else
 using AddSearchLightFn = void(__cdecl*)(const CVector&, const CVector&, float, float, uint32_t, uint8_t, uint8_t);
 AddSearchLightFn g_origAddSearchLight = nullptr;
 void __cdecl HookAddSearchLight(const CVector& from, const CVector& to, float radius, float power, uint32_t corona,
@@ -159,18 +248,33 @@ void __cdecl HookAddSearchLight(const CVector& from, const CVector& to, float ra
     if (std::fabs(power - VehicleState::kScriptLight) < 0.001f) radius = std::min(radius, 5.0f);
     if (Ref<uint32_t>(0xC1C96C) < 4) g_origAddSearchLight(from, to, radius, power, corona, clip, shadow);  // NumberOfSearchLights
 }
+#endif
 
 // The horn sounds for as long as the counter is up only in the player's own car (STATUS_PLAYER); in any other car the
 // audio plays a random honking pattern. A mirror honks while its owner's horn does, as the owner hears it.
+#ifdef _WIN64
+// GetHornState is inlined into UpdateParameters in sa_modern; override the horn state passed to the named PlayHornOrSiren.
+using PlayHornFn = void(__fastcall*)(void*, uint8_t, uint8_t, uint8_t, void*);
+PlayHornFn g_origPlayHorn = nullptr;
+void __fastcall HookPlayHorn(void* audio, uint8_t horn, uint8_t siren, uint8_t fast, void* params) {
+    if (!horn && Net().Online() && params) {
+        auto* v = Field<CVehicle*>(params, GAME_FIELD_OFFSET("cVehicleParams", "pVehicle", 0x10));
+        if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv) && nv->hasState &&
+            (nv->state.flags & VehicleState::F_HORN)) horn = 1;
+    }
+    g_origPlayHorn(audio, horn, siren, fast, params);
+}
+#else
 using HornStateFn = void(__fastcall*)(void*, void*, bool*, void*);
 HornStateFn g_origHornState = nullptr;
 void __fastcall HookGetHornState(void* audio, void* edx, bool* on, void* params) {
     g_origHornState(audio, edx, on, params);
     if (*on || !Net().Online()) return;
-    auto* v = Field<CVehicle*>(params, 0x10);  // tVehicleParams::Vehicle
+    auto* v = Field<CVehicle*>(params, GAME_FIELD_OFFSET("cVehicleParams", "pVehicle", 0x10));  // tVehicleParams::Vehicle
     if (NetVehicle* nv = Vehicles::Instance().Find(v); nv && Vehicles::Instance().IsMirror(*nv) && nv->hasState)
         *on = (nv->state.flags & VehicleState::F_HORN) != 0;
 }
+#endif
 
 // A mirror's status is the AI's (STATUS_PHYSICS), and for it CAutomobile::NitrousControl (0x6A3EA0) burns the nitro
 // by itself as soon as it is ready, with no pad asked: the copy of a car with a bottle burned it on its own, used its
@@ -186,7 +290,11 @@ static void __fastcall HookNitrousControl(CVehicle* v, void* edx, int8_t boost) 
                 float gas = v->GasPedal();  // its owner's (ApplyMirror): the flames as NitrousControl sizes them
                 CallMethod<0x6A3BD0>(v, gas <= 0.0f ? 0.5f : std::fabs(gas) / 2.0f + 0.5f);  // CAutomobile::DoNitroEffect
             } else {
+#ifdef _WIN64
+                StopNitroCompat(v);
+#else
                 CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+#endif
             }
             return;
         }
@@ -200,10 +308,21 @@ static bool HasNitroBottle(CVehicle* v) {
 }
 
 void Vehicles::OnInstallHooks() {
-    mem::HookFn(0x6A3EA0, &HookNitrousControl, &g_origNitrous, "CAutomobile::NitrousControl");
+    mem::HookFnShift<&HookNitrousControl>(0x6A3EA0, &g_origNitrous, "CAutomobile::NitrousControl");
     mem::HookFn(0x437C20, &HookSteerAICarWithPhysics, &g_origSteerAI, "CCarCtrl::SteerAICarWithPhysics");
-    mem::HookFn(0x4F61E0, &HookGetHornState, &g_origHornState, "CAEVehicleAudioEntity::GetHornState");
+#ifdef _WIN64
+    {
+        uintptr_t horn = game::binding::Symbol("?PlayHornOrSiren@CAEVehicleAudioEntity@@AEAAXEEEAEAVcVehicleParams@@@Z");
+        if (horn) mem::Hook(horn, (void*)&HookPlayHorn, (void**)&g_origPlayHorn, "CAEVehicleAudioEntity::PlayHornOrSiren");
+        else LOGW("CAEVehicleAudioEntity::PlayHornOrSiren is missing from this build");
+        uintptr_t heli = game::binding::Symbol("?PreRender@CHeli@@UEAAXXZ");
+        if (heli) mem::Hook(heli, (void*)&HookHeliPreRender, (void**)&g_origHeliPreRender, "CHeli::PreRender");
+        else LOGW("CHeli::PreRender is missing from this build");
+    }
+#else
+    mem::HookFnShift<&HookGetHornState>(0x4F61E0, &g_origHornState, "CAEVehicleAudioEntity::GetHornState");
     mem::HookFn(0x6C45B0, &HookAddSearchLight, &g_origAddSearchLight, "CHeli::AddHeliSearchLight");
+#endif
     Net().SetHandler(proto::G_VEH_CREATE, [](uint8_t from, Reader& r) { Instance().HandleCreate(from, r); });
     Net().SetHandler(proto::G_VEH_REMOVE, [](uint8_t from, Reader& r) { Instance().HandleRemove(from, r); });
     Net().SetHandler(proto::G_VEH_SYNC, [](uint8_t from, Reader& r) { Instance().HandleSync(from, r); });
@@ -264,8 +383,8 @@ VehicleSpawn Vehicles::SpawnOf(const NetVehicle& nv) const {
     sp.area = TrueArea(v);
     sp.lockState = (uint8_t)v->DoorLock();
     sp.script = nv.createdByUs ? nv.script : v->CreatedBy() == VEHICLE_CREATED_MISSION;
-    sp.owned = (Field<uint8_t>(v, 0x42A) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
-    sp.extras[0] = Field<int8_t>(v, 0x438), sp.extras[1] = Field<int8_t>(v, 0x439);  // CVehicle::m_anExtras
+    sp.owned = (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) & 2) != 0;  // CVehicle::bHasBeenOwnedByPlayer
+    sp.extras[0] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp1", 0x438)), sp.extras[1] = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_comp2", 0x439));  // CVehicle::m_anExtras
     return sp;
 }
 
@@ -334,7 +453,11 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
     for (int16_t want : nv.look.upgrades) {
         if (want < 0 || in((const int16_t*)v->Upgrades(), want)) continue;
         // a part of a mod this game lacks crashes the streamer; IsValidModForVehicle: what a mod shop here offers it
+#ifdef _WIN64
+        if (!IsValidModel(want) || !IsValidModForVehicleCompat(want, v)) continue;
+#else
         if (!IsValidModel(want) || !Call<0x49B010, bool>(want, v)) continue;
+#endif
         Cmd(0x06E9).I(want).Run();                          // REQUEST_VEHICLE_MOD
         if (!Cmd(0x06EA).I(want).Run()) continue;           // HAS_VEHICLE_MOD_LOADED: try again next time
         int dummy = 0;
@@ -351,7 +474,7 @@ void Vehicles::ApplyLook(NetVehicle& nv) {
         ApplyDamage(v, nv.look.damage);
         memcpy(nv.damageShown, nv.look.damage, sizeof(nv.damageShown));
         nv.damageOn = v;
-    } else if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy((uint8_t*)v + kBikeTyres, nv.look.bikeTyres, 2);
+    } else if (v->VehicleSubClass() == VEHICLE_TYPE_BIKE) memcpy((uint8_t*)v + BikeTyresOffset(), nv.look.bikeTyres, 2);
     // the lock it had when it became known stayed: a mission car locked then held the partner who got in, after the
     // mission it was opened only in the owner's game (the Savanna of "Cesar Vialpando"); same rule as at the spawn
     v->DoorLock() = nv.look.lock == 2 && !nv.script ? 1 : nv.look.lock;
@@ -434,7 +557,7 @@ CVehicle* Vehicles::SpawnMirror(const VehicleSpawn& sp) {
     // its owner's components (a Picador's surfboard, a convertible's roof up or down): picked as its clump is made
     // (CVehicleModelInfo::ChooseComponent), at random unless asked for (ms_compsToUse, -2: at random). They differed
     // between the two games (27.10).
-    auto* comps = (int8_t*)0x8A6458;  // CVehicleModelInfo::ms_compsToUse
+    auto* comps = (int8_t*)game::ResolveKey(0x8A6458);  // CVehicleModelInfo::ms_compsToUse
     for (int i = 0; i < 2; ++i) comps[i] = sp.extras[i] >= -1 && sp.extras[i] <= 5 ? sp.extras[i] : -2;
     // CREATE_CAR clears the copy's spot of this game's own cars (ClearSpaceForMissionEntity). One of ours it clears gave
     // way to the copy and none keeps it (HandleRemove): two games had their own cars on the same spots of a car park,
@@ -455,7 +578,7 @@ CVehicle* Vehicles::SpawnMirror(const VehicleSpawn& sp) {
     if (!sp.script) v->VehicleFlagsLo() &= ~8u;
     // CCarCtrl::CreateCarForScript marks it as a player's own (bHasBeenOwnedByPlayer, 0x4321E7): stealing the other game's
     // traffic was never reported here (#92). As its owner's game has it: a car a player had is no theft.
-    if (!sp.script && !sp.owned) Field<uint8_t>(v, 0x42A) &= ~2u;
+    if (!sp.script && !sp.owned) Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bHasBeenOwnedByPlayer", 0x02)) &= ~2u;
     SetVehicleMatrix(v, sp.pos, sp.rot);
     memcpy(v->Colors(), sp.colors, 4);
     v->Health() = sp.health;
@@ -595,8 +718,12 @@ void Vehicles::Release(NetVehicle& nv) {
     nv.noCollision = false;
     // ours now: with the nitro flag and no bottle its own NitrousControl would show flames that never go out
     if (nv.nosForced && IsVehicleValid(v) && !HasNitroBottle(v)) {
-        Field<uint32_t>(v, 0x38C) &= ~0x80000u;
+        Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) &= ~0x80000u;
+#ifdef _WIN64
+        StopNitroCompat(v);
+#else
         CallMethod<0x6A3E60>(v);  // CAutomobile::StopNitroEffect
+#endif
     }
     nv.nosForced = false;
     if (nv.crashProofHere && IsVehicleValid(v)) v->PhysicalFlags() &= ~CPhysical::PF_COLLISION_PROOF;
@@ -765,7 +892,7 @@ void Vehicles::HandleRemove(uint8_t from, Reader& r) {
 static bool CanGiveAway(CVehicle* v) {
     uint8_t by = v->CreatedBy();
     if ((by != VEHICLE_CREATED_RANDOM && by != VEHICLE_CREATED_PARKED) || v->Status() == STATUS_WRECKED ||
-        Field<CVehicle*>(v, 0x4C4) || Field<CVehicle*>(v, 0x4C8) ||  // towing or towed: the pair stays together
+        Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) || Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)) ||  // towing or towed: the pair stays together
         !CallMethod<0x6D1180, bool>(v) ||                             // CVehicle::CanBeDeleted: the engine's own test
         CallMethod<0x534540, bool>(v) || ScriptHolds(v))               // CEntity::GetIsOnScreen: it does not vanish in view
         return false;
@@ -935,24 +1062,24 @@ void ApplyParts(CVehicle* v, const VehicleState& st) {
     // a plane's gear (CPlane::SetGearUp) or a tank's turret into a bike or a boat
     int type = v->VehicleSubClass(), model = v->ModelIndex();
     if ((st.extras & VehicleState::X_BIKE) && (type == VEHICLE_TYPE_BIKE || type == VEHICLE_TYPE_BMX)) {
-        Field<float>(v, 0x648) = Field<float>(v, 0x64C) = st.lean;  // LeanAngle, DesiredLeanAngle: as its owner shows it
-        Field<float>(v, 0x650) = st.leanFwd;                          // LeanFwd
+        Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fLeanAngle", 0x08)) = Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fDesiredLeanAngle", 0x0C)) = st.lean;  // LeanAngle, DesiredLeanAngle: as its owner shows it
+        Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fLeanFwd", 0x10)) = st.leanFwd;                          // LeanFwd
         // its rider stands up on the pedals as the owner's does: the copy's status counts no taps, it only sat (#9).
         // A motorbike (CBike) has no such field: the object ends before it
-        if (type == VEHICLE_TYPE_BMX) Field<float>(v, 0x818) = (st.flags & VehicleState::F_SPRINT) ? 10.0f : 0.0f;
+        if (type == VEHICLE_TYPE_BMX) Field<float>(v, GAME_FIELD_OFFSET("CBmx", "m_fControlPedaling", 0x818)) = (st.flags & VehicleState::F_SPRINT) ? 10.0f : 0.0f;
     }
     if ((st.extras & VehicleState::X_MISC) && (type <= VEHICLE_TYPE_PLANE || type == VEHICLE_TYPE_TRAILER))
-        Field<uint16_t>(v, 0x86C) = st.misc;
+        Field<uint16_t>(v, GAME_FIELD_OFFSET("CAutomobile", "m_nSuspensionHydraulics", 0x86C)) = st.misc;
     if ((st.extras & VehicleState::X_GEAR) && type == VEHICLE_TYPE_PLANE) {
-        float& gear = Field<float>(v, 0x9CC);
+        float& gear = Field<float>(v, GAME_FIELD_OFFSET("CPlane", "m_fLGearAngle", 0x9CC));
         if (st.gear >= 1.0f && gear < 1.0f) CallMethod<0x6CAC20>(v);         // CPlane::SetGearUp: no wheels
         else if (st.gear == 0.0f && gear != 0.0f) CallMethod<0x6CAC70>(v);  // CPlane::SetGearDown
         gear = st.gear;
-        Field<float>(v, 0x994) = std::clamp(st.gas - st.brake, -1.0f, 1.0f);  // m_fAccelerationBreakStatus: jet flames
+        Field<float>(v, GAME_FIELD_OFFSET("CPlane", "m_fThrottleControl", 0x994)) = std::clamp(st.gas - st.brake, -1.0f, 1.0f);  // m_fAccelerationBreakStatus: jet flames
     }
     if ((st.extras & VehicleState::X_TURRET) && (model == 432 || model == 601 || model == 407)) {
-        Field<float>(v, 0x94C) = st.turretYaw;
-        Field<float>(v, 0x950) = st.turretPitch;
+        Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunOrientation", 0x94C)) = st.turretYaw;
+        Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunElevation", 0x950)) = st.turretPitch;
     }
 }
 
@@ -960,7 +1087,7 @@ void ApplyParts(CVehicle* v, const VehicleState& st) {
 // right stick, so they are computed here from his stick the same way; a mirror has the mission-car status for which
 // CAutomobile::HydraulicControl takes them from CVehicle::m_aSpecialHydraulicData (4 slots for the whole game).
 void ApplyHydraulics(CVehicle* v, const VehicleState& st) {
-    if (v->VehicleSubClass() != VEHICLE_TYPE_AUTOMOBILE || !(Field<uint32_t>(v, 0x38C) & 0x20000)) return;  // bHydraulicInst
+    if (v->VehicleSubClass() != VEHICLE_TYPE_AUTOMOBILE || !(Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) & 0x20000)) return;  // bHydraulicInst
     RemotePlayer* rp = v->Driver() ? Players::Instance().FindByPed(v->Driver()) : nullptr;
     if (!rp) return;
     const PadState& pad = rp->state.pad;
@@ -975,9 +1102,9 @@ void ApplyHydraulics(CVehicle* v, const VehicleState& st) {
         wheel[3] = std::max(0.0f, rr);
     }
     bool active = st.misc != 0 || wheel[0] + wheel[1] + wheel[2] + wheel[3] > 0.0f;
-    int8_t slot = Field<int8_t>(v, 0x48B);  // CVehicle::m_vehicleSpecialColIndex
-    if (active && slot < 0 && CallMethod<0x6DF3D0, bool>(v)) slot = Field<int8_t>(v, 0x48B);  // GetSpecialColModel
-    if (slot >= 0 && slot < 4) memcpy((void*)(0xC1CB60 + (uintptr_t)slot * 0x28 + 0x18), wheel, sizeof(wheel));
+    int8_t slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // CVehicle::m_vehicleSpecialColIndex
+    if (active && slot < 0 && CallMethod<0x6DF3D0, bool>(v)) slot = Field<int8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nSpecialColModel", 0x48B));  // GetSpecialColModel
+    if (slot >= 0 && slot < 4) memcpy((void*)(game::ResolveKey(0xC1CB60) + (uintptr_t)slot * GAME_CLASS_SIZE("tHydraulicData", 0x28) + GAME_FIELD_OFFSET("tHydraulicData", "aScriptControl", 0x18)), wheel, sizeof(wheel));
 }
 
 void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
@@ -1019,7 +1146,7 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     CVehicle* tower = nullptr;
     if (!wreck && (st.extras & VehicleState::X_TOW))
         if (NetVehicle* tn = Find(st.tower); tn && tn->veh != v && IsVehicleValid(tn->veh)) tower = tn->veh;
-    if (tower && !Field<CVehicle*>(v, 0x4C4) && !Field<CVehicle*>(tower, 0x4C8))  // m_pTowingVehicle, m_pVehicleBeingTowed
+    if (tower && !Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) && !Field<CVehicle*>(tower, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)))  // m_pTowingVehicle, m_pVehicleBeingTowed
         if (CallVirtual<61, bool>(v, tower, false))                                 // CVehicle::SetTowLink (vtable +0xF4)
             LOGD("Vehicle %04X hooked to %04X here", nv.netId, st.tower);
     // a remote player (or nobody) drives it: no local pad input must reach this vehicle. A trailer keeps its own
@@ -1086,9 +1213,9 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     // (often still driving) and stayed a wreck. It burns and smokes here as there, and blows up with it (F_WRECKED).
     int type = v->VehicleSubClass();
     if (type == VEHICLE_TYPE_BIKE || type == VEHICLE_TYPE_BMX)
-        Field<float>(v, 0x7BC) = std::min(Field<float>(v, 0x7BC), 4000.0f);  // CBike::m_BlowUpTimer
+        Field<float>(v, GAME_FIELD_OFFSET("CBike", "m_BlowUpTimer", 0x7BC)) = std::min(Field<float>(v, GAME_FIELD_OFFSET("CBike", "m_BlowUpTimer", 0x7BC)), 4000.0f);  // CBike::m_BlowUpTimer
     else if (type != VEHICLE_TYPE_BOAT && type != VEHICLE_TYPE_TRAIN)
-        Field<float>(v, 0x8E4) = std::min(Field<float>(v, 0x8E4), 4000.0f);  // CAutomobile::m_fBurnTimer
+        Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "m_BlowUpTimer", 0x8E4)) = std::min(Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "m_BlowUpTimer", 0x8E4)), 4000.0f);  // CAutomobile::m_fBurnTimer
     if (nv.hasLook && NowMs() - nv.lookCheckMs >= 500) {
         nv.lookCheckMs = NowMs();
         ApplyLook(nv);
@@ -1096,7 +1223,7 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     // its nitro burns in its owner's game: NitrousControl (HookNitrousControl shows the flames) runs only for a car with
     // nitro in it (bNosInst), and a copy may have no bottle (a phone's look sends none, 08.12): it has the flag meanwhile
     if (type <= VEHICLE_TYPE_QUAD) {
-        uint32_t& handling = Field<uint32_t>(v, 0x38C);  // CVehicle::m_nHandlingFlagsIntValue
+        uint32_t& handling = Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C));  // CVehicle::m_nHandlingFlagsIntValue
         bool burns = (st.extras & VehicleState::X_NITRO) != 0;
         if (burns && !(handling & 0x80000)) {
             handling |= 0x80000;
@@ -1120,13 +1247,45 @@ void Vehicles::ApplyMirror(NetVehicle& nv, float dt) {
     v->Health() = st.health;
     v->SetEngineOn((st.flags & VehicleState::F_ENGINE) != 0);
     v->SetSiren((st.flags & VehicleState::F_SIREN) != 0);
-    int16_t alarm = Field<int16_t>(v, 0x45C);  // CVehicle::m_nAlarmState: a car alarm keeps its time in the horn counter
-    if (alarm == 0 || alarm == -1) Field<uint32_t>(v, 0x514) = (st.flags & VehicleState::F_HORN) ? 1 : 0;  // the siren's yelp asks it
+    int16_t alarm = Field<int16_t>(v, GAME_FIELD_OFFSET("CVehicle", "CarAlarmState", 0x45C));  // CVehicle::m_nAlarmState: a car alarm keeps its time in the horn counter
+    if (alarm == 0 || alarm == -1) Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_cHorn", 0x514)) = (st.flags & VehicleState::F_HORN) ? 1 : 0;  // the siren's yelp asks it
     ApplyParts(v, st);
     ApplyHydraulics(v, st);
 }
 
+// A vehicle can keep a stale occupant pointer (a copy or a ped removed while the game still held it): the engine's
+// PreRender/CanBeDeleted read it. Clear any occupant that is not a live ped in this game's ped pool.
+void RepairOccupants() {
+    CPoolHeader* pool = VehiclePool();
+    if (!pool || !pool->objects || !pool->byteMap) return;
+    for (int i = 0; i < pool->size; ++i) {
+        if (pool->byteMap[i] < 0) continue;
+        auto* v = (CVehicle*)(pool->objects + (size_t)i * kVehiclePoolElemSize);
+        if (!IsVehicleValid(v)) continue;
+        bool bad = false;
+        if (CPed* d = v->Driver(); d && !IsPedValid(d)) {
+            LOGW("Vehicle %d (model %d): clearing stale driver pointer %p", GetVehicleRef(v), (int)v->ModelIndex(), (void*)d);
+            v->Driver() = nullptr;
+            bad = true;
+        }
+        int count = 0;
+        for (int k = 0; k < 8; ++k) {
+            CPed* q = v->Passengers()[k];
+            if (!q) continue;
+            if (!IsPedValid(q)) {
+                LOGW("Vehicle %d (model %d): clearing stale passenger[%d] pointer %p", GetVehicleRef(v), (int)v->ModelIndex(), k, (void*)q);
+                v->Passengers()[k] = nullptr;
+                bad = true;
+                continue;
+            }
+            ++count;
+        }
+        if (bad) v->NumPassengers() = (uint8_t)count;
+    }
+}
+
 void Vehicles::OnPreProcess() {
+    RepairOccupants();
     if (!Net().Online() || !core::IsPlayerReady()) return;
     // handed to another player whose announcement never came (it had no copy of it): gone, as it went at the hand-over
     std::vector<uint16_t> late;
@@ -1176,7 +1335,7 @@ void Vehicles::OnPreProcess() {
 void Vehicles::SendState(NetVehicle& nv) {
     VehicleState st = VehicleState::Capture(nv.veh);
     st.time = (uint32_t)NowMs();
-    if (CVehicle* t = Field<CVehicle*>(nv.veh, 0x4C4))  // CVehicle::m_pTowingVehicle: the other game hooks its copies too
+    if (CVehicle* t = Field<CVehicle*>(nv.veh, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)))  // CVehicle::m_pTowingVehicle: the other game hooks its copies too
         if (NetVehicle* tn = Find(t)) {
             st.extras |= VehicleState::X_TOW;
             st.tower = tn->netId;
@@ -1193,7 +1352,7 @@ void Vehicles::ScanTraffic() {
     if (!pool) return;
     std::vector<uint16_t> gone;
     // our remote-controlled toy goes out wherever it flies: the other game learns from it where we look (RcToys)
-    CVehicle* toy = PlayerInfos()[0].remoteVehicle;
+    CVehicle* toy = PlayerInfos()[0].RemoteVehicle();
     // and the one our player is a gunner on: the partner goes onto its copy from anywhere, and that copy went from under it
     // as the mission flew the helicopter 840 m off in one frame ("The Da Nang Thang", 04.11)
     CEntity* onVehicle = FindPlayerPed(0)->AttachedTo();
@@ -1223,7 +1382,7 @@ void Vehicles::ScanTraffic() {
         // A car generator's car far from its player: the game took it away out of the camera at once and made it again,
         // 37 burglary vans in 10 minutes 144 m from the host at the driving school (03.11), and each one went out and was
         // made and deleted in the other game. A parked car goes out once it has stood 5 s (CVehicle::m_nCreationTime).
-        if (v->CreatedBy() == VEHICLE_CREATED_PARKED && !HasPlayerInside(v) && Ref<uint32_t>(0xB7CB84) - Field<uint32_t>(v, 0x430) < 5000)
+        if (v->CreatedBy() == VEHICLE_CREATED_PARKED && !HasPlayerInside(v) && Ref<uint32_t>(0xB7CB84) - Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_TimeOfCreation", 0x430)) < 5000)
             continue;
         if (v == toy || RemoteViewDistance(v->GetPosition(), TrueArea(v)) < (Aircraft(v) ? kAirIn : kTrafficIn)) EnsureNetworked(v);
     }
@@ -1270,7 +1429,7 @@ void Vehicles::ReleaseKeptCar() {
 // keeps it held (it would wake it). A car with somebody else of ours in it (traffic) is the game's own business (its
 // ghost mode). The game holds its own mission entities so (m_bIsStaticWaitingForCollision).
 void Vehicles::HoldCarsWithoutGround() {
-    auto frozen = [](CVehicle* v) { return (Field<uint32_t>(v, 0x40) & 0x2000) != 0; };  // CPhysical::bDontApplySpeed
+    auto frozen = [](CVehicle* v) { return (Field<uint32_t>(v, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)) & 0x2000) != 0; };  // CPhysical::bDontApplySpeed
     CPlayerPed* me = FindPlayerPed(0);
     auto oursInside = [me](CVehicle* v) { return me && me->InVehicle() && me->Vehicle() == v; };
     auto peopleInside = [](CVehicle* v) {  // anyone but the players (their copies included)
@@ -1300,7 +1459,7 @@ void Vehicles::HoldCarsWithoutGround() {
     for (auto& [id, nv] : m_byId) {
         CVehicle* v = nv.veh;
         if (IsMirror(nv) || !IsVehicleValid(v) || oursInside(v) || peopleInside(v) || ScriptHolds(v) || frozen(v) ||
-            v->Status() == STATUS_WRECKED || Field<CVehicle*>(v, 0x4C4) || Field<CVehicle*>(v, 0x4C8) || ground(v))  // towing, towed
+            v->Status() == STATUS_WRECKED || Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) || Field<CVehicle*>(v, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)) || ground(v))  // towing, towed
             continue;
         int h = GetVehicleRef(v);
         Cmd(0x0519).I(h).I(1).Run();  // FREEZE_CAR_POSITION
@@ -1310,6 +1469,7 @@ void Vehicles::HoldCarsWithoutGround() {
 }
 
 void Vehicles::OnPostProcess() {
+    RepairOccupants();
     if (!Net().Online() || !core::IsPlayerReady()) return;
     CPlayerPed* me = FindPlayerPed(0);
     uint64_t now = NowMs();
@@ -1321,7 +1481,7 @@ void Vehicles::OnPostProcess() {
     // a trailer or a car this player's vehicle tows is simulated here from now on
     if (CVehicle* mine = me->InVehicle() && me->Vehicle() && me->Vehicle()->Driver() == me ? me->Vehicle() : nullptr) {
         int n = 0;  // a baggage train: each trailer tows the next
-        for (auto* towed = Field<CVehicle*>(mine, 0x4C8); towed && n < 4; towed = Field<CVehicle*>(towed, 0x4C8), ++n)
+        for (auto* towed = Field<CVehicle*>(mine, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)); towed && n < 4; towed = Field<CVehicle*>(towed, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)), ++n)
             if (NetVehicle* tn = Find(towed); tn && IsMirror(*tn)) TakeOwnership(*tn);  // CVehicle::m_pVehicleBeingTowed
     }
     if (now - m_lastScan >= 250) {
@@ -1338,9 +1498,9 @@ void Vehicles::OnPostProcess() {
                 // CHeli::ProcessControl just switched its searchlight off (no police AI, no player here) and
                 // CHeli::PreRender (0x6C5420) adds the light to this frame at night: as the owner's
                 if (nv.veh->VehicleSubClass() == VEHICLE_TYPE_HELI) {
-                    Field<uint8_t>(nv.veh, 0xA11) = (nv.state.extras & VehicleState::X_LIGHT) != 0;  // m_bSearchLightEnabled
-                    Field<CVector>(nv.veh, 0x9F4) = nv.state.lightTarget;                          // m_vecSearchLightTarget
-                    Field<float>(nv.veh, 0xA00) = nv.state.lightPower;                             // m_fSearchLightIntensity
+                    Field<uint8_t>(nv.veh, GAME_FIELD_OFFSET("CHeli", "m_bSearchLightOn", 0xA11)) = (nv.state.extras & VehicleState::X_LIGHT) != 0;  // m_bSearchLightEnabled
+                    Field<CVector>(nv.veh, GAME_FIELD_OFFSET("CHeli", "m_SearchLightX", 0x9F4)) = nv.state.lightTarget;                          // m_vecSearchLightTarget
+                    Field<float>(nv.veh, GAME_FIELD_OFFSET("CHeli", "m_LightBrightness", 0xA00)) = nv.state.lightPower;                             // m_fSearchLightIntensity
                 }
             }
             continue;
@@ -1378,7 +1538,7 @@ void Vehicles::OnPostProcess() {
         // and fire lagged 2 s behind
         if (speed > 0.1f || std::fabs(nv.veh->Health() - nv.sentHealth) >= 1.0f) nv.lastChangeMs = now;
         bool active = now - nv.lastChangeMs < 3000;
-        bool towed = Field<CVehicle*>(nv.veh, 0x4C4) != nullptr;  // CVehicle::m_pTowingVehicle
+        bool towed = Field<CVehicle*>(nv.veh, GAME_FIELD_OFFSET("CVehicle", "m_pTowingVehicle", 0x4C4)) != nullptr;  // CVehicle::m_pTowingVehicle
         uint64_t interval = towed ? 50 : active ? 100 : 2000;
         if (now - nv.lastSendMs >= interval) {
             nv.lastSendMs = now;
@@ -1392,7 +1552,7 @@ void Vehicles::OnSessionEnd() {
     // the cars held still for want of ground (HoldCarsWithoutGround lets them go only in a session): one left frozen
     // stood so in the game played on alone, and would not drive
     for (int h : m_heldNoGround)
-        if (CVehicle* v = GetVehicle(h); v && (Field<uint32_t>(v, 0x40) & 0x2000)) Cmd(0x0519).I(h).I(0).Run();  // FREEZE_CAR_POSITION off
+        if (CVehicle* v = GetVehicle(h); v && (Field<uint32_t>(v, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)) & 0x2000)) Cmd(0x0519).I(h).I(0).Run();  // FREEZE_CAR_POSITION off
     m_heldNoGround.clear();
     // mirrors stay in the world as this game's cars (the other game's scripts hold nothing here any more)
     for (auto& [id, nv] : m_byId)

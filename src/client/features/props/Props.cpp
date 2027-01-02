@@ -30,7 +30,7 @@ namespace {
 using namespace game;
 using game::script::Cmd;
 
-constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {uint8 type, int32 handle}
+constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: mission cleanup list
 constexpr int TASK_SIMPLE_HOLD_ENTITY = 307, TASK_SIMPLE_PICKUP_ENTITY = 308, TASK_SIMPLE_PUTDOWN_ENTITY = 309;
 constexpr uint8_t HOLD_ENTITY_UPDATE_TRANSLATION_ONLY = 0x10;
 constexpr int kPedNodes = 19;
@@ -144,9 +144,9 @@ bool IsCopy(CObject* o);  // one of the other game's things here
 
 // the host's mission objects go over as such (mission-objects), with their moves
 bool MissionObject(int handle) {
-    for (int i = 0; i < 75; ++i) {
-        uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8;
-        if (Ref<uint8_t>(e) == 3 && Ref<int32_t>(e + 4) == handle) return true;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i) {
+        uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8);
+        if (Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 && Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == handle) return true;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
     }
     return false;
 }
@@ -159,7 +159,7 @@ std::vector<void*> HoldTasks(CPed* ped) {
     std::vector<void*> out;
     void* intel = ped->Intelligence();
     if (!intel) return out;
-    auto** slots = (void**)((uint8_t*)intel + 4);  // CTaskManager: 5 primary tasks, then 6 secondary ones
+    auto** slots = (void**)(game::TaskManagerOf(intel));  // CTaskManager: 5 primary tasks, then 6 secondary ones
     auto walk = [&](void* task) {
         for (; task; task = CallVirtual<2, void*>(task)) {  // CTask::GetSubTask
             int type = CallVirtual<4, int>(task);           // CTask::GetTaskType
@@ -182,7 +182,7 @@ bool ReadLook(CObject* o, Prop& p) {
     p.model = o->ModelIndex();
     p.area = o->AreaCode();
     p.visible = o->IsVisible();
-    p.scale = Field<float>(o, 0x15C);  // CObject::m_fScale
+    p.scale = Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C));  // CObject::m_fScale
     p.animBlock = -1;
     p.animKey = 0;
     auto* clump = (uint8_t*)o->RwObject();
@@ -239,7 +239,7 @@ void Scan() {
     // the people the other game has copies of: our player and our shared peds
     std::map<CPhysical*, std::pair<uint8_t, uint16_t>> holders;
     if (me) holders[me] = {BY_PLAYER, 0};
-    if (CPoolHeader* pool = PedPool())
+    if (CPoolHeader* pool = PedPool(); pool && pool->objects && pool->byteMap)
         for (int i = 0; i < pool->size; ++i) {
             if (pool->byteMap[i] < 0) continue;
             auto* ped = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
@@ -250,13 +250,13 @@ void Scan() {
     // our side activity's objects (its mission script's list): the host's story mission's go with Objects.cpp
     std::vector<int32_t> activity;
     if (!(Net().IsHost() && HostReplicating()))
-        for (int i = 0; i < 75; ++i)
-            if (uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8; Ref<uint8_t>(e) == 3) activity.push_back(Ref<int32_t>(e + 4));
+        for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)
+            if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3) activity.push_back(Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)));
 
     std::vector<std::pair<CObject*, Prop>> found;
     for (auto& [ped, who] : holders)
         for (void* t : HoldTasks((CPed*)ped)) {
-            auto* e = Field<CEntity*>(t, 0x08);  // m_pEntityToHold
+            auto* e = Field<CEntity*>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08));  // m_pEntityToHold
             // the host's crate in our hands: Objects carries it; the owner's cue at a pool table for two: Pool
             if (!e || !e->IsObject() || MissionObjectCopy(e) || PoolTableCopy(e)) continue;
             if (std::any_of(found.begin(), found.end(), [e](const auto& x) { return x.first == (CObject*)e; })) continue;
@@ -264,10 +264,10 @@ void Scan() {
             p.by = who.first;
             p.holder = who.second;
             p.hang = HANG_HELD;
-            p.offset = Field<CVector>(t, 0x0C);     // m_vecPosition
-            p.bone = Field<uint8_t>(t, 0x18);       // m_nBoneFrameId
-            p.boneFlags = Field<uint8_t>(t, 0x19);  // m_bBoneFlags
-            p.turn = Field<float>(t, 0x1C);         // m_fRotation
+            p.offset = Field<CVector>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_vecAttachOffset", 0x0C));     // m_vecPosition
+            p.bone = Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_nBoneId", 0x18));       // m_nBoneFrameId
+            p.boneFlags = Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_nOrientateFlags", 0x19));  // m_bBoneFlags
+            p.turn = Field<float>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_fHeadingOffset", 0x1C));         // m_fRotation
             found.push_back({(CObject*)e, p});
         }
     if (CPoolHeader* pool = ObjectPool())
@@ -290,7 +290,7 @@ void Scan() {
                 // objects of two models) are made by the wanted player's game only: the other one had the police cars
                 // and the SWAT team standing behind nothing. Seen there where they stand here, knocked over here too.
                 int model = o->ModelIndex();
-                bool roadblock = Field<uint8_t>(o, 0x13C) == 3 &&  // OBJECT_TEMPORARY (our copies are 6)
+                bool roadblock = Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) == 3 &&  // OBJECT_TEMPORARY (our copies are 6)
                                  (model == Ref<int16_t>(0x8CD57C) || model == Ref<int16_t>(0x8CD580));  // MI_DYN_ROADBARRIER_6, MI_LA_FUCKCAR1
                 // A side activity's things lying about: its script made them in this game only, and the other player
                 // saw the pool played on an empty table. Not the one in a hand (the cue): found above.
@@ -314,9 +314,9 @@ void Scan() {
             p.by = h->second.first;
             p.holder = h->second.second;
             p.hang = HANG_ATTACHED;
-            p.offset = Field<CVector>(o, 0x100);  // CPhysical::m_vecAttachOffset
-            p.euler = Field<CVector>(o, 0x10C);   // m_vecAttachedEntityRotation
-            p.rot = Field<Quat>(o, 0x118);        // m_qAttachedEntityRotation
+            p.offset = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100));  // CPhysical::m_vecAttachOffset
+            p.euler = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C));   // m_vecAttachedEntityRotation
+            p.rot = Field<Quat>(o, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118));        // m_qAttachedEntityRotation
             found.push_back({o, p});
         }
 
@@ -485,7 +485,7 @@ bool Create(Copy& c, CPed* holder) {
     if (!o) return false;
     // OBJECT_MISSION2 (an external script's object): a mission object to the game, but CPools::SaveObjectPool keeps only
     // OBJECT_MISSION ones, and the host's saves and world snapshots kept the copies floating where they were
-    Field<uint8_t>(o, 0x13C) = 6;
+    Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) = 6;
     Cmd(0x0382).I(h).I(0).Run();  // SET_OBJECT_COLLISION: only to be seen
     c.solid = 0;
     Cmd(0x0550).I(h).I(1).Run();  // FREEZE_OBJECT_POSITION: it goes where this module or its attachment puts it
@@ -506,10 +506,10 @@ void InHand(CObject* o, CPed* ped, const Prop& p) {
     auto* clump = (uint8_t*)ped->RwObject();
     CMatrix *m = o->Matrix(), *pm = ped->Matrix();
     if (!clump || clump[0] != 2 || !m || !pm || p.bone >= kPedNodes) return;
-    void* node = Field<void*>(ped, 0x488 + p.bone * 4);  // CPed::m_apBones: AnimBlendFrameData
+    void* node = Field<void*>(ped, GAME_FIELD_OFFSET("CPed", "m_aPedFrames", 0x488) + p.bone * sizeof(void*));  // CPed::m_apBones: AnimBlendFrameData
     void* hier = Call<0x734A40, void*>(clump);           // GetAnimHierarchyFromSkinClump
     if (!node || !hier) return;
-    int i = Call<0x7C51A0, int>(hier, Field<int32_t>(node, 0x14));  // RpHAnimIDGetIndex(AnimBlendFrameData::BoneTag)
+    int i = Call<0x7C51A0, int>(hier, Field<int32_t>(node, GAME_FIELD_OFFSET("AnimBlendFrameData", "boneTag", 0x14)));  // RpHAnimIDGetIndex(AnimBlendFrameData::BoneTag)
     auto* bones = Call<0x7C5120, uint8_t*>(hier);                    // RpHAnimHierarchyGetMatrixArray: world matrices
     if (i < 0 || !bones) return;
     const CMatrix& b = *(const CMatrix*)(bones + (size_t)i * 0x40);
@@ -588,7 +588,7 @@ void FollowArms(Copy& c, CPed* holder) {
         if (anim::BlendDelta(a) >= 0.0f && Call<0x53CF70, uint32_t>(anim::NameKey(anim::Hierarchy(a)), "_O") == anim::NameKey(c.animApplied))
             body = a;
     if (!cue) return;
-    Field<float>(cue, 0x24) = body ? 0.0f : 1.0f;  // CAnimBlendAssociation::m_fSpeed
+    Field<float>(cue, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = body ? 0.0f : 1.0f;  // CAnimBlendAssociation::m_fSpeed
     if (body) anim::SetCurrentTime(cue, std::min(anim::CurrentTime(body), anim::TotalTime(c.animApplied)));
 }
 
@@ -609,9 +609,9 @@ void Apply(Copy& c) {
         }
         // the owner's hang as it is: PositionAttachedEntity (CWorld::ProcessAttachedEntities) takes the quaternion
         // when it has an imaginary part, the angles otherwise
-        Field<CVector>(o, 0x100) = c.p.offset;
-        Field<CVector>(o, 0x10C) = c.p.euler;
-        Field<Quat>(o, 0x118) = c.p.rot;
+        Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)) = c.p.offset;
+        Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) = c.p.euler;
+        Field<Quat>(o, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118)) = c.p.rot;
     } else {
         if (o->AttachedTo()) Detach(c);
         if (c.p.hang == HANG_HELD) {
@@ -636,7 +636,7 @@ void Apply(Copy& c) {
         Cmd(0x0382).I(c.handle).I(solid ? 1 : 0).Run();  // SET_OBJECT_COLLISION
         c.solid = (int8_t)solid;
     }
-    Field<float>(o, 0x15C) = c.p.scale;  // CObject::m_fScale (CObject::PreRender scales it)
+    Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) = c.p.scale;  // CObject::m_fScale (CObject::PreRender scales it)
     Animate(c);
     if (holder) FollowArms(c, holder);
 }

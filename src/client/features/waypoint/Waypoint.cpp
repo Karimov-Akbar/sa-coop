@@ -27,7 +27,7 @@ namespace coop {
 namespace {
 using namespace game;
 
-constexpr uintptr_t kTargetBlip = addr::MenuManager + 0x2C;  // FrontEndMenuManager.m_nTargetBlipIndex
+inline uintptr_t kTargetBlip() { return addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "waypoint_blip", 0x2C); }  // FrontEndMenuManager.m_nTargetBlipIndex
 
 struct Remote {
     CVector2D pos;
@@ -40,11 +40,11 @@ uint64_t g_pollMs = 0;
 
 // the blip the map menu placed, while it is still in use
 bool LocalWaypoint(CVector2D& out) {
-    int h = Ref<int32_t>(kTargetBlip);
+    int h = Ref<int32_t>(kTargetBlip());
     if (!h || (h & 0xFFFF) >= 175) return false;  // the radar has 175 traces (as Gps.cpp)
-    uintptr_t t = 0xBA86F0 + (h & 0xFFFF) * 0x28;  // CRadar::ms_RadarTrace
-    if (!(Ref<uint8_t>(t + 0x25) & 2) || Ref<uint16_t>(t + 0x14) != (uint16_t)(h >> 16)) return false;  // in use, counter
-    const CVector& p = Ref<CVector>(t + 0x08);
+    uintptr_t t = game::ResolveKey(0xBA86F0) + (uintptr_t)(h & 0xFFFF) * GAME_CLASS_SIZE("sRadarTrace", 0x28);  // CRadar::ms_RadarTrace
+    if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) || Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) != (uint16_t)(h >> 16)) return false;  // in use, counter
+    const CVector& p = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
     out = {p.x, p.y};
     return true;
 }
@@ -52,7 +52,14 @@ bool LocalWaypoint(CVector2D& out) {
 // both the radar (a tail jump from CRadar::DrawRadar) and the menu map draw their blips here, and the other players'
 // arrows (Players) after them: one hook of the function for both
 constexpr int kWaypointSprite = 41;  // RADAR_SPRITE_WAYPOINT
-constexpr uintptr_t kBlipSprites = 0xBAA250;  // CRadar::RadarBlipSprites: CSprite2d, its RwTexture* alone
+#ifdef _WIN64
+void* BlipSprite(int index) {
+    return (uint8_t*)game::binding::Symbol("?RadarBlipSprites@CRadar@@2PAVCSprite2d@@A") +
+           (uintptr_t)index * GAME_CLASS_SIZE("CSprite2d", 4);
+}
+#else
+void* BlipSprite(int index) { return (void*)(0xBAA250 + (uintptr_t)index * 4); }  // CRadar::RadarBlipSprites: CSprite2d, its RwTexture* alone
+#endif
 
 // The waypoint's sprite is a red cross on a black disc, and a colour the game draws it in only darkens the red: a copy in a
 // player's colour (its red turned into that colour, the black kept), made once for each colour from the game's texture
@@ -67,18 +74,18 @@ void* TintedWaypoint(const CRGBA& c) {
         g_tinted.clear();
     }
     void*& made = g_tinted[key];  // stays null for a colour whose copy failed
-    auto* tex = Ref<uint8_t*>(kBlipSprites + kWaypointSprite * 4);
-    auto* src = tex ? Field<uint8_t*>(tex, 0x00) : nullptr;  // RwTexture::raster
+    auto* tex = Field<uint8_t*>(BlipSprite(kWaypointSprite), 0);
+    auto* src = tex ? Field<uint8_t*>(tex, GAME_FIELD_OFFSET("RwTexture", "raster", 0x00)) : nullptr;  // RwTexture::raster
     // a mod's sprite kept compressed (DXT) is no row of pixels, whatever depth its file names: read as one it gave noise and
     // ran past its end (RwD3D9RasterIsCompressed, 0x820C90)
-    if (!src || Field<int32_t>(src, 0x14) != 32 || Call<0x820C90, int>(src)) return nullptr;
-    int w = Field<int32_t>(src, 0x0C), h = Field<int32_t>(src, 0x10);
+    if (!src || Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "depth", 0x14)) != 32 || Call<0x820C90, int>(src)) return nullptr;
+    int w = Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "width", 0x0C)), h = Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "height", 0x10));
     void* dst = Call<0x7FB230, void*>(w, h, 32, 0x0504);  // RwRasterCreate: rwRASTERTYPETEXTURE | rwRASTERFORMAT8888
     auto* in = dst ? Call<0x7FB2D0, uint8_t*>(src, (uint8_t)0, 2) : nullptr;  // RwRasterLock(rwRASTERLOCKREAD)
-    int inStride = Field<int32_t>(src, 0x18);
+    int inStride = Field<int32_t>(src, GAME_FIELD_OFFSET("RwRaster", "stride", 0x18));
     auto* out = in ? Call<0x7FB2D0, uint8_t*>(dst, (uint8_t)0, 1) : nullptr;  // rwRASTERLOCKWRITE
     if (out) {
-        int outStride = Field<int32_t>(dst, 0x18), top = 1;
+        int outStride = Field<int32_t>(dst, GAME_FIELD_OFFSET("RwRaster", "stride", 0x18)), top = 1;
         for (int y = 0; y < h; ++y)  // B G R A: its red is how bright it is
             for (int x = 0; x < w; ++x) top = std::max<int>(top, in[y * inStride + x * 4 + 2]);
         for (int y = 0; y < h; ++y)
@@ -99,14 +106,14 @@ void* TintedWaypoint(const CRGBA& c) {
     }
     made = Call<0x7F37C0, void*>(dst);  // RwTextureCreate
     if (made)  // RwTexture::filterAddressing: the game's addressing, linear (the copy has no mipmaps)
-        Field<uint32_t>(made, 0x50) = (Field<uint32_t>(tex, 0x50) & ~0xFFu) | 2u;
+        Field<uint32_t>(made, GAME_FIELD_OFFSET("RwTexture", "filterAddressing", 0x50)) = (Field<uint32_t>(tex, GAME_FIELD_OFFSET("RwTexture", "filterAddressing", 0x50)) & ~0xFFu) | 2u;
     return made;
 }
 
 // RADAR_SPRITE_WAYPOINT in a colour: the game draws it (CRadar::DrawRadarSprite), with our copy in its sprite for that call.
 // Drawn by our own code it was larger than the game's: a widescreen fix gives the radar's sprites sizes of its own (10.11).
 void DrawWaypoint(float x, float y, const CRGBA& colour) {
-    void*& sprite = Ref<void*>(kBlipSprites + kWaypointSprite * 4);  // CSprite2d::m_pTexture
+    void*& sprite = Field<void*>(BlipSprite(kWaypointSprite), 0);  // CSprite2d::m_pTexture
     void* own = sprite;
     if (void* tinted = TintedWaypoint(colour)) sprite = tinted;
     Call<0x585FF0>((uint16_t)kWaypointSprite, x, y, (uint8_t)255);
@@ -142,7 +149,7 @@ void __cdecl HookDrawBlips() {
     gps::DrawRoute(latest ? &latest->pos : nullptr, by && !by->markColour.empty() ? &routeColour : nullptr);
     // our own waypoint, the game's, in our colour when we chose one (the user's word, 10.11): the copy in its sprite's slot
     // for the game's drawing
-    void*& sprite = Ref<void*>(kBlipSprites + kWaypointSprite * 4);  // CSprite2d::m_pTexture
+    void*& sprite = Field<void*>(BlipSprite(kWaypointSprite), 0);  // CSprite2d::m_pTexture
     void* stock = sprite;
     if (MarkColourChosen(Cfg().markColour))
         if (void* tinted = TintedWaypoint(MarkRgba(Cfg().markColour))) sprite = tinted;
@@ -190,7 +197,7 @@ public:
 
     // a save keeps its waypoint, so the host's world gave the partner the host's waypoint as his own
     void OnGameStarted() override {
-        int& h = Ref<int32_t>(kTargetBlip);
+        int& h = Ref<int32_t>(kTargetBlip());
         if (!Net().Online() || Net().IsHost() || !h) return;
         Call<0x587CE0>(h);  // CRadar::ClearBlip
         h = 0;

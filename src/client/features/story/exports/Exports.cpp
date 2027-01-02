@@ -57,12 +57,12 @@ bool g_based = false, g_sentAny = false;
 uint64_t g_sentMs = 0;
 
 int32_t& Global(uint16_t n) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)n * 4); }
-int32_t Local(void* s, int n) { return Field<int32_t>(s, 0x3C + n * 4); }  // CRunningScript::m_aLocalVars
+int32_t Local(void* s, int n) { return ScriptLocals(s)[n]; }  // CRunningScript::m_aLocalVars
 bool Same(const List& a, const List& b) { return !memcmp(&a, &b, sizeof a); }
 
 void* Thread() {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (!_strnicmp(Field<char[8]>(s, 0x08), "impexpm", 8)) return s;
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
+        if (!_strnicmp(ScriptLabel(s), "impexpm", 8)) return s;
     return nullptr;
 }
 
@@ -115,7 +115,7 @@ void NextList(List& l) {
 void Show(void* s, const List& l) {
     for (int i = 0; i < kCars; ++i)
         if (int g = Global(kGenerators + l.stage * kCars + i); l.flags[i] && g >= 0 && g < 500) Cmd(0x014C).I(g).I(0).Run();  // SWITCH_CAR_GENERATOR
-    uint8_t*& ip = Field<uint8_t*>(s, 0x14);  // CRunningScript::m_pCurrentIP
+    uint8_t*& ip = Field<uint8_t*>(s, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // CRunningScript::m_pCurrentIP
     if (ip == (uint8_t*)(addr::ScriptSpace + kIdleIp) && !Local(s, kMode) && !Local(s, kStep)) ip = (uint8_t*)(addr::ScriptSpace + kRedrawIp);
 }
 
@@ -139,7 +139,7 @@ void TakeDelivery(void* s, const Incoming& in) {
     if (Net().IsHost())  // the world's progress: the partner's follows it
         for (int slot : kProgressSlots)
             if (before <= slot && slot < after) Cmd(0x030C).I(1).Run();  // PLAYER_MADE_PROGRESS
-    int32_t& money = PlayerInfos()[0].money;
+    int32_t& money = PlayerInfos()[0].Money();
     money = (int32_t)std::min<int64_t>((int64_t)money + in.paid, kMaxMoney);
     if (!Net().IsHost()) SaveProfileNow();  // a world reload puts the profile's money back
     Show(s, shown);

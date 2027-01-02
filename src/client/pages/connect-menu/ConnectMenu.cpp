@@ -178,7 +178,7 @@ bool KeyField(float x, float y, float w, float h, const std::string& text, bool 
 }  // namespace
 
 bool ConnectMenuKey(int vk) {
-    if (!g_visible || g_capture < 0) return false;
+    if (!g_visible || g_capture < 0 || g_capture >= kBoundKeys) return false;
     if (vk == VK_ESCAPE) return g_capture = -1, true;
     // F9 opens this window, Alt and Windows' keys belong to Windows
     if (vk == VK_F9 || vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU || vk == VK_LWIN || vk == VK_RWIN) return true;
@@ -242,6 +242,21 @@ void ProcessConnectMenu() {
     }
     if (g_visible && NowMs() - g_slotsTime > 3000) RefreshSlots();
 }
+
+#ifdef COOP_TESTBOT
+int TestConnectPage() {
+    if (g_keysPage) return 2;
+    if (g_gamesPage) return 3;
+    if (Net().Online() || flow::GetPhase() != flow::Phase::Idle) return 4;
+    return g_tab ? 1 : 0;
+}
+void TestConnectTab(int tab) {
+    g_tab = tab ? 1 : 0;
+    g_formError.clear();
+    RefreshSlots();
+}
+void TestConnectOpenGames() { ShowOpenGames(); }
+#endif
 
 void RenderConnectMenu() {
     if (!g_visible) return;

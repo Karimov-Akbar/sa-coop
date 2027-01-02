@@ -1,0 +1,513 @@
+{
+  "schema": 1,
+  "active_target": {
+    "name": "sa_modern v0.5.0 Windows x86-64",
+    "sha256": "0ecdc6be3952128f7128e360977aff49548f51c66819f4da8c81e81e64427433"
+  },
+  "generalized_classes": {
+    "abi_hooks": "active x64 hook detour signature vs catalog/PDB symbol: member/static, arity, by-value aggregate/sret, ShiftHook dummy edx, return category",
+    "abi_vtable_hooks": "direct vtable slot replacement resolved from PE rdata + PDB symbols and compared to the raw x64 member ABI",
+    "abi_calls": "Call/CallMethod/CallStd target member/static, aggregate return/sret, arity and return compatibility",
+    "abi_symbols": "direct binding::Symbol casts/typedefs vs PDB/C API signatures",
+    "abi_c_api": "RenderWare/vorbis/Win32 non-decorated C functions checked against header-derived signatures",
+    "raw_memory": "raw Field offsets, raw +0x arithmetic, and class-sized fixed literal memcpy/memset/memmove",
+    "memory_safe": "unbounded string operations and analyzer-detected null/dangling/overflow hazards",
+    "script_vm": "ScriptSpace accesses (stock main.scm globals or bounds-validated dynamic offsets)",
+    "test_coverage": "required real-path semantic regression checks and TestBot commands",
+    "field_binding": "Field<T> type/name semantic binding: pointer/float Field reading a boolean-named GAME_FIELD_OFFSET member (resolves to a valid but wrong x64 field offset)",
+    "save_boundary": "Host world save (PC 28-block format) boundary: layout fields, counts, handles, indexes, table IDs, script-space bases, pickup ring and radio/radar state validated by coop::save::Check before LoadHostWorld",
+    "profile_boundary": "Partner profile blob (SCPF C_PROFILE_SAVE/S_PROFILE) validation before Progress::ApplyProfile mutates local game state",
+    "visual_direction": "Radar/map marker/arrow geometry against actual entity heading, game formulas and map/radar orientation",
+    "ui_semantics": "User-facing action text/state matching what the action actually did"
+  },
+  "tools": {
+    "deep_audit": "tools/modern/deep_audit.py (--json writes the machine-readable scan ledger)",
+    "msvc_sig": "tools/modern/msvc_sig.py",
+    "c_api_signatures": "tools/modern/c_api_signatures.json",
+    "existing_gates": [
+      "tools/modern/audit.py",
+      "tools/modern/abi_audit.py",
+      "tools/modern/offline.py",
+      "tools/fsd_check.py",
+      "tools/i18n_check.py",
+      "gta_toolkit/tools/check_layout_contract.py"
+    ],
+    "causal_map": "tools/modern/causal_map.py -> docs/CODE_MAP.{json,md} (all protocol handlers/writers, modules, hooks, TestBot commands, checks, save blocks)",
+    "save_format": "tools/modern/save_format.py -> docs/SAVE_FORMAT.{json,md} + boundary mutation generator",
+    "profile_format": "tools/modern/profile_format.py -> docs/PROFILE_FORMAT.{json,md} + SCPF mutation generator"
+  },
+  "fixed_issues": [
+    {
+      "id": "DEEP-2027-01-02-001",
+      "class": "abi_vtable_hooks",
+      "status": "fixed",
+      "files": [
+        "src/client/app/patches/Patches.cpp"
+      ],
+      "symbols": [
+        "??_GCObject@@UEAAPEAXI@Z",
+        "?ProcessPed@CTaskSimpleCarSetPedInAsDriver@@UEAA_NPEAVCPed@@@Z",
+        "?ProcessPed@CTaskSimpleCarSetPedInAsPassenger@@UEAA_NPEAVCPed@@@Z",
+        "?ProcessPed@CTaskSimpleCarSetPedOut@@UEAA_NPEAVCPed@@@Z"
+      ],
+      "problem": "Direct SwapVTableKey hooks used legacy __fastcall dummy-edx signatures on x64: HookObjectDelete read flags from R8 instead of RDX and HookSetInDriver/Passenger/Out read the CPed* from R8 instead of RDX (real pointer in RDX was misnamed edx); original calls happened to forward RDX but hook-side flag/ped tests used garbage.",
+      "fix": "x64 typedef/signature branches without dummy edx (member ABI: this RCX, next arg RDX); legacy branches retained; indirect vtable slot resolution added to deep_audit.py.",
+      "test": "deep_audit.py abi_vtable_hooks: 5/5 ok; feature-host tipped_bike_pickup_entry/vehicle exit; static contract"
+    },
+    {
+      "id": "DEEP-2027-01-02-002",
+      "class": "abi_vtable_hooks",
+      "status": "fixed",
+      "files": [
+        "src/client/features/skins/Skins.cpp"
+      ],
+      "symbols": [
+        "?PreRender@CCutsceneObject@@UEAAXXZ"
+      ],
+      "problem": "CCutsceneObject::PreRender direct vtable hook carried a legacy dummy edx parameter on x64.",
+      "fix": "x64 signature void(void*) omits dummy; legacy branch kept.",
+      "test": "deep_audit.py abi_vtable_hooks; cutscene-skin scenario PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-003",
+      "class": "symbol_overload_binding",
+      "status": "fixed",
+      "files": [
+        "src/client/features/cheats/Cheats.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [
+        "CKeyGen::GetKey(const char*, int) legacy 0x53CED0 vs emitted ?GetKey@CKeyGen@@SAIPEBD@Z"
+      ],
+      "problem": "Legacy 0x53CED0 is the length-bounded two-argument GetKey; catalog maps it to the only emitted one-argument overload, so Matched() hashed the entire 29-byte cheat string on every iteration and could not match a typed buffer with an older suffix.",
+      "fix": "Local reflected CRC-32 KeyGen(data,len) matching legacy disassembly, no raw Call to the wrong overload; added TestBot cheat_match and feature-host cheat_key_length_semantics (exact=3, suffix=3, unknown=-1).",
+      "test": "feature-host cheat_key_length_semantics PASS (exact id 3, MAYOSEHX id 3, ZZZZZZ -1)"
+    },
+    {
+      "id": "DEEP-2027-01-02-004",
+      "class": "raw_call_default_arg",
+      "status": "fixed",
+      "files": [
+        "src/client/features/story/missions/Missions.cpp"
+      ],
+      "symbols": [
+        "?RegisterCorona@CCoronas@@SAX_KPEAVCEntity@@EEEEAEBVCVector@@MMEEEEEM_NM3M333@Z"
+      ],
+      "problem": "Raw Call<0x6FC580> supplied 21 arguments to a 22-parameter function whose last bFogDims has a C++ default; in a raw function-pointer call the default is not materialized, so x64 stack slot for arg 22 was garbage.",
+      "fix": "Pass explicit final false (bFogDims).",
+      "test": "deep_audit.py abi_calls arity check 0 errors"
+    },
+    {
+      "id": "DEEP-2027-01-02-005",
+      "class": "abi_call_arity",
+      "status": "fixed",
+      "files": [
+        "src/client/features/aboard/Aboard.cpp"
+      ],
+      "symbols": [
+        "?LookAroundLeftRight@CPad@@QEAAFXZ",
+        "?LookAroundUpDown@CPad@@QEAAFXZ"
+      ],
+      "problem": "CallMethod passed an extra (CPed*) argument that neither overload has; harmless on x64 registers but wrong signature and legacy stack convention.",
+      "fix": "Call with only CPad this.",
+      "test": "deep_audit.py abi_calls 0 errors"
+    },
+    {
+      "id": "DEEP-2027-01-02-006",
+      "class": "abi_hook_return",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp"
+      ],
+      "symbols": [
+        "?CalcForcesAndAnims@CEventKnockOffBike@@QEAA?AW4AnimationId@@PEAVCPed@@@Z"
+      ],
+      "problem": "HookKnockForces returned void while target returns AnimationId; caller lost the animation selection return.",
+      "fix": "Return int32_t and propagate original result through HookFnShift trampoline.",
+      "test": "deep_audit.py abi_hooks return category check"
+    },
+    {
+      "id": "DEEP-2027-01-02-007",
+      "class": "abi_hook_return",
+      "status": "fixed",
+      "files": [
+        "src/client/app/core/Core.cpp"
+      ],
+      "symbols": [
+        "?Shutdown@CGame@@SA_NXZ"
+      ],
+      "problem": "HookGameShutdown returned void while CGame::Shutdown returns bool; return value discarded.",
+      "fix": "bool return and propagate original bool.",
+      "test": "deep_audit.py abi_hooks; all runtime scenarios exit cleanly"
+    },
+    {
+      "id": "DEEP-2027-01-02-008",
+      "class": "abi_hook_return",
+      "status": "fixed",
+      "files": [
+        "src/client/features/story/missions/Missions.cpp",
+        "src/client/entities/player/Players.cpp"
+      ],
+      "symbols": [
+        "?Process@CRunningScript@@QEAAEXZ",
+        "?LoadDataFromWorkBuffer@CGenericGameStorage@@SA_NPEAXH@Z",
+        "?PlaceMarkerSet@C3dMarkers@@SAPEAVC3dMarker@@_KGAEAVCVector@@MEEEEGMF@Z"
+      ],
+      "problem": "Three redirect hooks discarded non-void target return values (uint8_t script process result, bool load result, C3dMarker* marker); HookPlayerAllowed also declared without its 3 target params.",
+      "fix": "Return types match target and propagate original results; HookPlayerAllowed signature now (CPlayerPed*, CVector, float).",
+      "test": "deep_audit.py abi_hooks 0 errors; mission-playthrough/save-load pass"
+    },
+    {
+      "id": "DEEP-2027-01-02-009",
+      "class": "raw_memory_bound",
+      "status": "fixed",
+      "files": [
+        "src/client/app/core/Core.cpp"
+      ],
+      "symbols": [
+        "C_PcSave::GenerateGameFilename"
+      ],
+      "problem": "HookGenerateGameFilename used unbounded strcpy into the game's MAX_PATH filename buffer.",
+      "fix": "strncpy(...,259) + NUL termination; all-src unbounded string scan now 0.",
+      "test": "deep_audit.py memory_safe all-source check 0"
+    },
+    {
+      "id": "DEEP-2027-01-02-010",
+      "class": "raw_layout_sizes",
+      "status": "fixed",
+      "files": [
+        "src/client/shared/ui/renderer/Renderer.cpp",
+        "src/client/features/story/missions/Missions.cpp",
+        "src/client/app/patches/Patches.cpp",
+        "src/client/features/garages/Garages.cpp"
+      ],
+      "symbols": [
+        "CFontDetails",
+        "CFontRenderState",
+        "CMouseControllerState",
+        "COnscreenTimer",
+        "COnscreenCounterEntry",
+        "IplDef"
+      ],
+      "problem": "Several remaining hardcoded x64/legacy class sizes and strides (font state 64/52, mouse state 0x14, onscreen timer/counter sizes, IplDef 0x34) bypassed GAME_CLASS_SIZE.",
+      "fix": "Resolve via GAME_CLASS_SIZE at runtime; removed two CLANG VLA extensions; layout contract extended to 51 classes/119 fields.",
+      "test": "deep_audit raw_memory 0 errors; check_layout_contract 51 classes/119 fields; all builds warning-clean"
+    },
+    {
+      "id": "DEEP-2027-01-02-011",
+      "class": "memory_safety_null_bounds",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp",
+        "src/client/features/anims/Emotes.cpp",
+        "src/client/features/props/Props.cpp",
+        "src/client/features/radio/Radio.cpp",
+        "src/client/features/story/minigames/Minigames.cpp",
+        "src/client/pages/connect-menu/ConnectMenu.cpp"
+      ],
+      "symbols": [
+        "clang-analyzer core.NullDereference/ArrayBound/NonNullParamChecker"
+      ],
+      "problem": "Static analyzer flagged nullable CPed*/pool arrays/level indices/key capture index; guarded paths and array bounds.",
+      "fix": "Null guards for Passenger/HookGangDriveByProcess/pool loops/Emotes pair spot/Radio nv; bounds guards for Minigames level arrays and ConnectMenu capture index.",
+      "test": "clang-analyzer findings reviewed and guarded; affected targets built; feature-host, cutscene-skin and save-load pass"
+    },
+    {
+      "id": "DEEP-2027-01-02-012",
+      "class": "raw_field_offset",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp"
+      ],
+      "symbols": [
+        "CPedIntelligence::m_taskManager",
+        "CTaskManager::SetTask"
+      ],
+      "problem": "Swim-to-boat passenger entry passed (uint8_t*)mind + 4 as CTaskManager*; m_taskManager is at offset 8 on x86-64 (legacy 4), so CTaskManager::SetTask operated on the wrong fields.",
+      "fix": "Use game::TaskManagerOf(mind) (layout GAME_FIELD_OFFSET); added raw cast-pointer literal offset scanner in deep_audit.py with reviewed non-game exceptions.",
+      "test": "deep_audit.py raw_memory 0 errors; feature-host/paired-passenger paths pass"
+    },
+    {
+      "id": "DEEP-2027-01-02-013",
+      "class": "raw_field_offset",
+      "status": "fixed",
+      "files": [
+        "src/client/app/patches/Patches.cpp",
+        "src/client/features/story/missions/Missions.cpp"
+      ],
+      "symbols": [
+        "CRunningScript::ScriptName"
+      ],
+      "problem": "Two script array-bounds log paths formatted script names with (const char*)script + 8; x86-64 CRunningScript::ScriptName is at layout offset 16 (pPrevious occupies 8), so logs read the prior pointer bytes.",
+      "fix": "Use game::ScriptLabel(script) (GAME_FIELD_OFFSET); removed the raw-offset allowlist entries so the cast-pointer scanner guards them.",
+      "test": "deep_audit.py raw_memory 0 errors; script_array_bounds_guard feature-host PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-014",
+      "class": "raw_pool_stride",
+      "status": "fixed",
+      "files": [
+        "src/client/features/world-objects/WorldObjects.cpp"
+      ],
+      "symbols": [
+        "CPools::ms_pDummyPool",
+        "CDummy"
+      ],
+      "problem": "Dummy() validated CObject::m_pRelatedDummy against CPools::ms_pDummyPool with the legacy 0x38-byte slot stride; x86-64 CDummy/CEntity size is 88 (0x58), so validation rejected real dummies and Shared() map-object logic failed.",
+      "fix": "Use GAME_CLASS_SIZE(\"CDummy\", 0x38) for stride; add CDummy 88, CEntity 88, CPlaceable 32 to layout contract (51 classes/119 fields).",
+      "test": "deep_audit.py 0 errors; layout contract ok; feature-host PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-015",
+      "class": "field_binding",
+      "status": "fixed",
+      "files": [
+        "src/client/features/anims/Emotes.cpp",
+        "src/client/features/anims/Anims.cpp",
+        "src/client/features/anims/Emotes.h",
+        "src/client/pages/anims-menu/AnimsMenu.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/deep_audit.py",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [
+        "CTaskSimpleAnim::m_pAnim",
+        "CTaskSimpleAnim::m_bIsFinished",
+        "anim::CurrentTime"
+      ],
+      "problem": "The Smoke emote (id 201) crashed in game::anim::CurrentTime because GAME_FIELD_OFFSET(\"CTaskSimpleAnim\", \"m_bIsFinished\", 0x08) was meant to be m_pAnim (legacy 0x08, x64 0x10) but resolved the named boolean field m_bIsFinished at x64 offset 0x18 (24). Reading 8 bytes there produced a non-canonical pointer and CurrentTime read a+0x38. Same wrong member name existed in Anims.cpp CurrentActivity.",
+      "fix": "Use \"m_pAnim\" in Emotes INTRO/MAIN and Anims CurrentActivity (x64 16, legacy fallback 8); add field_binding guard to deep_audit.py; add TestBot emote stage probes and feature-host menu Play checks.",
+      "test": "Pre-fix testbot repro crashed at CurrentTime; post-fix feature-host emote_menu_started, emote_smoke_intro_to_main (stage 3, total 3.333, at>0, health/pos preserved) and emote_smoke_stop_cleanup PASS; full runtime suite PASS; deep_audit 0 errors"
+    },
+    {
+      "id": "DEEP-2027-01-02-016",
+      "class": "visual_direction",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp",
+        "src/client/entities/player/Players.h",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [],
+      "problem": "Players.cpp radial arrows on the pause map used the stale gameplay-camera gTransformHeading while DisplayingMap is north-up, rotating remote arrows wrong; DisplayThing check was only MODE_TOPDOWN.",
+      "fix": "Check CMenuManager::DisplayingMap (layout field) and use ArrowAngle(topDown || mapShown, transformHeading); added heading sync + map formula runtime checks and TestBot arrow_angle.",
+      "test": "feature-paired partner_arrow_heading_sync + partner_arrow_map_formula PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-017",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/client/shared/game/Game.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "SaveRoom set scriptSpaceAt to (uint32_t)addr::ScriptSpace (runtime x64 pointer low bits) instead of PC_SCRIPT_SPACE 0xA49960, so coop::save::Check rejected every valid save with a mission/base script.",
+      "fix": "Use constant 0xA49960 (both targets); synthetic nonzero-base save accepted; TestBot save_check reports script_space_at and save-load verifies load with money/tag/clock/radio/script base.",
+      "test": "save-check accepts base save with script base and loads semantic variant: money 123456, tag alpha 55"
+    },
+    {
+      "id": "DEEP-2027-01-02-018",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/common/lib/save/SaveCheck.cpp",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "CPickups::Load loads u16 CollectedPickUpIndex with no validation; later pickup collection writes aPickUpsCollected[CollectedPickUpIndex] (ring size 20) out of bounds.",
+      "fix": "save::Check rejects CollectedPickUpIndex >=20 and hostile mutation; save_format decomposes all 28 blocks and mutates 1923 fields (1573 expected-reject rejected).",
+      "test": "save_check_rejects_hostile_fields collected_pickup_index rejected; feature-paired save_transfer_partner_tag_layout passes real host tag alpha 55 through host snapshot -> server -> partner LoadHostWorld/save::Check/GenericLoad"
+    },
+    {
+      "id": "DEEP-2027-01-02-019",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/common/lib/save/SaveCheck.cpp",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "CRadar save fields were only checked for pEntryExit; nBlipSprite, tracking BlipType, and PICKUP PoolIndex were unvalidated. Malformed saves could index RadarBlipSprites[64]/RadarBlipSprites table, dereference null pEntity/pVehicle in Draw3dMarkers, or index aPickUps[PoolIndex & 0xffff] in GetActualPickupIndex.",
+      "fix": "SaveCheck validates sprite 0..63, BlipType 0..8, tracking only COORDS/CONTACT, PICKUP low16 index <620; hostile radar mutation cases added.",
+      "test": "save_check_rejects_hostile_fields radar_sprite/radar_tracking_car/radar_pickup_pool"
+    },
+    {
+      "id": "DEEP-2027-01-02-020",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/common/lib/save/SaveCheck.cpp",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "CAERadioTrackManager::Load loads m_nSpecialDJBanterPending/m_nSpecialDJBanterIndex unchecked; ChooseDJBanterIndex indexes gnRadioStationSpecificNewsLookup[13][22] with the signed Int8 index when NEWS is pending.",
+      "fix": "SaveCheck validates pending=NEWS index in 0..21; hostile radio mutation rejected.",
+      "test": "save_check_rejects_hostile_fields radio_news_index"
+    },
+    {
+      "id": "DEEP-2027-01-02-021",
+      "class": "profile_boundary",
+      "status": "fixed",
+      "files": [
+        "src/client/features/progress/Progress.cpp",
+        "src/client/entities/profile/Profile.h",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/profile_format.py",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [],
+      "problem": "ApplyProfile accepted profiles with weapon slot count >13, malformed side-progress counts, non-finite stat/clothes floats, and unknown body clothes keys (could leave malformed parsing/unbuildable look).",
+      "fix": "ApplyProfile rejects n>13, bounds side counts via bool ReadSideProgress, checks finite stat/fat/muscle floats, sanitizes/validates clothes with TakeOffUnknownClothes, normalizes perk bools, clamps weapon ammo; profile_format decomposes SCPF and profile apply/capture tests cover valid/invalid variants and state preservation.",
+      "test": "profile_accepts_valid_variant money 777; profile_capture_valid; profile_rejects_malformed all false; profile_state_preserved money 777; feature-paired money_sync_to_partner/money_gift_transfer/weapon_gift* PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-022",
+      "class": "ui_semantics",
+      "status": "fixed",
+      "files": [
+        "src/client/pages/players-menu/PlayersMenu.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [],
+      "problem": "Players menu money gift success note used the weapon-gift text (You gave a weapon...).",
+      "fix": "Use the cash text (\"You gave %s to %s\") and test the note in feature-paired money_gift_transfer.",
+      "test": "feature-paired money_gift_transfer note contains $250 and no weapon word"
+    }
+  ],
+  "reviewed_exception_policy": {
+    "abi_hooks": "REVIEWED_ABI + REVIEWED_DYNAMIC_HOOKS + REVIEWED_NAMED_LABELS + REVIEWED_DYNAMIC_SITES in tools/modern/deep_audit.py; 3 reviewed findings (HookDoorOffsets raw member CVector sret, HookGenerateNewOne hidden CVector pointer, HookExport Win32 template)",
+    "abi_calls": "REVIEWED_CALLS in deep_audit.py (0x64E740 CVector sret raw call); 3 reviewed GetPositionToOpenCarDoor calls",
+    "abi_vtable_hooks": "5/5 resolved from actual vtable slot function in PE image; 0 exceptions",
+    "abi_symbols": "15 direct binding::Symbol casts checked and reviewed",
+    "raw_memory": "1 reviewed nested-macro raw Field false positive, 11 reviewed +0x references, 14 reviewed cast-pointer literals, 17 reviewed class-sized fixed literal memops; 0 unreviewed",
+    "script_vm": "37 reviewed stock main.scm/bounds-validated ScriptSpace accesses; modded main.scm resize unsupported (documented)"
+  },
+  "residual_risks": [
+    "RenderWare C API prototypes are derived from sa_modern headers; vorbis/Direct3D overrides are explicitly in c_api_signatures.json; re-check if headers change.",
+    "clang-analyzer is an offline diagnostic sweep, not part of the 1-second deep_audit default gate; remaining analyzer warnings are reviewed style/false-positive paths recorded in scratch/tidy_analyzer.txt.",
+    "Ten partial and two gap catalog mechanics remain v0.4.0-audit findings to re-verify on v0.5.0.",
+    "Modded main.scm FitScriptSpace resize remains unsupported by the ScriptSpace catalog mapping."
+  ],
+  "commits": {
+    "sa_coop": [
+      "3c56195",
+      "a1b830e",
+      "76443cb",
+      "0791ade",
+      "083ba87",
+      "db62cf5",
+      "1ee6d5d"
+    ],
+    "gta_toolkit": [
+      "e3a9266",
+      "934c41a",
+      "cd610ea",
+      "842d9db"
+    ]
+  },
+  "surface_inventory": {
+    "files": 155,
+    "catalog_entries": 717,
+    "hooks": 215,
+    "vtable_hooks": 5,
+    "calls": 677,
+    "symbol_references": 83,
+    "network_handlers": 107,
+    "script_command_ids": 202,
+    "field_macros": 1498,
+    "catalog_in_executable": 488
+  },
+  "verification": {
+    "abi_audit": {
+      "errors": 0,
+      "warnings": 0,
+      "sensitive_symbols": 20,
+      "reviewed_hooks": 11
+    },
+    "deep_audit": {
+      "errors": 0,
+      "unreviewed": 0,
+      "hooks_ok": 212,
+      "vtable_ok": 5,
+      "calls_ok": 674,
+      "reviewed_raw": 29,
+      "reviewed_script": 37
+    },
+    "offline": {
+      "errors": 0,
+      "warnings": 0,
+      "missing": 0,
+      "prologues_decoded": 488
+    },
+    "fsd_check": "ok",
+    "i18n_check": "exit 0",
+    "layout_contract": {
+      "ok": true,
+      "classes": 51,
+      "fields": 119
+    },
+    "builds": [
+      "client64",
+      "client",
+      "client64_test",
+      "client_test",
+      "dist"
+    ],
+    "runtime_scenarios_pass": [
+      "smoke-host",
+      "feature-host",
+      "feature-paired",
+      "two-client",
+      "cutscene-skin",
+      "save-load",
+      "mission-playthrough",
+      "reconnect",
+      "cross-target",
+      "legacy-smoke",
+      "legacy-features",
+      "fuzz-host seed3"
+    ],
+    "active_v050_dll_sha256": {
+      "coop64.dll": "598aea896c4a6cd48616ca67f68cb1613dba2c370e8a5be9cadec21845c3ca90",
+      "coop64_test.dll": "9231581aed5c59a5c07108eb5106feed4ba8ff2d06261bfc9c3a6995a74563a6"
+    },
+    "no_stale_processes": true,
+    "audit": {
+      "errors": 0,
+      "warnings": 12
+    },
+    "second_pass_runtime_checks": [
+      "partner_arrow_heading_sync",
+      "partner_arrow_map_formula",
+      "money_sync_to_partner",
+      "money_gift_transfer",
+      "players_menu_gift_voice",
+      "weapon_gift_transfer",
+      "weapon_gift_second_slot",
+      "weapon_gift_occupied_slot_return",
+      "save_transfer_partner_tag_layout",
+      "save_check_script_space_base",
+      "save_semantic_variant_load_accepted",
+      "save_semantic_valid_load",
+      "save_check_rejects_hostile_fields",
+      "profile_capture_valid",
+      "profile_accepts_valid_variant",
+      "profile_rejects_malformed",
+      "profile_state_preserved"
+    ],
+    "save_mutation_sweep": {
+      "blocks": 28,
+      "fields": 1319,
+      "total": 1923,
+      "expected_reject_rejected": 1573,
+      "accepted_observed": 335,
+      "accepted_reviewed": true
+    }
+  }
+}

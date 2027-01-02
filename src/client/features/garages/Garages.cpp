@@ -41,23 +41,23 @@ using game::script::Cmd;
 
 constexpr uintptr_t kGarages = 0x96C048, kNumGarages = 0x96C024;  // CGarages::aGarages (CGarage 0xD8 each), NumGarages
 constexpr uintptr_t kStoredCars = 0x96ABD8;                         // CGarages::aCarsInSafeHouse: 4 CStoredCar (0x40) a house
-constexpr size_t kGarageSize = 0xD8;
+[[maybe_unused]] constexpr size_t kGarageSize = 0xD8;
 enum : uint8_t { GARAGE_STORE = 1, GARAGE_KEPT = 2, GARAGE_BRING_OUT = 3, GARAGE_CARS = 4, GARAGE_BACK = 5, GARAGE_COUNT = 6 };
 constexpr size_t kStoredCarSize = 0x40;
 constexpr int kHouses = 20;  // CGarages::aCarsInSafeHouse
 
-uint8_t TypeOf(void* g) { return Field<uint8_t>(g, 0x4C); }  // CGarage::m_nType
+uint8_t TypeOf(void* g) { return Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C)); }  // CGarage::m_nType
 bool IsHideout(uint8_t t) { return (t >= 16 && t <= 18) || (t >= 24 && t <= 32) || (t >= 39 && t <= 42) || t == 45; }
 void* GarageAt(int i) {
-    return i >= 0 && i < 50 && i < Ref<int32_t>(kNumGarages) ? (void*)(kGarages + (uintptr_t)i * kGarageSize) : nullptr;
+    return i >= 0 && i < 50 && i < Ref<int32_t>(kNumGarages) ? (void*)(game::ResolveKey(kGarages) + (uintptr_t)i * GAME_CLASS_SIZE("CGarage", kGarageSize)) : nullptr;
 }
 // for the network: the host's number of it (flow::HostGarage)
-uint8_t IndexOf(void* g) { return (uint8_t)flow::HostGarage((int)(((uintptr_t)g - kGarages) / kGarageSize)); }
-std::string NameOf(void* g) { return std::string(Field<char[8]>(g, 0x44), strnlen(Field<char[8]>(g, 0x44), 8)); }
+uint8_t IndexOf(void* g) { return (uint8_t)flow::HostGarage((int)(((uintptr_t)g - game::ResolveKey(kGarages)) / GAME_CLASS_SIZE("CGarage", kGarageSize))); }
+std::string NameOf(void* g) { return std::string(Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44)), strnlen(Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44)), 8)); }
 uint8_t* StoreOf(void* g) {  // CGarages::FindSafeHouseIndexForGarageType
-    return (uint8_t*)(kStoredCars + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
+    return (uint8_t*)(game::ResolveKey(kStoredCars) + (uintptr_t)Call<0x4489F0, int>((int)TypeOf(g)) * 0x100);
 }
-bool Inside(void* g, const CVector& p) { return CallMethod<0x448740, bool>(g, p); }  // CGarage::IsPointInsideGarage
+bool Inside(void* g, const CVector& p) { return game::GarageIsPointInside(g, p); }  // CGarage::IsPointInsideGarage
 
 // the partner's game in the host's world: its garages keep nothing of their own
 bool Partner() { return Net().Online() && !Net().IsHost() && flow::InHostWorld(); }
@@ -78,7 +78,7 @@ struct PartnerCar {
 std::map<uint8_t*, std::vector<PartnerCar>> g_partnerCars;  // by the store (a house's 4 places)
 std::map<int, uint64_t> g_askedMs;                          // partner: our cars (by handle) asked to be kept, when
 
-uint16_t RecordModel(const uint8_t* rec) { return Ref<uint16_t>((uintptr_t)rec + 0x12); }  // CStoredCar::m_wModelIndex
+uint16_t RecordModel(const uint8_t* rec) { return Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)); }  // CStoredCar::m_wModelIndex
 uint8_t* FreePlace(uint8_t* store) {
     for (int k = 0; k < 4; ++k)
         if (!RecordModel(store + k * kStoredCarSize)) return store + k * kStoredCarSize;
@@ -141,13 +141,13 @@ std::vector<std::pair<CVehicle*, uint8_t>> PassCopiesAsMission(void* garage) {
         NetVehicle* nv = Vehicles::Instance().Find(v);
         if (!nv || !Vehicles::Instance().IsMirror(*nv) || v->CreatedBy() == 2 || !Inside(garage, v->GetPosition())) continue;
         marked.push_back({v, v->CreatedBy()});
-        Field<uint8_t>(v, 0x4A4) = 2;  // CVehicle::m_nCreatedBy: MISSION_VEHICLE, the counters untouched
+        Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "VehicleCreatedBy", 0x4A4)) = 2;  // CVehicle::m_nCreatedBy: MISSION_VEHICLE, the counters untouched
     }
     return marked;
 }
 void Unmark(const std::vector<std::pair<CVehicle*, uint8_t>>& marked) {
     for (auto& [v, by] : marked)
-        if (IsVehicleValid(v)) Field<uint8_t>(v, 0x4A4) = by;
+        if (IsVehicleValid(v)) Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "VehicleCreatedBy", 0x4A4)) = by;
 }
 
 // What CGarage::StoreAndRemoveCarsForThisHideOut would put away of ours goes to the host's store as the store's own
@@ -207,8 +207,37 @@ void __fastcall HookStoreBeforeSave(void* garage, void* edx, void* stored, int m
 }
 
 using RestoreFn = bool(__fastcall*)(void*, void*, void*);
+#ifdef _WIN64
+// CGarage::RestoreCarsForThisHideOut is inlined in sa_modern; restore the stored records with the emitted CStoredCar method.
+bool __fastcall RestoreCarsCompat(void*, void*, void* stored) {
+    using RestoreCarFn = void*(__fastcall*)(void*);
+    static const RestoreCarFn restoreCar = reinterpret_cast<RestoreCarFn>(
+        game::binding::Symbol("?RestoreCar@CStoredCar@@QEAAPEAVCVehicle@@XZ"));
+    static const auto worldAdd = reinterpret_cast<void(__cdecl*)(void*)>(
+        game::binding::Symbol("?Add@CWorld@@SAXPEAVCEntity@@@Z"));
+    if (!stored || !restoreCar || !worldAdd) return false;
+    int stride = GAME_CLASS_SIZE("CStoredCar", 0x40);
+    bool all = true;
+    for (int c = 0; c < 4; ++c) {
+        auto* rec = (uint8_t*)stored + (size_t)c * stride;
+        int model = Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12));
+        if (!model) continue;
+        void* veh = restoreCar(rec);
+        if (veh) {
+            int flagsOff = GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428);
+            Field<uint8_t>(veh, flagsOff + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bImpounded", 5)) &= ~0x20u;
+            worldAdd(veh);
+            Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)) = 0;
+        }
+        if (Ref<uint16_t>((uintptr_t)rec + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12))) all = false;
+    }
+    return all;
+}
+RestoreFn g_origRestore = &RestoreCarsCompat;
+#else
 // the game's own until redirected: a site another mod changed is left alone, and this is still called
 RestoreFn g_origRestore = (RestoreFn)0x448550;
+#endif
 bool __fastcall HookRestore(void* garage, void* edx, void* stored) {  // CGarage::RestoreCarsForThisHideOut
     if (!Partner()) {  // every car kept here comes out, the partners' too (shared garages)
         bool done = g_origRestore(garage, edx, stored);
@@ -254,7 +283,7 @@ void KeepCopiesForSave() {
             continue;
         }
         CallMethod<0x449760>(place, v);  // CStoredCar::StoreCar
-        if (nv->crashProofHere) place[0x10] &= (uint8_t)~8u;  // m_nStoredCarFlags: collision-proof as a copy only
+        if (nv->crashProofHere) Field<uint8_t>(place, GAME_FIELD_OFFSET("CStoredCar", "Bits", 0x10)) &= (uint8_t)~8u;  // m_nStoredCarFlags: collision-proof as a copy only
         g_forSave.push_back({StoreOf(g), {}});
         memcpy(g_forSave.back().second.data(), place, kStoredCarSize);
     }
@@ -286,12 +315,12 @@ bool __cdecl HookGaragesSave() {  // CGenericGameStorage::GenericSave
 // What CStoredCar::RestoreCar (0x447E40) can make here: it asks the streamer for the model and every part unchecked (a
 // model of a mod this game lacks crashes it), and CVehicle::SetRemap reads the model's four paintjobs at the index.
 bool Restorable(const uint8_t* car) {
-    if (!IsVehicleModel(Ref<uint16_t>((uintptr_t)car + 0x12))) return false;  // m_wModelIndex
+    if (!IsVehicleModel(Ref<uint16_t>((uintptr_t)car + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12)))) return false;  // m_wModelIndex
     for (int i = 0; i < 15; ++i) {  // m_awCarMods, -1 for none
-        int part = Ref<int16_t>((uintptr_t)car + 0x14 + (uintptr_t)i * 2);
+        int part = Ref<int16_t>((uintptr_t)car + GAME_FIELD_OFFSET("CStoredCar", "CarMods", 0x14) + (uintptr_t)i * sizeof(int16_t));
         if (part != -1 && !IsValidModel(part)) return false;
     }
-    int8_t paintjob = Ref<int8_t>((uintptr_t)car + 0x3A);
+    int8_t paintjob = Ref<int8_t>((uintptr_t)car + GAME_FIELD_OFFSET("CStoredCar", "PaintJob", 0x3A));
     return paintjob >= -1 && paintjob < 4;
 }
 
@@ -301,7 +330,7 @@ bool Restorable(const uint8_t* car) {
 std::array<int8_t, kHouses> g_sentCount, g_hostCount;  // host: as sent; partner: as the host's game told; -1: not known
 void SendCount(void* g) {
     uint8_t* store = StoreOf(g);
-    int house = (int)((uintptr_t)store - kStoredCars) / 0x100;
+    int house = (int)((uintptr_t)store - game::ResolveKey(kStoredCars)) / 0x100;
     if (house < 0 || house >= kHouses) return;
     int n = 0;
     for (int k = 0; k < 4; ++k) n += RecordModel(store + k * kStoredCarSize) != 0;
@@ -426,7 +455,7 @@ void Handle(uint8_t from, Reader& r) {
         uint8_t kept[4 * kStoredCarSize] = {};  // cars this game cannot make: they stay the host's as they are
         for (int k = 0; k < 4; ++k) {
             uint8_t* c = cars + k * kStoredCarSize;
-            int model = Ref<uint16_t>((uintptr_t)c + 0x12);
+            int model = Ref<uint16_t>((uintptr_t)c + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12));
             if (!model) continue;
             // CStoredCar::RestoreCar makes nothing of a model not in memory yet (it only asks for it)
             if (Restorable(c)) LoadModelNow(model);
@@ -439,8 +468,8 @@ void Handle(uint8_t from, Reader& r) {
         w.U8(index);
         std::vector<uint8_t*> left;
         for (int k = 0; k < 4; ++k) {
-            if (Ref<uint16_t>((uintptr_t)cars + (uintptr_t)k * kStoredCarSize + 0x12)) left.push_back(cars + k * kStoredCarSize);
-            if (Ref<uint16_t>((uintptr_t)kept + (uintptr_t)k * kStoredCarSize + 0x12)) left.push_back(kept + k * kStoredCarSize);
+            if (Ref<uint16_t>((uintptr_t)cars + (uintptr_t)k * kStoredCarSize + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12))) left.push_back(cars + k * kStoredCarSize);
+            if (Ref<uint16_t>((uintptr_t)kept + (uintptr_t)k * kStoredCarSize + GAME_FIELD_OFFSET("CStoredCar", "ModelIndex", 0x12))) left.push_back(kept + k * kStoredCarSize);
         }
         w.U8((uint8_t)left.size());  // with none left too: the host waits for this word (g_handed)
         for (uint8_t* c : left) w.Bytes(c, kStoredCarSize);
@@ -511,8 +540,8 @@ bool Theirs(void* g, uint8_t from) {
     // Pay 'n' Spray resprayed the copy and took the passenger's $100 too, its bomb shop armed it for $500
     if (car && Inside(g, car->GetPosition())) return car->Driver() != FindPlayerPed(0);
     if (theyRide && !theyOut && Inside(g, rp->state.pos)) return true;
-    CVector c{(Field<float>(g, 0x28) + Field<float>(g, 0x2C)) / 2, (Field<float>(g, 0x30) + Field<float>(g, 0x34)) / 2,
-              Field<float>(g, 0x08)};  // the middle of its box (m_fLeftCoord..m_fBackCoord), on the floor
+    CVector c{(Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MinX", 0x28)) + Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MaxX", 0x2C))) / 2, (Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MinY", 0x30)) + Field<float>(g, GAME_FIELD_OFFSET("CGarage", "MaxY", 0x34))) / 2,
+              Field<float>(g, GAME_FIELD_OFFSET("CGarage", "BaseZ", 0x08))};  // the middle of its box (m_fLeftCoord..m_fBackCoord), on the floor
     float mine = me->AreaCode() ? 1e9f : (me->GetPosition() - c).Length();
     float theirs = theyOut ? 1e9f : (rp->state.pos - c).Length();
     if (mine > 30.0f || theirs > 30.0f) return theirs <= 30.0f;
@@ -542,8 +571,8 @@ bool OtherPlayerAt(void* g) {
 }
 void HideoutUpdate(void* g, void* edx, int id) {
     if (Net().Online() && Net().IsHost()) SendCount(g);
-    uint8_t& state = Field<uint8_t>(g, 0x4D);  // CGarage::m_nDoorState
-    uint8_t& flags = Field<uint8_t>(g, 0x4E);
+    uint8_t& state = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "State", 0x4D));  // CGarage::m_nDoorState
+    uint8_t& flags = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Flags", 0x4E));
     bool theirs = Net().Online() && core::IsPlayerReady() && !(flags & kGarageInactive) && OtherPlayerAt(g);
     Door& d = g_doors[id];
     if (theirs != d.forOther) LOGI("Garage %s: %s", NameOf(g).c_str(), theirs ? "open for the other player too" : "ours alone again");
@@ -552,7 +581,7 @@ void HideoutUpdate(void* g, void* edx, int id) {
     uint8_t was = state;
     g_origGarageUpdate(g, edx, id);
     if (!theirs) {  // lifted for the other player while shut: down again (shut, the game leaves the door where it is)
-        if (d.lifted && state == STATE_CLOSED && Field<float>(g, 0x38) > 0.0f) CallMethod<0x44A750, bool>(g);  // CGarage::SlideDoorClosed
+        if (d.lifted && state == STATE_CLOSED && Field<float>(g, GAME_FIELD_OFFSET("CGarage", "Openness", 0x38)) > 0.0f) CallMethod<0x44A750, bool>(g);  // CGarage::SlideDoorClosed
         else d.lifted = false;
         return;
     }
@@ -565,7 +594,7 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
     if (id >= 0 && id < kMaxGarages && IsHideout(TypeOf(g))) return HideoutUpdate(g, edx, id);
     if (id < 0 || id >= kMaxGarages || !DoorShared(TypeOf(g))) return g_origGarageUpdate(g, edx, id);
     Door& d = g_doors[id];
-    uint8_t& state = Field<uint8_t>(g, 0x4D);  // CGarage::m_nDoorState
+    uint8_t& state = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "State", 0x4D));  // CGarage::m_nDoorState
     bool on = Net().Online() && core::IsPlayerReady();
     // the player whose game moves its own door (not following) and whose garage it is now
     uint8_t remote = DOOR_NONE;
@@ -580,14 +609,14 @@ void __fastcall HookGarageUpdate(void* g, void* edx, int id) {  // CGarages::Upd
         if (d.shutOnUs && remote == DOOR_OPEN) {
             d.shutOnUs = false;
             void* wanted = RideInside(g) ? Call<0x56E230, void*>(-1) : nullptr;  // FindPlayerWanted
-            if (wanted && Field<int32_t>(wanted, 0x2C)) {                         // CWanted::m_nWantedLevel
+            if (wanted && Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C))) {                         // CWanted::m_nWantedLevel
                 CallMethod<0x5625A0>(wanted);  // CWanted::ClearWantedLevelAndGoOnParole
                 LOGI("Garage %s: the driver's Pay 'n' Spray resprayed the car we ride in, our stars go too", NameOf(g).c_str());
             }
         }
         if (remote == DOOR_OPEN ? state != STATE_OPEN : state != STATE_CLOSED)
             state = remote == DOOR_OPEN ? STATE_OPENING : STATE_CLOSING;
-        uint8_t& type = Field<uint8_t>(g, 0x4C);
+        uint8_t& type = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C));
         uint8_t own = type;
         type = 19;  // GARAGE_SCRIPT_CONTROLLED: its Update only slides the door
         g_origGarageUpdate(g, edx, id);
@@ -627,6 +656,24 @@ class Garages : public Module {
 public:
     const char* Name() const override { return "Garages"; }
     void OnInstallHooks() override {
+#ifdef _WIN64
+        // StoreAndRemoveCarsForThisHideOut is ICF-folded with StoreAndRemoveCarsForThisImpoundingGarage; hook the
+        // folded entry once, which covers both CGarage::Update and CloseHideOutGaragesBeforeSave.
+        {
+            uintptr_t store = game::binding::Symbol("?StoreAndRemoveCarsForThisHideOut@CGarage@@QEAAXPEAVCStoredCar@@H@Z");
+            if (store)
+                mem::HookResolvedFnShift<&HookStoreClosing>(store, &g_origStoreClosing,
+                                                            "CGarage::StoreAndRemoveCarsForThisHideOut");
+            else
+                LOGW("CGarage::StoreAndRemoveCarsForThisHideOut is missing from this build");
+        }
+        mem::RedirectCallIn("?Save@CGarages@@SA_NXZ", "?CloseHideOutGaragesBeforeSave@CGarages@@SAXXZ", 0,
+                            &HookCloseBeforeSave, &g_origCloseBeforeSave, "CGarages::Save -> CloseHideOutGaragesBeforeSave");
+        mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?Save@CGarages@@SA_NXZ", 0,
+                            &HookGaragesSave, &g_origGaragesSave, "GenericSave -> CGarages::Save");
+        mem::RedirectCallInShift<&HookGarageUpdate>("?Update@CGarages@@SAXXZ", "?Update@CGarage@@QEAAXH@Z", 0,
+                                                    &g_origGarageUpdate, "CGarages::Update -> CGarage::Update");
+#else
         mem::RedirectCallFn(0x44BE44, &HookStoreClosing, &g_origStoreClosing);        // CGarage::Update
         mem::RedirectCallFn(0x44A1EA, &HookStoreBeforeSave, &g_origStoreBeforeSave);  // CGarages::CloseHideOutGaragesBeforeSave
         mem::RedirectCallFn(0x44C1E1, &HookRestore, &g_origRestore);                  // CGarage::Update
@@ -634,6 +681,7 @@ public:
         mem::RedirectCallFn(0x5D14E9, &HookGaragesSave, &g_origGaragesSave);          // CGenericGameStorage::GenericSave
         mem::RedirectCallFn(0x44C910, &HookGarageUpdate, &g_origGarageUpdate);        // CGarages::Update
         mem::RedirectCallFn(0x44BF27, &HookHideoutCount, &g_origCount);               // CGarage::Update
+#endif
         g_sentCount.fill(-1);
         g_hostCount.fill(-1);
         Net().SetHandler(proto::G_GARAGE, &Handle);

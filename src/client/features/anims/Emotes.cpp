@@ -393,13 +393,13 @@ void BuildList() {
 
 void* FindTask(CPed* ped, int type) {
     void* intel = ped ? ped->Intelligence() : nullptr;
-    return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, type) : nullptr;  // CTaskManager::FindActiveTaskByType
+    return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type) : nullptr;  // CTaskManager::FindActiveTaskByType
 }
 
 // our CJ's script animation of that name, primary or the upper body's
 void* NamedTask(CPed* ped, const std::string& anim) {
     void* t = anim.empty() ? nullptr : FindTask(ped, TASK_SIMPLE_NAMED_ANIM);
-    return t && !_stricmp((const char*)t + 0x10, anim.c_str()) ? t : nullptr;  // CTaskSimpleRunNamedAnim::m_animName
+    return t && !_stricmp((const char*)t + GAME_FIELD_OFFSET("CTaskSimpleRunNamedAnim", "m_animName", 0x10), anim.c_str()) ? t : nullptr;  // CTaskSimpleRunNamedAnim::m_animName
 }
 
 // the block in memory (asked for when it is not: false meanwhile)
@@ -495,11 +495,11 @@ bool Hold(CPlayerPed* me, const Prop& p, int model, const char* anim, const char
     Cmd(0x029B).I(model).F(at.x).F(at.y).F(at.z).Out(&h).Run();  // CREATE_OBJECT_NO_OFFSET
     CObject* o = h >= 0 ? GetObject(h) : nullptr;
     if (!o) return false;
-    Field<uint8_t>(o, 0x13C) = 6;  // OBJECT_MISSION2, as Props' copies: no save keeps it
+    Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) = 6;  // OBJECT_MISSION2, as Props' copies: no save keeps it
     Cmd(0x0382).I(h).I(0).Run();   // SET_OBJECT_COLLISION
     o->AreaCode() = me->AreaCode();
     MarkModelNotNeeded(model);
-    void* t = Call<0x61A5A0, void*>(0x3C);  // CTask::operator new
+    void* t = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskSimpleHoldEntity", 0x3C));  // CTask::operator new
     if (!t) {
         Cmd(0x0108).I(h).Run();  // DELETE_OBJECT
         return false;
@@ -509,7 +509,7 @@ bool Hold(CPlayerPed* me, const Prop& p, int model, const char* anim, const char
         CallMethod<0x691470>(t, (CEntity*)o, &off, p.node, (uint8_t)0x10, anim, block, 0x1 | 0x8);
     else  // ANIM_ID_NO_ANIMATION_SET, ANIM_GROUP_DEFAULT, kept when an animation ends
         CallMethod<0x6913A0>(t, (CEntity*)o, &off, p.node, (uint8_t)0x10, 191, 0, true);
-    CallMethod<0x681B60>((uint8_t*)me->Intelligence() + 4, t, 4);  // CTaskManager::SetTaskSecondary(TASK_SECONDARY_PARTIAL_ANIM)
+    CallMethod<0x681B60>(game::TaskManagerOf(me->Intelligence()), t, 4);  // CTaskManager::SetTaskSecondary(TASK_SECONDARY_PARTIAL_ANIM)
     g_held = {o, h};
     LOGI("Emote %u: %s in the %s hand", g_run.id, p.model, p.node == 5 ? "left" : "right");
     return true;
@@ -692,7 +692,7 @@ void Update() {
             if (!t && NowMs() - g_run.sinceMs < 400) return;  // the script command's task comes with CJ's next events
             if (!t) return End(true, true);                   // a hit, a fall: the game's
             if (react) return StopByPlayer(me);
-            void* a = Field<void*>(t, 0x08);  // CTaskSimpleAnim::m_pAnim
+            void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_pAnim", 0x08));  // CTaskSimpleAnim::m_pAnim
             if (a && anim::CurrentTime(a) >= anim::TotalTime(anim::Hierarchy(a)) - 0.02f) {
                 g_run.stage = Run::MAIN;
                 PlayStage(me, g_run.main, g_run.flags & LOOP, g_run.flags & HOLD);
@@ -703,7 +703,7 @@ void Update() {
             if (g_held.obj && (g_run.flags & PART)) {
                 // the hold task plays it (StartStages): on while the hand has our thing, over with the animation
                 void* hold = FindTask(me, TASK_SIMPLE_HOLD_ENTITY);
-                if (!hold || Field<CEntity*>(hold, 0x08) != (CEntity*)g_held.obj) End(true, false);
+                if (!hold || Field<CEntity*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08)) != (CEntity*)g_held.obj) End(true, false);
                 return;
             }
             void* t = NamedTask(me, g_run.main);
@@ -714,7 +714,7 @@ void Update() {
                 bool done = g_run.total > 0 && g_run.at >= g_run.total - 0.15f;
                 return End(true, !done && NowMs() - g_run.sinceMs > 200);
             }
-            if (void* a = Field<void*>(t, 0x08)) g_run.at = anim::CurrentTime(a), g_run.total = anim::TotalTime(anim::Hierarchy(a));
+            if (void* a = Field<void*>(t, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_pAnim", 0x08))) g_run.at = anim::CurrentTime(a), g_run.total = anim::TotalTime(anim::Hierarchy(a));
             // a gesture of the upper body goes on while CJ walks; the rest stop at the player's word (Lasting)
             if (react && !(g_run.flags & PART)) StopByPlayer(me);
             return;
@@ -746,7 +746,7 @@ void ReleaseBlocks() {
     for (auto it = g_ourBlocks.begin(); it != g_ourBlocks.end();) {
         int i = it->first;
         bool used = i == run[0] || i == run[1] || NowMs() - it->second < 3000 || PreviewHolds(i) ||
-                    (anim::BlockLoaded(i) && Ref<int16_t>(anim::Block(i) + 0x12) > 0);  // CAnimBlock::RefCnt
+                    (anim::BlockLoaded(i) && Ref<int16_t>(anim::Block(i) + GAME_FIELD_OFFSET("CAnimBlock", "m_numRefs", 0x12)) > 0);  // CAnimBlock::RefCnt
         if (used) {
             ++it;
             continue;
@@ -818,8 +818,8 @@ void LoadOne(const std::wstring& file, std::vector<uint8_t>& bytes, const char* 
     // (0x4D520A) and only moves the table's count on, set back after it
     int index = Call<0x4D3E50, int>(block.c_str());  // CAnimManager::RegisterAnimBlock
     uintptr_t b = anim::Block(index);
-    Ref<int32_t>(b + 0x14) = kTailStart + g_tailUsed;  // FirstAnimIdx
-    Ref<int32_t>(b + 0x18) = n;                        // NumAnims
+    Ref<int32_t>(b + GAME_FIELD_OFFSET("CAnimBlock", "m_animIndex", 0x14)) = kTailStart + g_tailUsed;  // FirstAnimIdx
+    Ref<int32_t>(b + GAME_FIELD_OFFSET("CAnimBlock", "m_numAnims", 0x18)) = n;                        // NumAnims
     memset(bytes.data() + 8, 0, 24);
     memcpy(bytes.data() + 8, block.c_str(), block.size());
     int count = Ref<int32_t>(0xB4EA2C);  // CAnimManager::ms_numAnimations
@@ -999,6 +999,13 @@ const Emote* Find(uint16_t id) {
     return nullptr;
 }
 
+uint16_t PlayingId() { return g_run.stage == Run::OFF ? 0 : g_run.id; }
+#ifdef COOP_TESTBOT
+int TestEmoteStage() { return (int)g_run.stage; }
+float TestEmoteAt() { return g_run.at; }
+float TestEmoteTotal() { return g_run.total; }
+#endif
+
 std::string WhyNot() {
     CPlayerPed* me = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
     if (!me) return TR("Игра ещё не началась.", "The game has not started yet.");
@@ -1012,9 +1019,9 @@ std::string WhyNot() {
     // a thing of the game in the hands (a crate, a tray); our emote's own thing goes with the next emote, and a hold task
     // left holding nothing ends by itself next frame
     void* hold = FindTask(me, TASK_SIMPLE_HOLD_ENTITY);
-    CEntity* held = hold ? Field<CEntity*>(hold, 0x08) : nullptr;
+    CEntity* held = hold ? Field<CEntity*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08)) : nullptr;
     if ((task != 0 && task != TASK_SIMPLE_NAMED_ANIM) || me->Health() <= 0.0f || FindTask(me, TASK_COMPLEX_USE_MOBILE_PHONE) ||
-        (held && held != (CEntity*)g_held.obj) || me->AttachedTo() || PlayerInfos()[0].remoteVehicle)
+        (held && held != (CEntity*)g_held.obj) || me->AttachedTo() || PlayerInfos()[0].RemoteVehicle())
         return TR("CJ сейчас занят.", "CJ is busy right now.");
     return "";
 }
@@ -1075,7 +1082,7 @@ bool Key(bool yes) {
     CVector spot;
     float heading = 0;
     if (why.empty() && (!e || !rp || Partner(me) != rp)) why = TR("Подойдите ближе к напарнику.", "Get closer to your partner.");
-    if (why.empty() && !Spot(*rp, e->apart, spot, heading))
+    if (why.empty() && (!e || !rp || !Spot(*rp, e->apart, spot, heading)))
         why = TR("Здесь тесно. Отойдите на свободное место.", "There is not enough room here. Move to an open spot.");
     if (!why.empty()) {
         Send(OP_NO, a.who, a.id);

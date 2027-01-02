@@ -41,8 +41,8 @@ enum : uint8_t {
     OP_BUSY = 10
 };
 constexpr uintptr_t kMissionLocals = 0xA48960;   // CTheScripts::LocalVariablesForCurrentMission
-constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {u8 type, i32 handle}
-constexpr uintptr_t kScriptParams = 0xA43C78;    // CTheScripts::ScriptParams: the last command's arguments
+constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: mission cleanup list
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }    // CTheScripts::ScriptParams: the last command's arguments
 constexpr uintptr_t kMouse = 0xB73418;           // CPad::NewMouseControllerState: the move at +0x0C, +0x10
 // POOL2's (mission 8) locals: our cue, the opponent's, the opponent (the second player's place), the mode for two, whose
 // pad it is
@@ -63,7 +63,7 @@ constexpr int kBet = 155;   // POOL2's bet on its bet screen ($ 50..1000, no mor
 // exit button still down from before (1 at its start: it counts once let go), and the exit taken
 constexpr int kPart = 34, kStage = 35, kExitHeld = 127, kExit = 108;
 
-int32_t& Money() { return PlayerInfos()[0].money; }
+int32_t& Money() { return PlayerInfos()[0].Money(); }
 void SendStake(uint8_t to, int32_t stake) {
     Writer w(proto::G_POOL);
     w.U8(OP_STAKE), w.U8(to), w.I32(stake);
@@ -78,10 +78,10 @@ void Settle(int32_t stake, bool won) {
     LOGI("Pool for two: %s $%d", won ? "won" : "lost", stake);
 }
 
-int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
+int32_t Local(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 void* Pool2() {
     void* s = RunningMission();
-    return s && !_strnicmp(Field<char[8]>(s, 0x08), "pool2", 8) ? s : nullptr;
+    return s && !_strnicmp(ScriptLabel(s), "pool2", 8) ? s : nullptr;
 }
 bool BetScreen() { return Local(kPart) == 1 && Local(kStage) == 3; }
 bool BetMade() { return Local(kPart) > 1 || (Local(kPart) == 1 && Local(kStage) == 99); }
@@ -238,8 +238,8 @@ void SendView(CPed* npc) {
     uintptr_t c = addr::TheCamera;
     CVector src, front;
     float fov;
-    if (Ref<uint8_t>(c + 0x58)) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
-        src = Ref<CVector>(c + 0x9A4), front = Ref<CVector>(c + 0x984), fov = Ref<float>(c + 0xEC);
+    if (Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_uiTransitionState", 0x58))) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
+        src = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "tx", 0x30)), front = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "xy", 0x10)), fov = Ref<float>(c + GAME_FIELD_OFFSET("CCamera", "FOVDuringInter", 0xEC));
     } else {
         src = cam::Source(), front = cam::Front(), fov = cam::Fov();
     }
@@ -255,7 +255,7 @@ void SendView(CPed* npc) {
     w.Vec({src.x, src.y, src.z}), w.Vec({front.x, front.y, front.z}), w.F32(fov);
     w.Vec({at.x, at.y, at.z}), w.F32(npc->CurrentRotation());
     w.U32(block >= 0 ? anim::BlockKey(block) : 0), w.U32(a ? anim::NameKey(anim::Hierarchy(a)) : 0);
-    w.F32(a ? anim::CurrentTime(a) : 0.0f), w.F32(a ? Field<float>(a, 0x24) : 1.0f), w.U16(a ? anim::Flags(a) : 0);
+    w.F32(a ? anim::CurrentTime(a) : 0.0f), w.F32(a ? Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) : 1.0f), w.U16(a ? anim::Flags(a) : 0);
     w.U8((uint8_t)g_own.turn);
     w.I8(npc->AreaCode());
     w.U32(cueBlock >= 0 ? anim::BlockKey(cueBlock) : 0), w.U32(ca ? anim::NameKey(anim::Hierarchy(ca)) : 0);
@@ -267,12 +267,12 @@ void SendView(CPed* npc) {
     int ourBlock = -1;
     if (!o || !anim::Locate(anim::Hierarchy(o), ourBlock, idx)) ourBlock = -1;
     w.U32(ourBlock >= 0 ? anim::BlockKey(ourBlock) : 0), w.U32(o ? anim::NameKey(anim::Hierarchy(o)) : 0);
-    w.F32(o ? anim::CurrentTime(o) : 0.0f), w.F32(o ? Field<float>(o, 0x24) : 1.0f);
+    w.F32(o ? anim::CurrentTime(o) : 0.0f), w.F32(o ? Field<float>(o, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) : 1.0f);
     void* oc = CueAnim(Local(kOurCue), cueBlock);
     w.U32(cueBlock >= 0 ? anim::BlockKey(cueBlock) : 0), w.U32(oc ? anim::NameKey(anim::Hierarchy(oc)) : 0);
     w.F32(oc ? anim::CurrentTime(oc) : 0.0f);
     // the corner's cue ball: drawn now, and the struck point from its middle to its edge (-1..1)
-    auto f = [](int n) { return Ref<float>(kMissionLocals + (uintptr_t)n * 4); };
+    auto f = [](int n) { return Ref<float>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); };
     float bw = f(kSpinBall + 2), bh = f(kSpinBall + 3);
     bool spin = NowMs() - g_own.spinMs < 200 && bw > 1.0f && bh > 1.0f;
     w.U8(spin ? 1 : 0);
@@ -292,15 +292,15 @@ void SendObjects() {
     };
     std::vector<Entry> list;
     int ourCue = Local(kOurCue), theirCue = Local(kTheirCue);
-    for (int i = 0; i < 75; ++i) {
-        uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8;
-        int h = Ref<int32_t>(e + 4);
-        CObject* o = Ref<uint8_t>(e) == 3 ? GetObject(h) : nullptr;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i) {
+        uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8);
+        int h = Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4));
+        CObject* o = Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 ? GetObject(h) : nullptr;  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
         if (!o || h == ourCue) continue;
         // Shown as here. The aiming line's ten small cue balls (347@, SET_OBJECT_SCALE 0.3) are made anew each frame and
         // have no model in place yet when sent: asked for one too, they went out hidden and the second player aimed
         // with no line (30.10). Their size goes in bits 2-7 of the look, in 32nds (older games read bits 0-1).
-        int scale = std::clamp((int)std::lround(Field<float>(o, 0x15C) * 32.0f), 1, 63);  // CObject::m_fScale
+        int scale = std::clamp((int)std::lround(Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) * 32.0f), 1, 63);  // CObject::m_fScale
         Entry x{(uint8_t)i, (uint16_t)o->ModelIndex(), o->GetPosition(), {0, 0, 0, 1},
                 (uint8_t)((o->IsVisible() ? 1 : 0) | (h == theirCue ? 2 : 0) | (scale << 2))};
         // its matrix (CPlaceable), as the other copies of objects go (Props, Objects). GET_OBJECT_QUATERNION read the
@@ -650,7 +650,7 @@ void ReadObjects(Reader& r) {
         // in the area our player is in, at the owner's table: the opponent's area the view brings can be the street's (a
         // script's person keeps area 0), and the balls were made, shown and never seen in the bar (28.10, twice)
         if (int area = Ref<int32_t>(0xB72914); o->AreaCode() != area) Cmd(0x0566).I(m.handle).I(area).Run();  // CGame::currArea, SET_OBJECT_AREA_VISIBLE
-        Field<float>(o, 0x15C) = scale;  // CObject::m_fScale, applied by CObject::PreRender
+        Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) = scale;  // CObject::m_fScale, applied by CObject::PreRender
         if (held) continue;  // our hand places and shows it
         uint64_t now = NowMs();
         CVector at, to{p.x, p.y, p.z};
@@ -707,7 +707,7 @@ void Puppet() {
     me->CurrentRotation() = me->AimingRotation() = g_join.heading;
     // frozen, the player's matrix kept its old way while the angle turned: it struck across the table (28.10, "Карл не в
     // ту сторону бьет")
-    CallMethod<0x43E0C0>(me, g_join.heading);  // CPlaceable::SetHeading
+    game::SetEntityHeading(me, g_join.heading);
     SetEntityPosition(me, g_join.at);
     me->MoveSpeed() = CVector{};
     void* clump = me->RwObject();
@@ -770,7 +770,7 @@ void HoldCue() {
     if (h && !mine) mine = anim::Blend(clump, h, g_join.cueFlags, 1000.0f);  // at once, as PLAY_OBJECT_ANIM's
     g_join.cueApplied = h;
     if (!mine) return;
-    Field<float>(mine, 0x24) = 0.0f;  // CAnimBlendAssociation::m_fSpeed: its time is set here
+    Field<float>(mine, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = 0.0f;  // CAnimBlendAssociation::m_fSpeed: its time is set here
     float t = g_join.cue.Now(), total = anim::TotalTime(h);
     anim::SetCurrentTime(mine, (g_join.cueFlags & anim::F_LOOPED) && total > 0.0f ? std::fmod(t, total) : std::clamp(t, 0.0f, total));
 }
@@ -791,9 +791,9 @@ void HideOwnOpponent() {
     }
     // the one the table's attractor (POOL) keeps in its 1@ waits by the table farther off: it stood in the owner's camera
     // in the opponent's place, idle (28.10, the second player's pictures: BMYPOL2 in a green jacket)
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-        if (!_strnicmp(Field<char[8]>(s, 0x08), "pool", 8))
-            if (CPed* own = GetPed(Field<int32_t>(s, 0x3C + 1 * 4)); own && !own->IsPlayer() && own->IsVisible())  // m_aLocalVars[1]
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
+        if (!_strnicmp(ScriptLabel(s), "pool", 8))
+            if (CPed* own = GetPed(ScriptLocals(s)[1]); own && !own->IsPlayer() && own->IsVisible())  // m_aLocalVars[1]
                 hide(own);
 }
 
@@ -810,9 +810,9 @@ void ApplyCamera() {
         g_join.shownFov += (g_join.fov - g_join.shownFov) * k;
     }
     g_join.shownFront = g_join.shownFront.Normalized();
-    Ref<CVector>(addr::TheCamera + 0xCE0) = g_join.shownSrc;                              // m_vecMoveLinear
-    Ref<CVector>(addr::TheCamera + 0xC80) = g_join.shownSrc + g_join.shownFront * 10.0f;  // m_vecTrackLinear
-    Ref<float>(addr::TheCamera + 0xCB8) = std::clamp(g_join.shownFov, 5.0f, 170.0f);      // m_fFOVNew
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorMoveScript", 0xCE0)) = g_join.shownSrc;                              // m_vecMoveLinear
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorTrackScript", 0xC80)) = g_join.shownSrc + g_join.shownFront * 10.0f;  // m_vecTrackLinear
+    Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_MyFOV", 0xCB8)) = std::clamp(g_join.shownFov, 5.0f, 170.0f);      // m_fFOVNew
 }
 
 void DrawSpin() {
@@ -830,7 +830,7 @@ void SendInput() {
     memcpy(v, &GetPad(0)->NewState, sizeof v);
     for (int i = 0; i < 20; ++i) w.I16(v[i]);
     w.U8(Cmd(0x0A4B).Run() ? 1 : 0);  // IS_PC_USING_JOYPAD: how we play
-    w.F32(Ref<float>(kMouse + 0x0C)), w.F32(Ref<float>(kMouse + 0x10));
+    w.F32(Ref<float>(game::ResolveKey(kMouse) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C))), w.F32(Ref<float>(game::ResolveKey(kMouse) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + 4));
     Net().Send(proto::CH_STATE, w);
 }
 
@@ -1173,8 +1173,8 @@ int Answer(void* script, uint16_t op) {
     // table by its own bar's opponent, whose F started a game of its own over the owner's: a second POOL2 with its own
     // balls, camera and animations (28.10)
     bool waiting = Expected();  // the owner's bet still to come
-    if (op == 0x0105 && (g_join.from != 0xFF || waiting) && !_strnicmp(Field<char[8]>(script, 0x08), "pool", 8)) return 0;
-    const auto* p = (const int32_t*)kScriptParams;
+    if (op == 0x0105 && (g_join.from != 0xFF || waiting) && !_strnicmp(ScriptLabel(script), "pool", 8)) return 0;
+    const auto* p = (const int32_t*)ScriptParamsPtr();
     // Our own POOL2 stood at its bet screen as we said yes to the owner's game: each of the two then played the bar's
     // player at its own table (22.12). Its accept (0 16) does nothing meanwhile, and its exit (0 15) is pressed for our
     // player: POOL2 gives the bet back by itself
@@ -1185,7 +1185,7 @@ int Answer(void* script, uint16_t op) {
             return 1;
         }
     }
-    if (g_own.with == 0xFF || !Field<uint8_t>(script, 0xDC) || script != Pool2()) return -1;
+    if (g_own.with == 0xFF || !ScriptMissionFlag(script) || script != Pool2()) return -1;
     // IS_CHAR_HOLDING_OBJECT of the opponent and its cue: our copy of the second player holds it (HandCue)
     if (op == 0x0737 && g_own.cue >= 0 && p[0] == g_own.opponent && p[1] == g_own.cue) return 1;
     // Our bet made on the bet screen (its accept, 0 16, would start a game with the bar's player): the second pad's START

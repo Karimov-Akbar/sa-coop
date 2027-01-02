@@ -32,9 +32,9 @@ constexpr uint32_t kFireProof = 1u << 19;     // CPhysical::physicalFlags.bFireP
 enum : uint8_t { FIRE_START = 1, FIRE_STOP = 2, FIRE_OUT = 3 };  // OUT: a copy was put out, to the owner
 enum : uint8_t { ON_SPOT = 0, ON_VEHICLE = 1, ON_PED = 2, ON_PLAYER = 3 };
 
-uintptr_t Fire(int i) { return kFireManager + (uintptr_t)i * 0x28; }
+uintptr_t Fire(int i) { return game::ResolveKey(kFireManager) + (uintptr_t)i * GAME_CLASS_SIZE("CFire", 0x28); }
 bool Active(uintptr_t f) { return Ref<uint8_t>(f) & 1; }
-CEntity* Target(uintptr_t f) { return Ref<CEntity*>(f + 0x10); }
+CEntity* Target(uintptr_t f) { return Ref<CEntity*>(f + GAME_FIELD_OFFSET("CFire", "m_pEntityOnFire", 0x10)); }
 
 struct Sent {
     uint16_t id;
@@ -74,7 +74,7 @@ uint64_t g_scanMs = 0;
 // and a fire of this game taken for the copy was never sent, and the owner's FIRE_STOP put it out.
 bool Burns(const Copy& c) {
     if (!Active(c.fire) || Target(c.fire) != c.target) return false;
-    return c.target || (Ref<CVector>(c.fire + 0x04) - c.at).Length() < 0.5f;
+    return c.target || (Ref<CVector>(c.fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04)) - c.at).Length() < 0.5f;
 }
 
 bool IsCopy(uintptr_t f) {
@@ -153,14 +153,14 @@ void Scan() {
         // the owner in its top bits, as a vehicle's: the copies of two players' fires are kept by the id alone
         uint16_t id = sent != g_sent.end() ? sent->second.id : (uint16_t)(((Net().MyId() + 1) << 12) | (g_nextId++ & 0x0FFF));
         g_sent[f] = {id, target};
-        CVector pos = Ref<CVector>(f + 0x04);
+        CVector pos = Ref<CVector>(f + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04));
         Writer w(proto::G_FIRE);
         w.U8(FIRE_START);
         w.U16(id);
         w.U8(kind);
         w.U16(entityId);
         w.Vec({pos.x, pos.y, pos.z});
-        w.F32(Ref<float>(f + 0x1C));  // m_fStrength
+        w.F32(Ref<float>(f + GAME_FIELD_OFFSET("CFire", "m_Strength", 0x1C)));  // m_fStrength
         w.U8(script && kind == ON_VEHICLE ? 1 : 0);  // START_CAR_FIRE (the fire job's burning car)
         Net().Send(proto::CH_RELIABLE, w);
         LOGD("Fire %04X sent (on %d %04X)", id, kind, entityId);
@@ -171,11 +171,16 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
     uintptr_t fire = 0;
     if (kind == ON_SPOT) {
         // CFireManager::StartFire(CVector, size, unused, creator, lifetime, generations, unused): no spreading
-        fire = CallMethod<0x539F00, uintptr_t>((void*)kFireManager, pos.x, pos.y, pos.z, strength, (uint8_t)1,
+#ifdef _WIN64
+        fire = CallMethod<0x539F00, uintptr_t>((void*)game::ResolveKey(kFireManager), pos, strength, (uint8_t)1,
                                                 (CEntity*)nullptr, (uint32_t)600000, (int8_t)0, (uint8_t)1);
+#else
+        fire = CallMethod<0x539F00, uintptr_t>((void*)game::ResolveKey(kFireManager), pos.x, pos.y, pos.z, strength, (uint8_t)1,
+                                                (CEntity*)nullptr, (uint32_t)600000, (int8_t)0, (uint8_t)1);
+#endif
         if (fire && strength > 1.0f) {  // it lights every fire at strength 1 (CFire::Start): a mission's big fire too
-            Ref<float>(fire + 0x1C) = strength;
-            CVector at = Ref<CVector>(fire + 0x04);
+            Ref<float>(fire + GAME_FIELD_OFFSET("CFire", "m_Strength", 0x1C)) = strength;
+            CVector at = Ref<CVector>(fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04));
             CallMethod<0x539360>((void*)fire, &at, (void*)nullptr);  // CFire::CreateFxSysForStrength
         }
     } else {
@@ -190,21 +195,22 @@ void Light(uint8_t from, uint16_t id, uint8_t kind, uint16_t entityId, const CVe
             // 1, 0, 1). An ordinary fire on a car burns 3-4 s (StartFire ignores the lifetime for a car), and marked as a
             // script's afterwards it still stood unseen here (28.10, twice): the job's car stood whole.
             CVector at = e->GetPosition();
-            CallMethod<0x53A270, int32_t>((void*)kFireManager, &at, e, 0.8f, (uint8_t)1, (int8_t)0, (int32_t)1);
+            CallMethod<0x53A270, int32_t>((void*)game::ResolveKey(kFireManager), &at, e, 0.8f, (uint8_t)1, (int8_t)0, (int32_t)1);
         } else {
             auto* p = (CPhysical*)e;
             uint32_t flags = p->PhysicalFlags();
             p->PhysicalFlags() = flags & ~kFireProof;
             // CFireManager::StartFire(target, creator, size, unused, lifetime, generations)
-            CallMethod<0x53A050, void*>((void*)kFireManager, e, (CEntity*)nullptr, 0.8f, (uint8_t)1, (uint32_t)600000, (int8_t)0);
+            CallMethod<0x53A050, void*>((void*)game::ResolveKey(kFireManager), e, (CEntity*)nullptr, 0.8f, (uint8_t)1, (uint32_t)600000, (int8_t)0);
             p->PhysicalFlags() = flags;
         }
-        fire = Field<uintptr_t>(e, e->IsPed() ? 0x730 : 0x490);  // CPed::m_pFire, CVehicle::m_pFire
+        fire = Field<uintptr_t>(e, e->IsPed() ? GAME_FIELD_OFFSET("CPed", "m_pFire", 0x730)
+                                               : GAME_FIELD_OFFSET("CVehicle", "m_pFire", 0x490));  // CPed::m_pFire, CVehicle::m_pFire
     }
     if (!fire) return;
     bool scripts = script && kind == ON_VEHICLE;
     int relit = g_copies.count(id) ? g_copies[id].relit : 0;
-    g_copies[id] = {fire, from, Target(fire), Ref<CVector>(fire + 0x04), scripts, entityId, relit, NowMs()};
+    g_copies[id] = {fire, from, Target(fire), Ref<CVector>(fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04)), scripts, entityId, relit, NowMs()};
     LOGD("Fire %04X lit (on %d %04X%s)", id, kind, entityId, scripts ? ", a script's" : "");
 }
 
@@ -286,15 +292,15 @@ bool OtherSide(CEntity* e) {
     return nv && Vehicles::Instance().IsMirror(*nv);
 }
 
-using AddExplosionFn = void(__cdecl*)(CEntity*, CEntity*, int, CVector, uint32_t, uint8_t, float, uint8_t);
+using AddExplosionFn = bool(__cdecl*)(CEntity*, CEntity*, int, CVector, uint32_t, uint8_t, float, uint8_t);
 AddExplosionFn g_origAddExplosion = nullptr;
 bool g_settingOff = false;  // a blast of the other game
 
 // CExplosion::AddExplosion(victim, creator, type, position, lifetime, sound, camera shake, visible)
-void __cdecl HookAddExplosion(CEntity* victim, CEntity* creator, int type, CVector pos, uint32_t lifetime, uint8_t sound,
+bool __cdecl HookAddExplosion(CEntity* victim, CEntity* creator, int type, CVector pos, uint32_t lifetime, uint8_t sound,
                               float shake, uint8_t visible) {
     if (Net().Online() && core::IsPlayerReady() && IsBlast(type) && !g_settingOff) {
-        if (OtherSide(creator)) return;
+        if (OtherSide(creator)) return false;
         uint8_t kind = ON_SPOT;
         uint16_t id = 0;
         if (!Describe(creator, kind, id)) kind = ON_SPOT, id = 0;  // nobody's, a SAM site's: on the spot
@@ -309,7 +315,7 @@ void __cdecl HookAddExplosion(CEntity* victim, CEntity* creator, int type, CVect
         w.U8(visible);
         Net().Send(proto::CH_RELIABLE, w);
     }
-    g_origAddExplosion(victim, creator, type, pos, lifetime, sound, shake, visible);
+    return g_origAddExplosion(victim, creator, type, pos, lifetime, sound, shake, visible);
 }
 
 void DropCharges(CEntity* creator, const CVector& at, float within);
@@ -351,9 +357,9 @@ bool Thrown(int weapon) { return (weapon >= 16 && weapon <= 21) || weapon == WEA
 // without a blast
 void DropCharges(CEntity* creator, const CVector& at, float within) {
     for (int i = 0; i < 32; ++i) {
-        uintptr_t info = kProjectileInfos + (uintptr_t)i * 0x24;
-        auto* obj = Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4);
-        if (obj && Ref<int32_t>(info) == WEAPON_SATCHEL && Ref<uint8_t>(info + 0x10) && Ref<CEntity*>(info + 4) == creator &&
+        uintptr_t info = game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24);
+        auto* obj = Ref<CPhysical*>(game::ResolveKey(kProjectiles) + (uintptr_t)i * sizeof(void*));
+        if (obj && Ref<int32_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_eProjectileType", 0x00)) == WEAPON_SATCHEL && Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) && Ref<CEntity*>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_pEntProjectileOwner", 0x04)) == creator &&
             (obj->GetPosition() - at).Length() <= within)
             Call<0x739A40, bool>(obj);  // CProjectileInfo::RemoveIfThisIsAProjectile
     }
@@ -367,27 +373,27 @@ UseDetonatorFn g_origUseDetonator = nullptr;
 void __cdecl HookUseDetonator(CEntity* user) {
     uint32_t others = 0;
     for (int i = 0; i < 32; ++i) {
-        uintptr_t info = kProjectileInfos + (uintptr_t)i * 0x24;
-        if (Ref<int32_t>(info) == WEAPON_SATCHEL && Ref<uint8_t>(info + 0x10) && Ref<CEntity*>(info + 4) != user) {
+        uintptr_t info = game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24);
+        if (Ref<int32_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_eProjectileType", 0x00)) == WEAPON_SATCHEL && Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) && Ref<CEntity*>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_pEntProjectileOwner", 0x04)) != user) {
             others |= 1u << i;
-            Ref<uint8_t>(info + 0x10) = 0;  // m_bActive: passed over this once
+            Ref<uint8_t>(info + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 0;  // m_bActive: passed over this once
         }
     }
     g_origUseDetonator(user);
     for (int i = 0; i < 32; ++i)
-        if (others & (1u << i)) Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * 0x24 + 0x10) = 1;
+        if (others & (1u << i)) Ref<uint8_t>(game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10)) = 1;
 }
 
 uint32_t ActiveProjectiles() {
     uint32_t mask = 0;
     for (int i = 0; i < 32; ++i)
-        if (Ref<uint8_t>(kProjectileInfos + (uintptr_t)i * 0x24 + 0x10)) mask |= 1u << i;
+        if (Ref<uint8_t>(game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_bProjectileActive", 0x10))) mask |= 1u << i;
     return mask;
 }
 CPhysical* NewProjectile(uint32_t before) {
     uint32_t added = ActiveProjectiles() & ~before;
     for (int i = 0; i < 32; ++i)
-        if (added & (1u << i)) return Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4);
+        if (added & (1u << i)) return Ref<CPhysical*>(game::ResolveKey(kProjectiles) + (uintptr_t)i * sizeof(void*));
     return nullptr;
 }
 
@@ -478,7 +484,7 @@ void HandleProjectile(uint8_t from, Reader& r) {
     // 0x738F3D), and the copy of the thrower can be deleted before the charge: a copy never looks
     if (weapon == WEAPON_SATCHEL)
         for (int i = 0; i < 32; ++i)
-            if (Ref<CPhysical*>(kProjectiles + (uintptr_t)i * 4) == obj) Ref<uint32_t>(kProjectileInfos + (uintptr_t)i * 0x24 + 0x0C) = 0;
+            if (Ref<CPhysical*>(game::ResolveKey(kProjectiles) + (uintptr_t)i * sizeof(void*)) == obj) Ref<uint32_t>(game::ResolveKey(kProjectileInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CProjectileInfo", 0x24) + GAME_FIELD_OFFSET("CProjectileInfo", "m_fTimeExpires", 0x0C)) = 0;
     LOGD("Projectile of player %d thrown (weapon %d, by %d %04X)", from, weapon, kind, id);
 }
 
@@ -492,21 +498,94 @@ struct Jet {
 std::map<uint16_t, Jet> g_jets;          // the other game's, by vehicle
 std::map<uint16_t, uint64_t> g_jetSent;  // ours: when each was sent
 
-using WaterCannonFn = void(__cdecl*)(uint32_t, CVector*, CVector*);
-WaterCannonFn g_origWaterCannon = nullptr;
-void __cdecl HookWaterCannon(uint32_t vehicle, CVector* start, CVector* speed) {
-    g_origWaterCannon(vehicle, start, speed);
+void SendWaterCannonJet(uint32_t vehicle, const CVector& start, const CVector& speed) {
     if (!Net().Online() || !core::IsPlayerReady()) return;
     NetVehicle* nv = Vehicles::Instance().Find((CVehicle*)(uintptr_t)vehicle);
     if (!nv || Vehicles::Instance().IsMirror(*nv) || !IsVehicleValid(nv->veh) || NowMs() - g_jetSent[nv->netId] < 66) return;
     g_jetSent[nv->netId] = NowMs();
-    CVector at = *start - nv->veh->GetPosition();
+    CVector at = start - nv->veh->GetPosition();
     Writer w(proto::G_WATER_CANNON);
     w.U16(nv->netId);
     w.Vec({at.x, at.y, at.z});
-    w.Vec({speed->x, speed->y, speed->z});
+    w.Vec({speed.x, speed.y, speed.z});
     Net().Send(proto::CH_STATE, w);
 }
+
+#ifdef _WIN64
+// CWaterCannons::UpdateOne is inlined into CAutomobile::FireTruckControl in sa_modern. The cannon array is exposed by
+// symbol: snapshot the slots before the call and send the new input the inlined update stored.
+constexpr size_t kCannonStride = 0x3f8;
+uint8_t* CannonArray() { return (uint8_t*)game::binding::Symbol("?aCannons@CWaterCannons@@2PAVCWaterCannon@@A"); }
+int16_t CannonIndex(const uint8_t* c) { return game::Field<int16_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "PointClosestToOrigin", 0x04)); }
+CVector CannonPoint(const uint8_t* c, int idx) {
+    return *reinterpret_cast<const CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aPoints", 0x0C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C));
+}
+CVector CannonSpeed(const uint8_t* c, int idx) {
+    return *reinterpret_cast<const CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aSpeed", 0x18C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C));
+}
+void ApplyWaterCannonInput(CVehicle* veh, CVector* start, CVector* speed) {
+    uint8_t* base = CannonArray();
+    if (!base || !veh || !start || !speed) return;
+    int slot = -1, freeSlot = -1;
+    for (int i = 0; i < 3; ++i) {
+        uint8_t* c = base + (size_t)i * kCannonStride;
+        uint32_t id = game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00));
+        if (id == (uint32_t)(uintptr_t)veh) { slot = i; break; }
+        if (!id && freeSlot < 0) freeSlot = i;
+    }
+    if (slot < 0) {
+        if (freeSlot < 0) return;
+        slot = freeSlot;
+        uint8_t* c = base + (size_t)slot * kCannonStride;
+        uintptr_t init = game::binding::Symbol("?Init@CWaterCannon@@QEAAXXZ");
+        if (!init) return;
+        reinterpret_cast<void(__fastcall*)(void*)>(init)(c);
+        game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00)) = (uint32_t)(uintptr_t)veh;
+    }
+    uint8_t* c = base + (size_t)slot * kCannonStride;
+    int idx = CannonIndex(c);
+    if (idx < 0 || idx >= 32) idx = 0;
+    *reinterpret_cast<CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aPoints", 0x0C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C)) = *start;
+    *reinterpret_cast<CVector*>(c + GAME_FIELD_OFFSET("CWaterCannon", "aSpeed", 0x18C) + (size_t)idx * GAME_CLASS_SIZE("CVector", 0x0C)) = *speed;
+    game::Field<uint8_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "aPointsUsed", 0x30C) + idx) = 1;
+}
+
+using FireTruckControlFn = void(__fastcall*)(void*, void*);
+FireTruckControlFn g_origFireTruckControl = nullptr;
+void __fastcall HookFireTruckControl(void* vehicle, void* fire) {
+    struct Snap { uint32_t id; int16_t idx; CVector start, speed; } snap[3] = {};
+    uint8_t* base = CannonArray();
+    if (base)
+        for (int i = 0; i < 3; ++i) {
+            uint8_t* c = base + (size_t)i * kCannonStride;
+            snap[i].id = game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00));
+            snap[i].idx = CannonIndex(c);
+            if (snap[i].idx >= 0 && snap[i].idx < 32) {
+                snap[i].start = CannonPoint(c, snap[i].idx);
+                snap[i].speed = CannonSpeed(c, snap[i].idx);
+            }
+        }
+    g_origFireTruckControl(vehicle, fire);
+    if (!base) return;
+    for (int i = 0; i < 3; ++i) {
+        uint8_t* c = base + (size_t)i * kCannonStride;
+        uint32_t id = game::Field<uint32_t>(c, GAME_FIELD_OFFSET("CWaterCannon", "ID", 0x00));
+        int idx = CannonIndex(c);
+        if (id != (uint32_t)(uintptr_t)vehicle || idx < 0 || idx >= 32) continue;
+        CVector start = CannonPoint(c, idx), speed = CannonSpeed(c, idx);
+        if (start.x == snap[i].start.x && start.y == snap[i].start.y && start.z == snap[i].start.z &&
+            speed.x == snap[i].speed.x && speed.y == snap[i].speed.y && speed.z == snap[i].speed.z) continue;
+        SendWaterCannonJet(id, start, speed);
+    }
+}
+#else
+using WaterCannonFn = void(__cdecl*)(uint32_t, CVector*, CVector*);
+WaterCannonFn g_origWaterCannon = nullptr;
+void __cdecl HookWaterCannon(uint32_t vehicle, CVector* start, CVector* speed) {
+    g_origWaterCannon(vehicle, start, speed);
+    SendWaterCannonJet(vehicle, *start, *speed);
+}
+#endif
 
 // The police helicopter's gun (CHeli::ProcessControl, 0x6C7773: FireOneInstantHitRound from under its nose towards the
 // wanted player) fired in its own game only: the other player saw it hover, and its target hit by nothing (issue #22).
@@ -557,7 +636,7 @@ void HandleHeliShot(uint8_t, Reader& r) {
     CVector gun{g.x, g.y, g.z}, start = nv->veh->GetPosition() + gun, end{e.x, e.y, e.z};
     if (!(gun.Length() < 10.0f) || !((end - start).Length() < 300.0f)) return;  // NaN fails these too
     Call<0x73AF00>(&start, &end, damage);                       // FireOneInstantHitRound
-    CallMethod<0x506F40>((void*)0xB6BC90, 0x91, 0x1F, nv->veh);  // CAudioEngine::ReportWeaponEvent: its gun's sound
+    CallMethod<0x506F40>((void*)game::ResolveKey(0xB6BC90), 0x91, 0x1F, nv->veh);  // CAudioEngine::ReportWeaponEvent: its gun's sound
     static uint64_t saidMs = 0;
     if (NowMs() - saidMs > 5000) saidMs = NowMs(), LOGD("Helicopter %04X of the other game fires here", id);
 }
@@ -570,7 +649,11 @@ void ShootJets() {
             continue;
         }
         CVector start = nv->veh->GetPosition() + it->second.offset, speed = it->second.speed;
+#ifdef _WIN64
+        ApplyWaterCannonInput(nv->veh, &start, &speed);
+#else
         g_origWaterCannon((uint32_t)(uintptr_t)nv->veh, &start, &speed);
+#endif
         ++it;
     }
 }
@@ -586,8 +669,21 @@ public:
         mem::HookFn(0x737C00, &HookRemoveNotAdd, &g_origRemoveNotAdd, "CProjectileInfo::RemoveNotAdd");
         mem::HookFn(0x5660B0, &HookUseDetonator, &g_origUseDetonator, "CWorld::UseDetonator");
         Net().SetHandler(proto::G_PROJECTILE, &HandleProjectile);
+#ifdef _WIN64
+        {
+            uintptr_t fn = game::binding::Symbol("?FireTruckControl@CAutomobile@@QEAAXPEAVCFire@@@Z");
+            if (fn) mem::Hook(fn, (void*)&HookFireTruckControl, (void**)&g_origFireTruckControl, "CAutomobile::FireTruckControl");
+            else LOGW("CAutomobile::FireTruckControl is missing from this build");
+        }
+#else
         mem::HookFn(0x728CB0, &HookWaterCannon, &g_origWaterCannon, "CWaterCannons::UpdateOne");
+#endif
+#ifdef _WIN64
+        mem::RedirectCallIn("?ProcessControl@CHeli@@UEAAXXZ", "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z", 0,
+                            &HookHeliRound, &g_origHeliRound, "CHeli::ProcessControl -> FireOneInstantHitRound");
+#else
         mem::RedirectCallFn(0x6C7773, &HookHeliRound, &g_origHeliRound);  // CHeli::ProcessControl -> FireOneInstantHitRound
+#endif
         Net().SetHandler(proto::G_HELI_SHOT, &HandleHeliShot);
         Net().SetHandler(proto::G_WATER_CANNON, [](uint8_t, Reader& r) {
             uint16_t id = r.U16();
@@ -643,7 +739,7 @@ public:
                 ++it;
                 continue;
             }
-            if (PlayerFighting(Ref<CVector>(it->second.fire + 0x04))) {
+            if (PlayerFighting(Ref<CVector>(it->second.fire + GAME_FIELD_OFFSET("CFire", "m_vLocation", 0x04)))) {
                 Writer w(proto::G_FIRE);
                 w.U8(FIRE_OUT);
                 w.U16(it->first);

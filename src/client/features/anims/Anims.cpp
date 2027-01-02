@@ -101,7 +101,7 @@ constexpr int TASK_COMPLEX_IN_AIR_AND_LAND = 240;
 
 void* FindTask(CPed* ped, int type) {
     void* intel = ped->Intelligence();
-    return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, type) : nullptr;  // CTaskManager::FindActiveTaskByType
+    return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type) : nullptr;  // CTaskManager::FindActiveTaskByType
 }
 
 // The activity animation the player plays now, the strongest of: one of those blocks; a script's TASK_PLAY_ANIM of any
@@ -111,25 +111,25 @@ void* FindTask(CPed* ped, int type) {
 // partial themselves (KO_*, KD_*: laid over the rest, not the upper body only).
 bool CurrentActivity(CPed* ped, Activity& out) {
     void* named = FindTask(ped, TASK_SIMPLE_NAMED_ANIM);
-    void* script = named ? Field<void*>(named, 0x08) : nullptr;  // CTaskSimpleAnim::m_pAnim, only compared
+    void* script = named ? Field<void*>(named, GAME_FIELD_OFFSET("CTaskSimpleAnim", "m_pAnim", 0x08)) : nullptr;  // CTaskSimpleAnim::m_pAnim, only compared
     // a knife's kill from behind, either side of it (KILL_KNIFE_PLAYER; KILL_KNIFE_PED_DAMAGE, _DIE): the copy did neither
     // by itself, the attacker's game decides it (Damage.cpp, #125)
     void* stealth = FindTask(ped, TASK_SIMPLE_STEALTH_KILL);
-    void* stealthAnim = stealth ? Field<void*>(stealth, 0x18) : nullptr;  // CTaskSimpleStealthKill::m_anim
+    void* stealthAnim = stealth ? Field<void*>(stealth, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_pAnim", 0x18)) : nullptr;  // CTaskSimpleStealthKill::m_anim
     // a hold task's own animation: the U window's smoke on the move and beer play with the thing in the hand (12.11),
     // GANGS is no activity block
     void* hold = FindTask(ped, TASK_SIMPLE_HOLD_ENTITY);
-    void* holdAnim = hold ? Field<void*>(hold, 0x38) : nullptr;  // CTaskSimpleHoldEntity::m_pAnimBlendAssociation
+    void* holdAnim = hold ? Field<void*>(hold, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pAnim", 0x38)) : nullptr;  // CTaskSimpleHoldEntity::m_pAnimBlendAssociation
     // A blow at one lying on the ground (CTaskSimpleFight::m_pAnim 0x1C while its move 0x25 is 3: ChooseAttackPlayer
     // after FindTargetOnGround): a copy strikes by its owner's button, and where nobody lies at its own feet it stood
     // while its owner kicked a man down (29.11: a phone saw no kick of a PC's player; the phone sends its own this way).
     // The blow's own animation goes, laid over the copy without holding it.
     void* mind = ped->Intelligence();
     void* fight = mind ? CallMethod<0x600F30, void*>(mind) : nullptr;  // CPedIntelligence::GetTaskFighting
-    void* groundBlow = fight && Field<int8_t>(fight, 0x25) == 3 ? Field<void*>(fight, 0x1C) : nullptr;
+    void* groundBlow = fight && Field<int8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) == 3 ? Field<void*>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_pAnim", 0x1C)) : nullptr;
     bool down = false;
     for (int t : kDownTasks) down = down || FindTask(ped, t);
-    int walk = Field<int32_t>(ped, 0x4D4);  // CPed::m_nAnimGroup
+    int walk = Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4));  // CPed::m_nAnimGroup
     // a go-to task walks it (a shop door's walk-in): the copy walks by a stick of its own (Players), and the arm's push of
     // the door (Walk_DoorPartial) goes as an activity that does not hold it
     bool walked = TaskWalks(ped);
@@ -163,7 +163,7 @@ bool CurrentActivity(CPed* ped, Activity& out) {
     if (!best) return false;
     out.flags = anim::Flags(best);
     out.time = anim::CurrentTime(best);
-    out.speed = Field<float>(best, 0x24);
+    out.speed = Field<float>(best, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24));
     out.held = !seated && ((ActivePrimaryTaskType(ped) != 0 && !walked) || out.roll);  // CTaskSimplePlayerOnFoot is type 0
     return true;
 }
@@ -186,7 +186,7 @@ bool __fastcall HookInAirAffectsPed(void* ev, void* edx, CPed* ped) {
 // and a body left with none stands in the bind pose
 bool HasBodyPose(CPed* ped) {
     for (void* a = anim::First(ped->RwObject()); a; a = anim::Next(a))
-        if (!(anim::Flags(a) & anim::F_PARTIAL) && anim::BlendDelta(a) >= 0.0f && Field<void*>(anim::Hierarchy(a), 4))
+        if (!(anim::Flags(a) & anim::F_PARTIAL) && anim::BlendDelta(a) >= 0.0f && Field<void*>(anim::Hierarchy(a), GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)))
             return true;
     return false;
 }
@@ -197,7 +197,7 @@ std::string DescribeAnims(CPed* ped) {
         int block = -1, idx = -1;
         anim::Locate(anim::Hierarchy(a), block, idx);
         s += Format(" %s/%d:%.2f/%.1f/%04X%s", block >= 0 ? (const char*)anim::Block(block) : "?", block >= 0 ? idx : anim::Id(a),
-                    anim::BlendAmount(a), anim::BlendDelta(a), anim::Flags(a), Field<void*>(anim::Hierarchy(a), 4) ? "" : "!seq");
+                    anim::BlendAmount(a), anim::BlendDelta(a), anim::Flags(a), Field<void*>(anim::Hierarchy(a), GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)) ? "" : "!seq");
     }
     return s.empty() ? " none" : s;
 }
@@ -245,9 +245,9 @@ void SwingBoothDoor(CPed* copy, int block, void* h, float t) {
 
 // a group's block is in memory and its associations are made (a gun's group comes with the gun in the copy's hand)
 bool GroupReady(int group) {
-    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;  // CAnimManager::ms_aAnimAssocGroups
-    uintptr_t block = Ref<uintptr_t>(g + 0x00);                         // CAnimBlendAssocGroup::m_pAnimBlock
-    return block && Ref<void*>(g + 0x04) && Ref<uint8_t>(block + 0x10);  // associations, CAnimBlock::bLoaded
+    uintptr_t g = Ref<uintptr_t>(game::ResolveKey(0xB4EA34)) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);  // CAnimManager::ms_aAnimAssocGroups
+    uintptr_t block = Ref<uintptr_t>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_pAnimBlock", 0x00));                         // CAnimBlendAssocGroup::m_pAnimBlock
+    return block && Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) && Ref<uint8_t>(block + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10));  // associations, CAnimBlock::bLoaded
 }
 
 using PlayIdleFn = void(__fastcall*)(void*, void*, CPlayerPed*);
@@ -262,8 +262,8 @@ public:
     const char* Name() const override { return "Anims"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x6872C0, &HookPlayIdleAnimations, &g_origPlayIdle, "CTaskSimplePlayerOnFoot::PlayIdleAnimations");
-        mem::HookFn(0x4B0C00, &HookInAirAffectsPed, &g_origInAirAffects, "CEventInAir::AffectsPed");
+        mem::HookFnShift<&HookPlayIdleAnimations>(0x6872C0, &g_origPlayIdle, "CTaskSimplePlayerOnFoot::PlayIdleAnimations");
+        mem::HookFnShift<&HookInAirAffectsPed>(0x4B0C00, &g_origInAirAffects, "CEventInAir::AffectsPed");
         Net().SetHandler(proto::G_PLAYER_ANIM, [](uint8_t from, Reader& r) { Instance().Handle(from, r); });
     }
 
@@ -324,8 +324,8 @@ public:
             const char* block = BlockForGroup(group);
             if (block && !EnsureBlockLoaded(block)) return;
             if (!block && group != ANIM_GROUP_DEFAULT && !GroupReady(group)) return;  // not in hand here (yet)
-            uintptr_t grp = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;  // CAnimManager::ms_aAnimAssocGroups
-            int first = (int)Ref<uint32_t>(grp + 0x0C), count = (int)Ref<uint32_t>(grp + 0x08);  // m_IdOffset, m_NumAnims
+            uintptr_t grp = Ref<uintptr_t>(game::ResolveKey(0xB4EA34)) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);  // CAnimManager::ms_aAnimAssocGroups
+            int first = (int)Ref<uint32_t>(grp + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_idOffset", 0x0C)), count = (int)Ref<uint32_t>(grp + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_numAssociations", 0x08));  // m_IdOffset, m_NumAnims
             if (id < first || id >= first + count) return;  // from the network
             void* a = Call<0x4D4610, void*>(clump, group, id, std::clamp(delta, 1.0f, 50.0f));  // CAnimManager::BlendAnimation
             if (a) anim::Flags(a) |= ANIMATION_IDLE_FLAG;
@@ -463,7 +463,7 @@ private:
             bool first = at == 0;
             at = NowMs();
             if (first) LOGW("Remote player %d had no body animation:%s", id, DescribeAnims(ped).c_str());
-            Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, 0x4D4), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
+            Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
         }
     }
 
@@ -501,7 +501,7 @@ private:
                     if (anim::Hierarchy(a) == h && anim::BlendDelta(a) >= 0.0f) kept = a;
                 float expected = w.a.time + (float)(NowMs() - w.recvMs) / 1000.0f * w.a.speed;
                 if (kept && ((w.a.flags & anim::F_LOOPED) || std::fabs(anim::CurrentTime(kept) - expected) < 0.5f)) {
-                    Field<float>(kept, 0x24) = w.a.speed;
+                    Field<float>(kept, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = w.a.speed;
                     w.appliedSeq = w.seq;
                     continue;
                 }
@@ -512,7 +512,7 @@ private:
             if (h) {
                 void* a = anim::Blend(clump, h, w.a.flags, 4.0f);
                 if (a) {
-                    Field<float>(a, 0x24) = w.a.speed;
+                    Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = w.a.speed;
                     float t = w.a.time + (float)(NowMs() - w.recvMs) / 1000.0f * w.a.speed, total = anim::TotalTime(h);
                     anim::SetCurrentTime(a, (w.a.flags & anim::F_LOOPED) && total > 0 ? std::fmod(t, total) : std::min(t, total));
                     SwingBoothDoor(rp->ped, w.a.block, h, t);
@@ -525,7 +525,7 @@ private:
                 // it stood it up after a roll, and the crouch came back 0.4 s later (Players). Not after one laid over its
                 // walk: the idle stopped the copy walking in through a door, and it started off again (WALK_start).
                 bool crouched = rp->ped->IsDucking();
-                Call<0x4D4610, void*>(clump, crouched ? 0 : Field<int32_t>(rp->ped, 0x4D4),
+                Call<0x4D4610, void*>(clump, crouched ? 0 : Field<int32_t>(rp->ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)),
                                       crouched ? 55 /* ANIM_ID_WEAPON_CROUCH */ : 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
                 LOGI("Remote player %d activity animation ended", id);
             }
@@ -566,8 +566,8 @@ private:
         auto task = [](void* t) { return t ? CallVirtual<4, int>(t) : -1; };   // CTask::GetTaskType
         auto event = [](void* e) { return e ? CallVirtual<1, int>(e) : -1; };  // CEvent::GetEventType
         int primary[5];
-        for (int i = 0; i < 5; ++i) primary[i] = task(Field<void*>(intel, 0x04 + i * 4));  // CTaskManager::m_aPrimaryTasks
-        int simplest = task(CallMethod<0x6819D0, void*>((uint8_t*)intel + 4));             // GetSimplestActiveTask
+        for (int i = 0; i < 5; ++i) primary[i] = task(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasks", 0x00) + i * sizeof(void*)));  // CTaskManager::m_aPrimaryTasks
+        int simplest = task(CallMethod<0x6819D0, void*>(game::TaskManagerOf(intel)));             // GetSimplestActiveTask
         int near = 0;
         for (auto& [id, rp] : Players::Instance().All())
             if (rp.ped && (rp.ped->GetPosition() - me->GetPosition()).Length() < 3.0f) ++near;
@@ -575,16 +575,16 @@ private:
         LOGW("A script's animation of ours ended at once (%s/%08X): primary tasks %d %d %d %d %d, simplest %d, aborted "
              "one %d, events %d %d %d, ped state %d, controls off %d, collision %d, attached %d, area %d, players within 3 m %d",
              (const char*)anim::Block(m_sent.block), m_sent.key, primary[0], primary[1], primary[2], primary[3], primary[4],
-             simplest, Field<void*>(intel, 0x38) != nullptr, event(Field<void*>(intel, 0x3C)), event(Field<void*>(intel, 0x40)),
-             event(Field<void*>(intel, 0x44)), me->PedState(), GetPad(0)->DisablePlayerControls, (int)(me->Flags() & 1),
+             simplest, Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pAbortedTask", 0x00)) != nullptr, event(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pCurrentEventActive", 0x04))), event(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pCurrentEventPassive", 0x08))),
+             event(Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_eventHandler", 0x38) + GAME_FIELD_OFFSET("CEventHandlerHistory", "m_pStoredEventActive", 0x0C))), me->PedState(), GetPad(0)->DisablePlayerControls, (int)(me->Flags() & 1),
              me->AttachedTo() != nullptr, (int)me->AreaCode(), near);
         // The machines' scripts (gymbike, gymbench, gymdumb, gymtread) share these: $7320 the step, $34856 the frames their
         // menu is up. With the enter key down past 20 of them they let the player go, which takes the get-on just like this.
         auto global = [](int at) { return Ref<int32_t>(addr::ScriptSpace + (uintptr_t)at); };
         if (_stricmp((const char*)anim::Block(m_sent.block), "GYMNASIUM")) return;
         std::string brains;
-        for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
-            if (!_strnicmp(Field<char[8]>(s, 0x08), "gym", 3)) brains += " " + std::string(Field<char[8]>(s, 0x08), strnlen(Field<char[8]>(s, 0x08), 8));
+        for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
+            if (!_strnicmp(ScriptLabel(s), "gym", 3)) brains += " " + std::string(ScriptLabel(s), strnlen(ScriptLabel(s), 8));
         LOGW("The gym: step %d, menu up for %d frames, enter key %d, its scripts:%s", global(7320), global(34856),
              GetPad(0)->NewState.ButtonTriangle, brains.c_str());
     }

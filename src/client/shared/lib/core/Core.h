@@ -62,5 +62,12 @@ bool InPrologue();  // a new game's first mission runs (main.scm "INTRO", until 
 std::wstring UserFilesDir();
 std::wstring SlotPath(int slot);  // 1..8
 
+#ifdef COOP_TESTBOT
+// Test-only hooks (compiled only into the test target; see test/testbot/TestBot.cpp).
+void TestBotFrame();
+void TestBotOnUpdatePads();
+void TestBotOnOverlay();
+#endif
+
 }  // namespace core
 }  // namespace coop

@@ -13,12 +13,37 @@ CPoolHeader* PedPool() { return Ref<CPoolHeader*>(addr::PedPool); }
 CPoolHeader* VehiclePool() { return Ref<CPoolHeader*>(addr::VehiclePool); }
 CPoolHeader* ObjectPool() { return Ref<CPoolHeader*>(addr::ObjectPool); }
 
+#ifdef _WIN64
+namespace {
+int PoolRef(CPoolHeader* pool, const void* p, int elemSize) {
+    if (!pool || !p) return -1;
+    uintptr_t off = (uintptr_t)p - (uintptr_t)pool->objects;
+    if (off % (uintptr_t)elemSize) return -1;
+    int idx = (int)(off / (uintptr_t)elemSize);
+    if (idx < 0 || idx >= pool->size) return -1;
+    return (idx << 8) + (uint8_t)pool->byteMap[idx];
+}
+void* PoolGet(CPoolHeader* pool, int handle, int elemSize) {
+    if (!pool || handle < 0) return nullptr;
+    int idx = handle >> 8;
+    if (idx < 0 || idx >= pool->size || (uint8_t)pool->byteMap[idx] != (uint8_t)(handle & 0xFF)) return nullptr;
+    return pool->objects + (size_t)idx * elemSize;
+}
+}  // namespace
+int GetPedRef(CPed* p) { return PoolRef(PedPool(), p, kPedPoolElemSize); }
+CPed* GetPed(int h) { return (CPed*)PoolGet(PedPool(), h, kPedPoolElemSize); }
+int GetVehicleRef(CVehicle* v) { return PoolRef(VehiclePool(), v, kVehiclePoolElemSize); }
+CVehicle* GetVehicle(int h) { return (CVehicle*)PoolGet(VehiclePool(), h, kVehiclePoolElemSize); }
+int GetObjectRef(CObject* o) { return PoolRef(ObjectPool(), o, kObjectPoolElemSize); }
+CObject* GetObject(int h) { return (CObject*)PoolGet(ObjectPool(), h, kObjectPoolElemSize); }
+#else
 int GetPedRef(CPed* ped) { return ped ? Call<0x54FF60, int>(ped) : -1; }
 CPed* GetPed(int handle) { return handle < 0 ? nullptr : Call<0x54FF90, CPed*>(handle); }
 int GetVehicleRef(CVehicle* v) { return v ? Call<0x54FFC0, int>(v) : -1; }
 CVehicle* GetVehicle(int handle) { return handle < 0 ? nullptr : Call<0x54FFF0, CVehicle*>(handle); }
 int GetObjectRef(CObject* o) { return o ? Call<0x550020, int>(o) : -1; }
 CObject* GetObject(int handle) { return handle < 0 ? nullptr : Call<0x550050, CObject*>(handle); }
+#endif
 
 static bool IsInPool(CPoolHeader* pool, void* p, int elemSize) {
     if (!pool || !p) return false;
@@ -55,13 +80,28 @@ void LoadAllRequestedModels(bool onlyPriority) { Call<0x40EA10>(onlyPriority); }
 // 0x47EFFF (cmp byte [edx*4 + 0x8E4CD0], 1). A limit adjuster (fastman92's) moves the table and corrects the game's
 // places: its old place read "not loaded" for good, and no copy of the other game's people, cars or props was ever made
 // (#82, in both games).
+#ifdef _WIN64
+// sa_modern exposes the tables and counts directly; the legacy code-byte probes (legacy low addresses) are not valid.
+static uintptr_t LoadStates() { return addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10); }
+uintptr_t ModelInfoTable() { return addr::ModelInfoPtrs; }
+int ModelCount() { return 32768; }         // sa_modern v0.5.0 NUM_MODEL_INFOS
+int IfpBase() { return 25575; }
+int ResourceCount() { return 51685; }      // sa_modern v0.5.0 NUM_RESOURCE_IDS_ALL
+int UsedObjectCount() {
+    static uint16_t* count = reinterpret_cast<uint16_t*>(binding::Symbol("?NumberOfUsedObjects@CTheScripts@@2GA"));
+    return count ? (int)std::min<uint16_t>(*count, 4096) : 395;
+}
+uintptr_t AnimBlocksTable() { return ResolveKey(0xB5D4A0); }   // CAnimManager::ms_aAnimBlocks
+uintptr_t AnimationsTable() { return ResolveKey(0xB4EA40); }   // CAnimManager::ms_aAnimations
+bool ModelTablesKnown() { return true; }
+#else
 static uintptr_t LoadStates() {
     static const uint8_t kCmp[] = {0x80, 0x3C, 0x95};  // cmp byte [edx*4 + disp32], imm8
-    uintptr_t at = memcmp((const void*)0x47EFFF, kCmp, sizeof kCmp) ? addr::StreamingInfo + 0x10 : Ref<uint32_t>(0x47F002);
+    uintptr_t at = memcmp((const void*)0x47EFFF, kCmp, sizeof kCmp) ? addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10) : Ref<uint32_t>(0x47F002);
     static bool told = false;
     if (!told) {
         told = true;
-        if (at != addr::StreamingInfo + 0x10) LOGI("The streaming table is at %08X, not at 008E4CC0: a limit adjuster moved it", at - 0x10);
+        if (at != addr::StreamingInfo + GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)) LOGI("The streaming table is at %08X, not at 008E4CC0: a limit adjuster moved it", at - GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10));
         ModelTablesKnown();  // says once where the model tables are
     }
     return at;
@@ -79,8 +119,9 @@ uintptr_t ModelInfoTable() { return ImmAfter(0x4089CF, {0x8B, 0x1C, 0xB5}, addr:
 int ModelCount() { return Sane(ImmAfter(0x4089C6, {0x81, 0xFE}, 20000), 20000); }                     // cmp esi, models
 int IfpBase() { return Sane(ImmAfter(0x408A76, {0x81, 0xFE}, 25575), 25575); }                        // cmp esi, first IFP
 int ResourceCount() { return Sane(ImmAfter(0x408AAA, {0x81, 0xFE}, 26230), 26230) + 86; }              // cmp esi, first SCM
+int UsedObjectCount() { return 395; }
 uintptr_t AnimBlocksTable() { return ImmAfter(0x4D39A5, {0x2D}, 0xB5D4A0); }                         // sub eax, ms_aAnimBlocks
-uintptr_t AnimationsTable() { return ImmAfter(0x4CDE57, {0x8D, 0x04, 0xC5}, 0xB4EA40); }             // lea eax, [eax*8 + table]
+uintptr_t AnimationsTable() { return ImmAfter(0x4CDE57, {0x8E, 0x04, 0xC5}, 0xB4EA40); }             // lea eax, [eax*8 + table]
 
 bool ModelTablesKnown() {
     bool ok = true;
@@ -98,14 +139,21 @@ bool ModelTablesKnown() {
     }
     return ok;
 }
-
+#endif
 bool IsModelLoaded(int model) {
     // models, then txds, cols, ipls, dats, ifps, rrrs and scms
-    return model >= 0 && model < ResourceCount() && Ref<uint8_t>(LoadStates() + (uintptr_t)model * 0x14) == 1;
+    return model >= 0 && model < ResourceCount() &&
+           Ref<uint8_t>(LoadStates() + (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14)) == 1;
 }
-int ModelLoadState(int model) { return model >= 0 && model < ResourceCount() ? Ref<uint8_t>(LoadStates() + (uintptr_t)model * 0x14) : -1; }
+int ModelLoadState(int model) {
+    return model >= 0 && model < ResourceCount()
+               ? Ref<uint8_t>(LoadStates() + (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14))
+               : -1;
+}
 uint8_t* StreamingInfoOf(int model) {
-    return model >= 0 && model < ResourceCount() ? (uint8_t*)(LoadStates() - 0x10 + (uintptr_t)model * 0x14) : nullptr;
+    if (model < 0 || model >= ResourceCount()) return nullptr;
+    return (uint8_t*)(LoadStates() - GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10) +
+                      (uintptr_t)model * GAME_CLASS_SIZE("CStreamingInfo", 0x14));
 }
 bool LoadModelNow(int model) {
     if (!IsValidModel(model)) return false;
@@ -126,7 +174,8 @@ void RequestCopyModel(int model, bool mission) { RequestModel(model, mission ? 0
 // plainly an empty car by the door stood where no player is: it left the network, the other game took its copy over, and
 // after the fade both games had two (a car at Binco, found 04.11).
 int8_t TrueArea(CEntity* e) {
-    auto* list = (CEntity**)0x96A738;  // ms_visibleEntityList
+    auto* list = reinterpret_cast<CEntity**>(ResolveKey(0x96A738));  // ms_visibleEntityList
+    if (!list) return e ? e->AreaCode() : 0;
     for (int i = 0, n = std::min(Ref<int32_t>(0x96A7DC) /* ms_numVisibleEntities */, 32); i < n; ++i)
         if (list[i] == e) return (int8_t)Ref<int32_t>(0x96A734);  // ms_oldAreaCode
     return e->AreaCode();
@@ -150,7 +199,7 @@ void MarkModelNotNeeded(int model) {
 
 void* ModelInfoOf(int model) {
     if (model < 0 || model >= ModelCount()) return nullptr;
-    return Ref<void*>(ModelInfoTable() + (uintptr_t)model * 4);
+    return Ref<void*>(ModelInfoTable() + (uintptr_t)model * sizeof(void*));
 }
 static int ModelType(int model) {
     void* mi = ModelInfoOf(model);
@@ -194,6 +243,29 @@ uint32_t ScriptVariables() {  // cached once read: one main.scm a run
 
 coop::save::Room SaveRoom() {
     coop::save::Room r;
+#ifdef _WIN64
+    // PC-format saves write script pointers as PC_SCRIPT_SPACE (0xA49960) + offset, not as this
+    // process's ScriptSpace address: truncating addr::ScriptSpace made save::Check reject every
+    // valid mission/base script save (2027-01-02 save-format audit).
+    r.scriptSpaceAt = 0xA49960;
+    r.varSpace = ScriptVariables();
+    r.pedPool = PoolSize(addr::PedPool, r.pedPool);
+    r.vehiclePool = PoolSize(addr::VehiclePool, r.vehiclePool);
+    r.objectPool = PoolSize(addr::ObjectPool, r.objectPool);
+    r.buildingPool = PoolSize(0xB74498, r.buildingPool);
+    r.dummyPool = PoolSize(0xB744A0, r.dummyPool);
+    r.enexPool = PoolSize(0x96A7D8, r.enexPool);
+    r.stuntJumpPool = PoolSize(0xA9A888, r.stuntJumpPool);
+    r.resources = 26316;
+    r.iplSlots = 255;
+    r.carGenerators = 500;
+    r.tags = (uint32_t)std::max(0, Ref<int32_t>(0xA9AD70));
+    r.garages = std::max(r.garages, (uint32_t)std::max(0, Ref<int32_t>(0x96C024)));
+    r.navZones = std::max(r.navZones, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA3794)));
+    r.zoneInfos = std::max(r.zoneInfos, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA1DE8)));
+    r.mapZones = std::max(r.mapZones, (uint32_t)std::max<int16_t>(0, Ref<int16_t>(0xBA1900)));
+    r.dropsPickupObjects = false;
+#else
     r.scriptSpaceAt = ImmAfter(0x5D5020, {0x8D, 0x8F}, addr::ScriptSpace);  // lea ecx, [edi + ScriptSpace] (CTheScripts::Load)
     // the loaded main.scm's first command: GOTO (02 00, an int32 01) past its variables; zeros before CTheScripts::Init
     const uint8_t* head = (const uint8_t*)r.scriptSpaceAt;
@@ -220,16 +292,17 @@ coop::save::Room SaveRoom() {
     if (ImmAfter(0x5D3E8C, {0x68}, 0) != 0xA972A0)  // CShopping::Load: push ms_bHasBought; moved, what is behind it is not known
         r.boughtItems = std::max(560u, Ref<uint32_t>(0xA9A310));                           // CShopping::ms_numBuyableItems
     r.dropsPickupObjects = Ref<uint16_t>(0x5D35BA) == 0x9090;  // app/patches
+#endif
     r.model = SaveModel;
     r.weapon = SaveWeapon;
     return r;
 }
-
 std::vector<std::string> GarageNames() {
     std::vector<std::string> names;
-    int32_t n = std::min(Ref<int32_t>(0x96C024), 50);
+    int32_t n = std::min<int32_t>((int32_t)Ref<int32_t>(game::ResolveKey(0x96C024)), 50);
     for (int32_t i = 0; i < n; ++i) {
-        const char* name = (const char*)(0x96C048 + (uintptr_t)i * 0xD8 + 0x44);  // CGarage::m_anName
+        const char* name = (const char*)(game::ResolveKey(0x96C048) + (uintptr_t)i * GAME_CLASS_SIZE("CGarage", 0xD8) +
+                                         GAME_FIELD_OFFSET("CGarage", "Name", 0x44));  // CGarage::m_anName
         names.emplace_back(name, strnlen(name, 8));
     }
     return names;
@@ -237,12 +310,24 @@ std::vector<std::string> GarageNames() {
 
 bool WeaponInTable(int type) {
     if (type >= 0 && type <= 46) return true;
+#ifdef _WIN64
+    static void* const weaponInfoBase = reinterpret_cast<void*>(binding::Symbol("?aWeaponInfo@@3PAVCWeaponInfo@@A"));
+    static const bool moved = Call<0x743C60, void*>(0, 1) != weaponInfoBase;  // aWeaponInfo, by the standard skill
+#else
     static const bool moved = Call<0x743C60, void*>(0, 1) != (void*)0xC8AAB8;  // aWeaponInfo, by the standard skill
+#endif
     if (!moved || type < 0 || type > 0x7FFF) return false;                     // the game's index is 16 bits
     auto* info = Call<0x743C60, uint8_t*>(type, 1);
     if (!coop::mem::IsReadable(info, 0x70)) return false;  // past the end of the adjuster's table
-    int model = Field<int32_t>(info, 0x0C), slot = Field<int32_t>(info, 0x14);  // CWeaponInfo: m_nModelId1, m_nSlot
+    int model = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_modelId", 0x0C)), slot = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14));  // CWeaponInfo: m_nModelId1, m_nSlot
     return slot >= 0 && slot < 13 && model > 0 && ModelType(model) == 4;       // MODEL_INFO_WEAPON
+}
+int WeaponModelId(int type) {
+    if (type < 0 || type > 46) return -1;
+    auto* info = Call<0x743C60, uint8_t*>(type, 1);
+    if (!coop::mem::IsReadable(info, 0x70)) return -1;
+    int model = Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_modelId", 0x0C));  // CWeaponInfo: m_nModelId1
+    return model > 0 ? model : -1;
 }
 
 // models\player.img's directory: CClothesBuilder::playerImg (0xBC12C0, CDirectory {entries, capacity, count}), read by
@@ -250,11 +335,29 @@ bool WeaponInTable(int type) {
 bool ClothesPieceKnown(uint32_t key, bool model) {
     constexpr uintptr_t kPlayerImg = 0xBC12C0;
     if (!key) return true;
+#ifdef _WIN64
+    auto* dir = reinterpret_cast<uint8_t*>(game::ResolveKey(kPlayerImg));
+    auto count = [dir] { return game::Field<uint32_t>(dir, GAME_FIELD_OFFSET("CDirectory", "m_number", 0x08)); };
+    if (!dir) return true;
+    if (!count()) {  // CClothesBuilder::LoadCdDirectory is inlined in sa_modern
+        static auto init = reinterpret_cast<void(__fastcall*)(void*, int, void*)>(
+            game::binding::Symbol("?Init@CDirectory@@QEAAXHPEAX@Z"));
+        static auto read = reinterpret_cast<void(__fastcall*)(void*, const char*)>(
+            game::binding::Symbol("?ReadDirFile@CDirectory@@QEAAXPEBD@Z"));
+        void* buf = reinterpret_cast<void*>(game::binding::Symbol("directoryBuffer"));
+        if (init && read && buf) init(dir, 550, buf), read(dir, "MODELS\\PLAYER.IMG");
+    }
+    if (!count()) return true;
+    uint32_t name = Call<0x53CF70, uint32_t>(key, model ? ".DFF" : ".TXD");  // CKeyGen::AppendStringToKey
+    uint32_t pos = 0, size = 0;
+    return CallMethod<0x5324D0, bool>(dir, name, &pos, &size);  // CDirectory::FindItem by key
+#else
     if (!Ref<uint32_t>(kPlayerImg + 8)) Call<0x5A4190>();  // CClothesBuilder::LoadCdDirectory
     if (!Ref<uint32_t>(kPlayerImg + 8)) return true;       // no directory to look in: the game's own way
     uint32_t name = Call<0x53CF70, uint32_t>(key, model ? ".DFF" : ".TXD");  // CKeyGen::AppendStringToKey
     uint32_t pos = 0, size = 0;
     return CallMethod<0x5324D0, bool>((void*)kPlayerImg, name, &pos, &size);  // CDirectory::FindItem by key
+#endif
 }
 
 int TakeOffUnknownClothes(CPedClothesDesc& d) {
@@ -293,7 +396,7 @@ int TakeOffUnknownClothes(CPedClothesDesc& d) {
 // own bones at rest: its skin-to-bone matrices (right, up, at, pos; a bone's origin is -pos in its axes).
 bool ShoulderHelpers(void* clump) {
     void* atomic = clump ? Call<0x734820, void*>(clump) : nullptr;                     // GetFirstAtomic
-    void* skin = atomic ? Call<0x7C7550, void*>(Field<void*>(atomic, 0x18)) : nullptr;  // RpSkinGeometryGetSkin(geometry)
+    void* skin = atomic ? Call<0x7C7550, void*>(Field<void*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18))) : nullptr;  // RpSkinGeometryGetSkin(geometry)
     void* hier = skin ? Call<0x734A40, void*>(clump) : nullptr;                        // GetAnimHierarchyFromSkinClump
     auto* m = hier ? Call<0x7C7810, const float*>(skin) : nullptr;                     // RpSkinGetSkinToBoneMatrices
     int bones = m ? Call<0x7C77E0, int>(skin) : 0;                                     // RpSkinGetNumBones
@@ -314,21 +417,60 @@ bool ShoulderHelpers(void* clump) {
 // CAnimManager::ms_aAnimAssocGroups (0x14 bytes each: the block, its associations) by the number of animgrp.dat's sets;
 // block 0 is ped.ifp, read first (CAnimManager::LoadAnimFiles)
 bool PedWalkGroup(int group) {
-    if (group < 0 || group >= (int)Ref<uint32_t>(0xB4EA28)) return false;  // ms_numAnimAssocDefinitions
-    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;
+    if (group < 0 || group >= (int)Ref<uint32_t>(game::ResolveKey(0xB4EA28))) return false;  // ms_numAnimAssocDefinitions
+    uintptr_t g = Ref<uintptr_t>(game::ResolveKey(0xB4EA34)) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);
     uintptr_t ped = AnimBlocksTable();
-    return Ref<uintptr_t>(g) == ped && Ref<void*>(g + 0x04) && Ref<uint8_t>(ped + 0x10);  // CAnimBlock::bLoaded
+    return Ref<uintptr_t>(g) == ped &&
+           Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04)) &&
+           Ref<uint8_t>(ped + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10));  // CAnimBlock::bLoaded
 }
-// ms_aAnimAssocDefinitions (0x30 bytes each, the name first): the game's 118 and animgrp.dat's after them (man is 118,
-// woman 129, skate 138), as many as ms_numAnimAssocDefinitions says
+// ms_aAnimAssocDefinitions (0x30 bytes each on 32-bit, 0x38 on x86-64; the name first): the game's 118 and animgrp.dat's
+// after them (man is 118, woman 129, skate 138), as many as ms_numAnimAssocDefinitions says
 int WalkGroupByName(const char* name) {
-    int n = std::min<int>((int)Ref<uint32_t>(0xB4EA28), 200);
+    int n = std::min<int>((int)Ref<uint32_t>(game::ResolveKey(0xB4EA28)), 200);
+    const int stride = GAME_CLASS_SIZE("CAnimManager::AnimAssocDefinition", 0x30);
     for (int i = 0; name && *name && i < n; ++i)
-        if (!_strnicmp((const char*)(0x8AA5A8 + (uintptr_t)i * 0x30), name, 16)) return i;
+        if (!_strnicmp((const char*)(game::ResolveKey(0x8AA5A8) + (uintptr_t)i * stride), name, 16)) return i;
     return -1;
 }
 
 void WorldAdd(CEntity* e) { Call<0x563220>(e); }
+
+bool GarageIsPointInside(const void* g, const CVector& p) {
+    if (!g) return false;
+    const auto RF = [&](int off) { return Field<float>(g, off); };
+    const float baseX = RF(GAME_FIELD_OFFSET("CGarage", "BaseX", 0x00));
+    const float baseY = RF(GAME_FIELD_OFFSET("CGarage", "BaseY", 0x04));
+    const float baseZ = RF(GAME_FIELD_OFFSET("CGarage", "BaseZ", 0x08));
+    const float ceilingZ = RF(GAME_FIELD_OFFSET("CGarage", "CeilingZ", 0x1C));
+    if (p.z < baseZ || p.z > ceilingZ) return false;
+    const float d1x = RF(GAME_FIELD_OFFSET("CGarage", "Delta1X", 0x0C));
+    const float d1y = RF(GAME_FIELD_OFFSET("CGarage", "Delta1Y", 0x10));
+    const float d1len = RF(GAME_FIELD_OFFSET("CGarage", "Delta1Length", 0x20));
+    float dot = (p.x - baseX) * d1x + (p.y - baseY) * d1y;
+    if (dot < 0.0f || dot > d1len) return false;
+    const float d2x = RF(GAME_FIELD_OFFSET("CGarage", "Delta2X", 0x14));
+    const float d2y = RF(GAME_FIELD_OFFSET("CGarage", "Delta2Y", 0x18));
+    const float d2len = RF(GAME_FIELD_OFFSET("CGarage", "Delta2Length", 0x24));
+    dot = (p.x - baseX) * d2x + (p.y - baseY) * d2y;
+    return dot >= 0.0f && dot <= d2len;
+}
+
+bool EntryExitIsInArea(const void* enex, const CVector& p) {
+    if (!enex) return false;
+    const float* r = &Field<float>(enex, GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));
+    const float left = r[0], top = r[1], right = r[2], bottom = r[3];
+    const float pz = Field<float>(enex, GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18));
+    const float prot = Field<float>(enex, GAME_FIELD_OFFSET("CEntryExit", "prot", 0x1C));
+    auto inside = [&](float x, float y) { return x >= left && x <= right && y >= bottom && y <= top; };
+    if (fabsf(p.z - pz) >= 1.0f) return false;
+    if (prot == 0.0f) return inside(p.x, p.y);
+    const float cx = left + (right - left) * 0.5f, cy = bottom + (top - bottom) * 0.5f;
+    const float rx = p.x - cx, ry = p.y - cy;
+    const float c = cosf(prot), s = sinf(prot);
+    const float x = rx * c - ry * s + cx, y = rx * s + ry * c + cy;
+    return inside(x, y);
+}
 
 void SetEntityPosition(CEntity* e, const CVector& pos) {
     if (!e) return;
@@ -351,8 +493,8 @@ bool WorldToScreen(const CVector& world, float& sx, float& sy, float& depth) {
 void WorldRemove(CEntity* e) { Call<0x563280>(e); }
 
 CVector DoorSpot(void* enex) {
-    const float* r = &Ref<float>((uintptr_t)enex + 0x08);  // CEntryExit::m_recEntrance
-    return CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)enex + 0x18)};  // m_fEntranceZ
+    const float* r = &Ref<float>((uintptr_t)enex + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // CEntryExit::m_recEntrance
+    return CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)enex + GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18))};  // m_fEntranceZ
 }
 
 void* StreetDoorOf(int area, const CVector& inside, const CVector& hint) {
@@ -361,9 +503,9 @@ void* StreetDoorOf(int area, const CVector& inside, const CVector& hint) {
     float bestD = 1e30f;
     for (int i = 0; area != 0 && pool && i < pool->size; ++i) {
         if (pool->byteMap[i] < 0) continue;
-        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * 0x3C;
-        uintptr_t link = Ref<uintptr_t>(e + 0x38);  // m_pLink: the door on the other side
-        if (Ref<int8_t>(e + 0x32) != 0 || !link || Ref<int8_t>(link + 0x32) != area) continue;  // m_nArea: on the street
+        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C);
+        uintptr_t link = Ref<uintptr_t>(e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38));  // m_pLink: the door on the other side
+        if (Ref<int8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != 0 || !link || Ref<int8_t>(link + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != area) continue;  // m_nArea: on the street
         CVector in = DoorSpot((void*)link);
         if ((in - inside).Length2D() > 150.0f) continue;  // another building of that area
         float d = (DoorSpot((void*)e) - hint).Length2D();
@@ -377,11 +519,11 @@ void LightArea(int area, const CVector& pos) {
     float best = 150.0f * 150.0f;
     auto* pool = Ref<CPoolHeader*>(0x96A7D8);  // CEntryExitManager::mp_poolEntryExits, CEntryExit 0x3C bytes
     for (int i = 0; area != 0 && pool && i < pool->size; ++i) {
-        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * 0x3C;
-        if (pool->byteMap[i] < 0 || Ref<int8_t>(e + 0x32) != area) continue;  // m_nArea: the door is in this interior
-        const float* r = &Ref<float>(e + 0x08);                                 // m_recEntrance
+        uintptr_t e = (uintptr_t)pool->objects + (uintptr_t)i * GAME_CLASS_SIZE("CEntryExit", 0x3C);
+        if (pool->byteMap[i] < 0 || Ref<int8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) != area) continue;  // m_nArea: the door is in this interior
+        const float* r = &Ref<float>(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance
         float dx = (r[0] + r[2]) * 0.5f - pos.x, dy = (r[1] + r[3]) * 0.5f - pos.y;
-        if (dx * dx + dy * dy < best) best = dx * dx + dy * dy, sky = Ref<uint8_t>(e + 0x33);  // m_nSkyColor
+        if (dx * dx + dy * dy < best) best = dx * dx + dy * dy, sky = Ref<uint8_t>(e + GAME_FIELD_OFFSET("CEntryExit", "extracol", 0x33));  // m_nSkyColor
     }
     if (sky) Call<0x55FEC0>(sky - 1, false);  // CTimeCycle::StartExtraColour
     else Call<0x55FF20>(false);              // CTimeCycle::StopExtraColour

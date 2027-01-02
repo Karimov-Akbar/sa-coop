@@ -56,7 +56,7 @@ int Players() { return (int)Net().Peers().size() + 1; }
 
 // the save the game loaded (CGenericGameStorage::ms_LoadFileName): its name is the last mission passed, or the player's
 std::string LoadedSaveTitle() {
-    const char* loaded = (const char*)0xC15FC8;
+    const char* loaded = (const char*)game::ResolveKey(0xC15FC8);
     std::string path(loaded, strnlen(loaded, 260));
     size_t at = path.rfind("GTASAsf");
     if (core::InPrologue() || at == std::string::npos || path.size() != at + 10) return "";

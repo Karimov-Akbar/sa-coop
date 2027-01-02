@@ -42,7 +42,7 @@ SlotFn g_origPlay = nullptr, g_origClear = nullptr;
 PositionFn g_origPosition = nullptr;
 AttachFn g_origAttachPed = nullptr, g_origAttachObject = nullptr, g_origAttachPhysical = nullptr;
 
-void* Engine() { return (void*)kAudioEngine; }
+void* Engine() { return (void*)game::ResolveKey(kAudioEngine); }
 
 // A line that plays on and on: the scripts wait for its end (HAS_MISSION_AUDIO_FINISHED) and the mission stands with its
 // subtitle on the screen ("CAT_3" 14.12, a game under Proton, its log from the next start). The game ends a line when its
@@ -65,7 +65,7 @@ void TellEndlessLines() {
 // hear it
 bool Sharing() {
     void* s = CurrentScript();
-    return HostReplicating() && (MissionThread(s) || (s && !RunningMission() && !strncmp(Field<char[8]>(s, 0x08), "mob_", 4)));
+    return HostReplicating() && (MissionThread(s) || (s && !RunningMission() && !strncmp(ScriptLabel(s), "mob_", 4)));
 }
 
 Writer Begin(uint8_t op, uint8_t slot) {
@@ -173,7 +173,7 @@ void Handle(uint8_t from, Reader& r) {
             int32_t sample = r.I32();
             if (!r.Ok() || sample < 0) return;
             // our own player on the phone: its call's lines are in these slots (the host's line is not played here)
-            if (void* intel = FindPlayerPed(0)->Intelligence(); intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 1600)) {
+            if (void* intel = FindPlayerPed(0)->Intelligence(); intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), 1600)) {
                 s = Slot{};
                 return;
             }
@@ -245,13 +245,18 @@ class MissionSpeech : public Module {
 public:
     const char* Name() const override { return "MissionSpeech"; }
     void OnInstallHooks() override {
-        mem::HookFn(0x507290, &HookPreload, &g_origPreload, "CAudioEngine::PreloadMissionAudio");
-        mem::HookFn(0x5072B0, &HookPlay, &g_origPlay, "CAudioEngine::PlayLoadedMissionAudio");
-        mem::HookFn(0x5072F0, &HookClear, &g_origClear, "CAudioEngine::ClearMissionAudio");
-        mem::HookFn(0x507300, &HookPosition, &g_origPosition, "CAudioEngine::SetMissionAudioPosition");
-        mem::HookFn(0x507310, &HookAttachPed, &g_origAttachPed, "CAudioEngine::AttachMissionAudioToPed");
-        mem::HookFn(0x507320, &HookAttachObject, &g_origAttachObject, "CAudioEngine::AttachMissionAudioToObject");
-        mem::HookFn(0x507330, &HookAttachPhysical, &g_origAttachPhysical, "CAudioEngine::AttachMissionAudioToPhysical");
+        mem::HookFnShift<&HookPreload>(0x507290, &g_origPreload, "CAudioEngine::PreloadMissionAudio");
+        mem::HookFnShift<&HookPlay>(0x5072B0, &g_origPlay, "CAudioEngine::PlayLoadedMissionAudio");
+        mem::HookFnShift<&HookClear>(0x5072F0, &g_origClear, "CAudioEngine::ClearMissionAudio");
+        mem::HookFnShift<&HookPosition>(0x507300, &g_origPosition, "CAudioEngine::SetMissionAudioPosition");
+        mem::HookFnShift<&HookAttachPed>(0x507310, &g_origAttachPed, "CAudioEngine::AttachMissionAudioToPed");
+#ifndef _WIN64
+        mem::HookFnShift<&HookAttachObject>(0x507320, &g_origAttachObject, "CAudioEngine::AttachMissionAudioToObject");
+        mem::HookFnShift<&HookAttachPhysical>(0x507330, &g_origAttachPhysical, "CAudioEngine::AttachMissionAudioToPhysical");
+#else
+        // AttachMissionAudioToPed, ToObject and ToPhysical are folded to one address in sa_modern; SendAttach routes peds
+        // and vehicles and ignores objects, so the one wrapper above serves all three.
+#endif
         Net().SetHandler(proto::G_MISSION_AUDIO, &Handle);
     }
     void OnPreProcess() override {

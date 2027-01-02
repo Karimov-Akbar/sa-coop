@@ -32,21 +32,21 @@ namespace {
 using namespace game;
 
 constexpr uintptr_t kActiveScripts = 0xA8B42C;  // CTheScripts::pActiveScripts
-constexpr uintptr_t kScriptParams = 0xA43C78;   // CTheScripts::ScriptParams: the arguments the last command read
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }   // CTheScripts::ScriptParams: the arguments the last command read
 constexpr uint32_t kBags = 33264;               // BCESAR2: its six cash bags' handles ($33264..$33284)
 constexpr int kDayCar = 26, kNightBike = 17;    // the Patriot (BCESAR2's 26@) and the Sanchez (BCESAR3's 17@)
 constexpr float kShareRange = 300.0f;
 constexpr uint8_t kMoneyShare = 4;  // G_MONEY's op (Money.cpp)
 
-bool Named(void* s, const char* name) { return !_strnicmp(Field<char[8]>(s, 0x08), name, 8); }
+bool Named(void* s, const char* name) { return !_strnicmp(ScriptLabel(s), name, 8); }
 void* Thread(const char* name) {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
         if (Named(s, name)) return s;
     return nullptr;
 }
-int32_t Local(void* s, int n) { return Field<int32_t>(s, 0x3C + n * 4); }  // CRunningScript::m_aLocalVars
-int32_t Int(int i) { return ((const int32_t*)kScriptParams)[i]; }
-float Float(int i) { return ((const float*)kScriptParams)[i]; }
+int32_t Local(void* s, int n) { return ScriptLocals(s)[n]; }  // CRunningScript::m_aLocalVars
+int32_t Int(int i) { return ((const int32_t*)ScriptParamsPtr())[i]; }
+float Float(int i) { return ((const float*)ScriptParamsPtr())[i]; }
 bool Within(const CVector& a, const CVector& b, float x, float y, float z) {
     CVector d = a - b;
     return std::fabs(d.x) < x && std::fabs(d.y) < y && (z <= 0.0f || std::fabs(d.z) < z);
@@ -61,7 +61,7 @@ bool CourierVehicle(CVehicle* v) {
 // QUARRY's "Destroy" (34@ 16): the bombers' dumper (91@), damaged by the player only, in our quarry the other player joined
 bool QuarryTarget(CVehicle* v) {
     void* s = SideLeading() ? RunningMission() : nullptr;
-    auto local = [](int n) { return Ref<int32_t>(0xA48960 + (uintptr_t)n * 4); };  // CTheScripts::LocalVariablesForCurrentMission
+    auto local = [](int n) { return Ref<int32_t>(game::ResolveKey(0xA48960) + (uintptr_t)n * 4); };  // CTheScripts::LocalVariablesForCurrentMission
     return s && Named(s, "quarry") && local(34) == 16 && GetVehicle(local(91)) == v;
 }
 
@@ -86,7 +86,7 @@ class Courier : public Module {
 public:
     const char* Name() const override { return "Courier"; }
     void OnInstallHooks() override {
-        mem::HookFn(0x6D1280, &HookCanBeDamaged, &g_origCanBeDamaged, "CVehicle::CanVehicleBeDamaged");
+        mem::HookFnShift<&HookCanBeDamaged>(0x6D1280, &g_origCanBeDamaged, "CVehicle::CanVehicleBeDamaged");
     }
 
     static Courier& Instance() {

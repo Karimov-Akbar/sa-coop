@@ -28,7 +28,7 @@ namespace {
 using namespace game;
 using game::script::Cmd;
 
-constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: 75 x {uint8 type, int32 handle}
+constexpr uintptr_t kMissionCleanUp = 0xA90850;  // CTheScripts::MissionCleanUp: mission cleanup list
 enum : uint8_t { REMOVE_GONE = 0, REMOVE_BROKE = 1 };
 
 struct NetObject {
@@ -78,14 +78,14 @@ enum : uint8_t { OBJ_LIFTABLE = 1, OBJ_HELD_HOST = 2, OBJ_NO_COLLISION = 4, OBJ_
 // PUSH: the partner's car knocked its copy away: where that is, until it lies still.
 enum : uint8_t { HOLD = 1, RELEASE = 2, HOLD_ENTER = 3, HOLD_DENY = 4, MAGNET = 5, HOLD_PUT = 6, PUSH = 7 };
 constexpr uint32_t kLiftable = 0x2000, kTargetable = 0x200;  // CObject::bIsLiftable, bIsTargetable
-uint32_t& ObjectFlags(CObject* o) { return Field<uint32_t>(o, 0x140); }
+uint32_t& ObjectFlags(CObject* o) { return Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)); }
 
 // what a ped carries (CTaskSimpleHoldEntity, or its pick up or put down: their m_pEntityToHold)
 CEntity* Held(CPed* ped) {
     void* intel = ped ? ped->Intelligence() : nullptr;
     if (!intel) return nullptr;
     for (int type : {307, 308, 309})  // TASK_SIMPLE_HOLD_ENTITY, _PICKUP_ENTITY, _PUTDOWN_ENTITY
-        if (void* t = CallMethod<0x681740, void*>((uint8_t*)intel + 4, type)) return Field<CEntity*>(t, 0x08);
+        if (void* t = CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type)) return Field<CEntity*>(t, GAME_FIELD_OFFSET("CTaskSimpleHoldEntity", "m_pHoldEntity", 0x08));
     return nullptr;
 }
 
@@ -95,28 +95,42 @@ CEntity* Held(CPed* ped) {
 // the crate down with its owner. A phone's player puts it down by a touch button no replayed pad carries: its put down
 // comes as HOLD_PUT and the copy gets the put down the hold task gives (CTaskSimplePutDownEntity, 0x40, the same event).
 void GiveTask(CPed* ped, void* task) {
-    alignas(4) uint8_t ev[0x18];
+    alignas(8) uint8_t ev[128];  // CEventScriptCommand: 0x18 bytes on 32-bit, 0x28 on x86-64
+    const int evSize = GAME_CLASS_SIZE("CEventScriptCommand", 0x18);
+    memset(ev, 0, evSize);
     CallMethod<0x4B0A00>(ev, 3, task, false);                          // CEventScriptCommand(TASK_PRIMARY_PRIMARY, task, false)
-    CallMethod<0x4AB420>((uint8_t*)ped->Intelligence() + 0x68, ev, false);  // CEventGroup::Add (takes a copy)
+    CallMethod<0x4AB420>((uint8_t*)ped->Intelligence() + GAME_FIELD_OFFSET("CPedIntelligence", "m_eventGroup", 0x68), ev, false);  // CEventGroup::Add (takes a copy)
     CallMethod<0x4B0A50>(ev);                                          // ~CEventScriptCommand
 }
 void TakeUp(CPed* ped, CObject* o) {
     void* intel = ped ? ped->Intelligence() : nullptr;
-    void* task = intel ? Call<0x61A5A0, void*>(0x34) : nullptr;  // CTask::operator new
+    void* task = intel ? Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskComplexGoPickUpEntity", 0x34)) : nullptr;  // CTask::operator new
     if (!task) return;
     CallMethod<0x6919C0>(task, (CEntity*)o, 81);  // CTaskComplexGoPickUpEntity(entity, ANIM_GROUP_CARRY)
     GiveTask(ped, task);
 }
 void PutDown(CPed* ped) {
     void* intel = ped ? ped->Intelligence() : nullptr;
-    void* task = intel ? Call<0x61A5A0, void*>(0x40) : nullptr;  // CTask::operator new
+    void* task = intel ? Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskSimplePutDownEntity", 0x40)) : nullptr;  // CTask::operator new
     if (!task) return;
+#ifdef _WIN64
+    {   // The default ctor was inlined; construct the base, then mark it as the PutDown task (vtable, default time).
+        using BaseCtor = void(__fastcall*)(void*, void*, const void*, uint8_t, uint8_t, int, int, bool);
+        static const BaseCtor base = reinterpret_cast<BaseCtor>(game::binding::Symbol(
+            "??0CTaskSimpleHoldEntity@@QEAA@PEAVCEntity@@PEBVCVector@@EEW4AnimationId@@W4AssocGroupId@@_N@Z"));
+        static void* const vtbl = (void*)game::binding::Symbol("??_7CTaskSimplePutDownEntity@@6B@");
+        if (base) base(task, nullptr, nullptr, 6, 1, 191, 0, false);  // PED_HANDR, 1, ANIM_STD_NUM, ANIM_STD_PED, false
+        if (vtbl) Field<void*>(task, 0) = vtbl;
+        Field<float>(task, GAME_FIELD_OFFSET("CTaskSimplePutDownEntity", "m_fTimeToDrop", 88)) = 0.6f;
+    }
+#else
     CallMethod<0x691990>(task);  // CTaskSimplePutDownEntity()
+#endif
     GiveTask(ped, task);
 }
 bool PuttingDown(CPed* ped) {  // TASK_SIMPLE_PUTDOWN_ENTITY
     void* intel = ped ? ped->Intelligence() : nullptr;
-    return intel && CallMethod<0x681740, void*>((uint8_t*)intel + 4, 309);
+    return intel && CallMethod<0x681740, void*>(game::TaskManagerOf(intel), 309);
 }
 
 // a copy lets go of the crate where it is (DROP_OBJECT: CTaskSimpleHoldEntity::DropEntity without the put down's move)
@@ -140,7 +154,7 @@ Quat RotationOf(CObject* o) { return o->Matrix() ? Quat::FromMatrix(*o->Matrix()
 void ApplyRide(NetObject& no) {
     if (!Alive(no) || Broken(no.obj)) return;
     Cmd(0x0382).I(no.handle).I(no.attached || (no.flags & OBJ_NO_COLLISION) ? 0 : 1).Run();  // SET_OBJECT_COLLISION
-    Field<float>(no.obj, 0x15C) = no.scale;  // CObject::m_fScale (CObject::PreRender scales it)
+    Field<float>(no.obj, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C)) = no.scale;  // CObject::m_fScale (CObject::PreRender scales it)
     ObjectFlags(no.obj) = no.flags & OBJ_TARGET ? ObjectFlags(no.obj) | kTargetable : ObjectFlags(no.obj) & ~kTargetable;
 }
 
@@ -163,17 +177,17 @@ void PlaceAs(CObject* o, const CVector& pos, const Quat& rot, bool moving, const
     Place(o, pos, rot);
     ((CPhysical*)o)->MoveSpeed() = speed;
     ((CPhysical*)o)->TurnSpeed() = turn;
-    if (!moving) Field<float>(o, 0xD8) = 0.0f;  // m_fDamageIntensity: a still one keeps its last, and a weaker hit is not recorded
+    if (!moving) Field<float>(o, GAME_FIELD_OFFSET("CPhysical", "m_fDamageImpulseMagnitude", 0xD8)) = 0.0f;  // m_fDamageIntensity: a still one keeps its last, and a weaker hit is not recorded
 }
 
 // What only a car moves: heavy (the panes of glass have a mass of 9999), not smashed by a hit, not frozen by the script,
 // its uproot limit one a car gets over. Of the missions' objects these are the wrecks on the streets of "End of the Line"
 // (la_fuckcar1, la_fuckcar2) and nothing else.
 bool Loose(CObject* o) {
-    void* info = Field<void*>(o, 0x160);  // m_pObjectInfo: +0x00 mass, +0x14 uproot limit, +0x1C collision damage effect
+    void* info = Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pObjectInfo", 0x160));  // m_pObjectInfo: +0x00 mass, +0x14 uproot limit, +0x1C collision damage effect
     if (!info || (((CPhysical*)o)->PhysicalFlags() & 4)) return false;  // bDisableCollisionForce (FREEZE_OBJECT_POSITION)
-    float mass = Field<float>(info, 0x00), uproot = Field<float>(info, 0x14);
-    return mass >= 1000.0f && mass < 9000.0f && uproot > 0.0f && uproot <= 200.0f && !Field<uint8_t>(info, 0x1C);
+    float mass = Field<float>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_fMass", 0x00)), uproot = Field<float>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_fUprootLimit", 0x14));
+    return mass >= 1000.0f && mass < 9000.0f && uproot > 0.0f && uproot <= 200.0f && !Field<uint8_t>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_nCollisionDamageEffect", 0x1C));
 }
 
 // The host's object attached to a vehicle (the crates on the train's flat cars in "Catalyst", on the forklift in "Robbing
@@ -191,12 +205,12 @@ struct Ride {
 void WriteRide(Writer& w, CObject* o) {
     CPhysical* to = o->AttachedTo();
     if (!to || !to->IsVehicle()) return;
-    CVector at = to->GetPosition(), off = Field<CVector>(o, 0x100), ang = Field<CVector>(o, 0x10C);
+    CVector at = to->GetPosition(), off = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)), ang = Field<CVector>(o, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C));
     w.U16((uint16_t)((CVehicle*)to)->ModelIndex());
     w.Vec({at.x, at.y, at.z});
     w.Vec({off.x, off.y, off.z});
     w.Vec({ang.x, ang.y, ang.z});
-    for (int i = 0; i < 4; ++i) w.F32(Field<float>(o, 0x118 + 4 * i));
+    for (int i = 0; i < 4; ++i) w.F32(Field<float>(o, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118) + 4 * i));
 }
 
 bool ReadRide(Reader& r, Ride& ride) {
@@ -236,11 +250,11 @@ CVehicle* RideVehicle(const Ride& ride) {
 bool RideAlong(NetObject& no, const Ride& ride) {
     CVehicle* v = RideVehicle(ride);
     if (!v) return false;
-    float differs = (Field<CVector>(no.obj, 0x100) - ride.offset).Length() + (Field<CVector>(no.obj, 0x10C) - ride.angles).Length();
-    for (int i = 0; i < 4; ++i) differs += std::fabs(Field<float>(no.obj, 0x118 + 4 * i) - ride.quat[i]);
+    float differs = (Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachPosnOffset", 0x100)) - ride.offset).Length() + (Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) - ride.angles).Length();
+    for (int i = 0; i < 4; ++i) differs += std::fabs(Field<float>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_AttachQuat", 0x118) + 4 * i) - ride.quat[i]);
     if (no.rides == v && no.obj->AttachedTo() == (CPhysical*)v && differs < 0.01f) return true;
     Cmd(0x0550).I(no.handle).I(0).Run();     // FREEZE_OBJECT_POSITION off: it rides the vehicle (as on a toy's magnet)
-    Field<CVector>(no.obj, 0x10C) = ride.angles;  // taken when the quaternion is not set
+    Field<CVector>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_vecAttachTiltOffset", 0x10C)) = ride.angles;  // taken when the quaternion is not set
     CVector off = ride.offset;
     float quat[4] = {ride.quat[0], ride.quat[1], ride.quat[2], ride.quat[3]};
     CallMethod<0x54D690>(no.obj, (CPhysical*)v, &off, (void*)quat);  // CPhysical::AttachEntityToEntity(to, offset, rotation)
@@ -306,7 +320,7 @@ void Announce(int h, CObject* o, bool scm = false) {
     no.area = o->AreaCode();
     no.broken = Broken(o);
     no.attached = o->AttachedTo() != nullptr;
-    no.scale = Field<float>(o, 0x15C);
+    no.scale = Field<float>(o, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C));
     no.flags = FlagsOf(o) | (scm ? OBJ_SCM : 0);
     no.sentMs = NowMs();
     g_owned[no.netId] = no;
@@ -318,9 +332,9 @@ void Announce(int h, CObject* o, bool scm = false) {
 void HostScan() {
     std::vector<int> handles;
     if (HostReplicating())
-        for (int i = 0; i < 75; ++i)
-            if (uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8; Ref<uint8_t>(e) == 3)  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
-                handles.push_back(Ref<int32_t>(e + 4));
+        for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)
+            if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3)  // MISSION_CLEANUP_ENTITY_TYPE_OBJECT
+                handles.push_back(Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)));
     // the cash bags Big Smoke's courier dropped (Courier.cpp): no mission's, the courier runs outside missions
     int bags[8];
     for (int i = 0, n = CourierObjects(bags, 8); i < n; ++i) handles.push_back(bags[i]);
@@ -341,7 +355,7 @@ void HostScan() {
         if (Broken(no.obj)) {
             if (!no.broken) {
                 no.broken = true;
-                SendRemove(no.netId, REMOVE_BROKE, Field<uint8_t>(no.obj, 0x148));  // CObject::m_nLastWeaponDamage
+                SendRemove(no.netId, REMOVE_BROKE, Field<uint8_t>(no.obj, GAME_FIELD_OFFSET("CObject", "LastDamagedWeaponType", 0x148)));  // CObject::m_nLastWeaponDamage
                 LOGI("Mission object %04X broke", no.netId);
             }
         } else {
@@ -351,7 +365,7 @@ void HostScan() {
             float turn = std::fabs(rot.x - no.rot.x) + std::fabs(rot.y - no.rot.y) + std::fabs(rot.z - no.rot.z) +
                          std::fabs(rot.w - no.rot.w);
             bool attached = no.obj->AttachedTo() != nullptr;
-            float scale = Field<float>(no.obj, 0x15C);
+            float scale = Field<float>(no.obj, GAME_FIELD_OFFSET("CObject", "m_fScale", 0x15C));
             uint8_t flags = no.heldBy != 0xFF ? no.flags : FlagsOf(no.obj) | (no.flags & OBJ_SCM);  // carried by the partner: as it was
             int8_t area = (int8_t)no.obj->AreaCode();  // a crate carried out of the house goes into the street's area
             // and again every 2 s at rest: the state channel can lose the last one, and a pushed box stood half-way there
@@ -451,7 +465,7 @@ void CrateHint(CPlayerPed* me, bool holding) {
         if (!Alive(no) || !(no.flags & OBJ_LIFTABLE) || (no.flags & OBJ_HELD_HOST)) continue;
         CVector d = no.obj->GetPosition() - me->GetPosition();
         if (std::fabs(d.x) > 1.5f || std::fabs(d.y) > 1.5f || std::fabs(d.z) > 1.5f) continue;
-        const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, "GUNS118");  // CText::Get: its table is here
+        const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), "GUNS118");  // CText::Get: its table is here
         if (text && *text) Cmd(0x03E5).S8("GUNS118").Run();  // PRINT_HELP
         g_crateHintShown = true;
         return;
@@ -494,7 +508,7 @@ void PushLoose() {
             no.pushedMs = NowMs();
             PlaceAs(no.obj, no.pos, no.rot, false);
         } else if (no.unfrozen && Moving(no.obj)) {
-            CEntity* by = Field<CEntity*>(no.obj, 0xDC);  // CPhysical::m_pDamageEntity
+            CEntity* by = Field<CEntity*>(no.obj, GAME_FIELD_OFFSET("CPhysical", "m_pDamageEntity", 0xDC));  // CPhysical::m_pDamageEntity
             if (car && !(by && OtherGames(by)) && away < 12.0f) {
                 no.pushed = true;
                 no.slideMs = no.sentMs = 0;
@@ -568,8 +582,8 @@ void WatchHold() {
 // the fire button the same way and drops them, and the host's game carries the real ones under its copy of the toy. The
 // bomb stays the host's: the script blows up only the one its own magnet dropped.
 int UsedModel(const char* name) {  // a model of main.scm's list (CTheScripts::UsedObjectArray: name, index)
-    for (int i = 1; i < 395; ++i)
-        if (!_stricmp((const char*)(0xA44B70 + (uintptr_t)i * 0x1C), name)) return Ref<int32_t>(0xA44B70 + (uintptr_t)i * 0x1C + 0x18);
+    for (int i = 1, n = game::UsedObjectCount(); i < n; ++i)
+        if (!_stricmp((const char*)(game::ResolveKey(0xA44B70) + (uintptr_t)i * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Name", 0x00)), name)) return Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)i * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18));
     return -1;
 }
 bool TableToy(CVehicle* v) { return v && v->ModelIndex() == 501 && v->AreaCode() == 10; }  // an RC Goblin in the war room
@@ -621,7 +635,7 @@ void DropMagnet() {
 }
 
 void PartnerMagnet() {
-    CVehicle* toy = PlayerInfos()[0].remoteVehicle;
+    CVehicle* toy = PlayerInfos()[0].RemoteVehicle();
     if (!TableToy(toy)) {
         DropMagnet();
         TakeDownMagnet(g_magnetObj);
@@ -838,7 +852,7 @@ void CreatePending() {
         else Cmd(0x029B).I(no.model).F(no.pos.x).F(no.pos.y).F(no.pos.z).Out(&h).Run();  // CREATE_OBJECT_NO_OFFSET
         if (!o) {
             o = h >= 0 ? GetObject(h) : nullptr;
-            if (o) Field<uint8_t>(o, 0x13C) = 6;  // OBJECT_MISSION2: kept out of saves (see Props)
+            if (o) Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) = 6;  // OBJECT_MISSION2: kept out of saves (see Props)
         }
         if (!o) continue;
         Cmd(0x0550).I(h).I(1).Run();  // FREEZE_OBJECT_POSITION
@@ -880,7 +894,7 @@ void __fastcall HookObjectDamage(CObject* o, void* edx, float damage, CVector* o
     // the real one went past, and the other player saw them fall by themselves.
     // The host's mission objects the same: the other player's game sends its hits (G_OBJ_DAMAGE), and the replayed shots
     // of its copy here counted them twice. So do the targets of our joint range round (Props, RangeHit).
-    if (!g_applying && damager && Net().Online() && (Field<uint8_t>(o, 0x13C) == 1 || FindByObject(g_owned, o) || RangeTarget(o)) &&
+    if (!g_applying && damager && Net().Online() && (Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)) == 1 || FindByObject(g_owned, o) || RangeTarget(o)) &&
         OtherGames(damager))
         return;
     // our copy of a target of the other player's range round: our shot goes to its game, nothing lands here
@@ -923,8 +937,8 @@ bool __fastcall HookTakePhotograph(void* weapon, void* edx, CEntity* owner, CVec
         peds.push_back(np->netId);
     }
     for (auto& [id, no] : g_mirrors)
-        if (Alive(no) && (Field<uint32_t>(no.obj, 0x140) & kObjectPhotographed) && objects.size() < 100) {
-            Field<uint32_t>(no.obj, 0x140) &= ~kObjectPhotographed;
+        if (Alive(no) && (Field<uint32_t>(no.obj, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & kObjectPhotographed) && objects.size() < 100) {
+            Field<uint32_t>(no.obj, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) &= ~kObjectPhotographed;
             objects.push_back(id);
         }
     if (peds.empty() && objects.empty()) return taken;
@@ -945,7 +959,7 @@ void HandlePhoto(uint8_t from, Reader& r) {
         if (CPed* p = Peds::Instance().FindOwned(r.U16()); p && r.Ok()) p->PedFlags2() |= kPedPhotographed, ++peds;
     for (int n = r.U8(); n > 0 && r.Ok(); --n)
         if (auto it = g_owned.find(r.U16()); r.Ok() && it != g_owned.end() && Alive(it->second))
-            Field<uint32_t>(it->second.obj, 0x140) |= kObjectPhotographed, ++objects;
+            Field<uint32_t>(it->second.obj, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) |= kObjectPhotographed, ++objects;
     LOGI("Player %d photographed %d of our people and %d of our objects", from, peds, objects);
 }
 
@@ -954,8 +968,14 @@ public:
     const char* Name() const override { return "Objects"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x5A0D90, &HookObjectDamage, &g_origObjectDamage, "CObject::ObjectDamage");
+        mem::HookFnShift<&HookObjectDamage>(0x5A0D90, &g_origObjectDamage, "CObject::ObjectDamage");
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookTakePhotograph>("?Fire@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@1011@Z",
+                                                      "?TakePhotograph@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@@Z", 0,
+                                                      &g_origTakePhoto, "CWeapon::Fire -> TakePhotograph (Objects)");
+#else
         mem::RedirectCallFn(0x74278B, &HookTakePhotograph, &g_origTakePhoto);  // CWeapon::Fire, the camera (Players' too)
+#endif
         Net().SetHandler(proto::G_PHOTO, &HandlePhoto);
         Net().SetHandler(proto::G_OBJ_HOLD, &HandleHold);
         Net().SetHandler(proto::G_OBJ_CREATE, [](uint8_t from, Reader& r) {
@@ -1161,8 +1181,8 @@ uint16_t MissionObjectNetId(void* object) {
 void AnnounceScmObject(int handle) {
     game::CObject* o = game::GetObject(handle);
     if (!o || FindByObject(g_owned, o)) return;
-    for (int i = 0; i < 75; ++i)  // the mission's own (a bottle of "Nines and AKs" turned by SET_OBJECT_HEADING): HostScan's
-        if (uintptr_t e = kMissionCleanUp + (uintptr_t)i * 8; Ref<uint8_t>(e) == 3 && Ref<int32_t>(e + 4) == handle) return;
+    for (int i = 0, n = game::MissionCleanupSlots(); i < n; ++i)  // the mission's own (a bottle of "Nines and AKs" turned by SET_OBJECT_HEADING): HostScan's
+        if (uintptr_t e = game::ResolveKey(kMissionCleanUp) + (uintptr_t)i * GAME_CLASS_SIZE("cleanup_entity_struct", 8); Ref<uint8_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Type", 0)) == 3 && Ref<int32_t>(e + GAME_FIELD_OFFSET("cleanup_entity_struct", "Id", 4)) == handle) return;
     Announce(handle, o, true);
 }
 

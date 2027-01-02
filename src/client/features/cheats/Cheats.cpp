@@ -43,15 +43,39 @@ bool WorldCheat(int id) {
     return false;
 }
 bool OneShot(int id) { return (id >= 6 && id <= 10) || id == 12 || id == 13 || id == 26 || id == 57 || id == 58; }
-bool Active(int id) { return Ref<uint8_t>(kCheatsActive + id) != 0; }
+bool Active(int id) { return Ref<uint8_t>(game::ResolveKey(kCheatsActive) + id) != 0; }
+#ifdef _WIN64
+// CCheat::ApplyCheat is inlined into the typed-cheat path in sa_modern; run the same function table/toggle.
+void ApplyCheatCompat(int id) {
+    static const uintptr_t active = game::binding::Symbol("CCheat::m_aCheatsActive");
+    static const uintptr_t funcs = game::binding::Symbol("CCheat::m_aCheatFunctions");
+    if (!active || !funcs || id < 0 || id >= kCheats) return;
+    void* fn = Ref<void*>(funcs + (uintptr_t)id * sizeof(void*));
+    if (fn) reinterpret_cast<void(__cdecl*)()>(fn)();
+    else Ref<uint8_t>(active + (uintptr_t)id) ^= 1;
+}
+#endif
+
+// CKeyGen::GetKey(const char*, int): the sa_modern build only emits the one-argument overload; the legacy key
+// 0x53CED0 is the length-bounded one (legacy disassembly reads length at [esp+0xC]). Same reflected CRC-32, no
+// final complement, so typed-cheat matching over every suffix of the 29-byte string stays identical.
+uint32_t KeyGen(const char* data, int len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (int i = 0; i < len; ++i) {
+        uint32_t b = (crc ^ (uint8_t)data[i]) & 0xFFu;
+        for (int k = 0; k < 8; ++k) b = (b & 1u) ? (b >> 1) ^ 0xEDB88320u : b >> 1;
+        crc = (crc >> 8) ^ b;
+    }
+    return crc;
+}
 
 // the cheat the game just matched: its own search over the typed string (CCheat::AddToCheatString), the newest keys
 // first and the longest run first
 int Matched(const char* s) {
     for (int len = (int)strnlen(s, 29); len >= 6; --len) {
-        uint32_t hash = Call<0x53CED0, uint32_t>(s, len);  // CKeyGen::GetKey(const char*, int)
+        uint32_t hash = KeyGen(s, len);
         for (int j = 0; j < kCheats; ++j)
-            if (Ref<uint32_t>(kHashKeys + (uintptr_t)j * 4) == hash) return j;
+            if (Ref<uint32_t>(game::ResolveKey(kHashKeys) + (uintptr_t)j * 4) == hash) return j;
     }
     return -1;
 }
@@ -64,7 +88,7 @@ IncrementStatFn g_origIncrementStat = nullptr;
 void __cdecl HookCheatCounted(uint16_t stat, float value) {
     g_origIncrementStat(stat, value);
     if (!flow::InSharedWorld()) return;
-    int id = Matched((const char*)kCheatString);
+    int id = Matched((const char*)game::ResolveKey(kCheatString));
     if (id < 0 || !WorldCheat(id)) return;
     Writer w(proto::G_CHEAT);
     w.U8((uint8_t)id);
@@ -121,7 +145,7 @@ void EndMayhem() {
     for (int i = 0; pool && i < pool->size; ++i) {
         if (pool->byteMap[i] < 0) continue;
         auto* ped = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
-        auto& own = Field<Relations>(ped, 0x4E0);  // CPed::m_acquaintances
+        auto& own = Field<Relations>(ped, GAME_FIELD_OFFSET("CPed", "m_acquaintances", 0x4E0));  // CPed::m_acquaintances
         if (ped->IsPlayer() || (uint32_t)ped->PedType() >= 32 || !own.Raging()) continue;
         // made with the cheat on: its type's row, the hate for all four player types in it. Alive before it: the types 4-22
         // alone, and hate for the player is the mission's own.
@@ -138,7 +162,7 @@ public:
     // frame before CPad::DoCheats (CGame::Process) adds the new ones, and CCheat::AddToCheatString looks for a code only
     // in 6 keys or more. The host's world cheats are still taken (G_CHEAT): a 0.3.5 or phone host bans only partners.
     void OnPreProcess() override {
-        if (Net().Online() && !Net().PartnerCheats()) memset((void*)kCheatString, 0, 30);
+        if (Net().Online() && !Net().PartnerCheats()) memset((void*)game::ResolveKey(kCheatString), 0, 30);
         if (Active(kMayhem)) g_mayhem = true;
         else if (g_mayhem) g_mayhem = false, EndMayhem();
     }
@@ -148,8 +172,19 @@ public:
     }
 
     void OnInstallHooks() override {
+#ifdef _WIN64
+        // CCheat::AddToCheatString is not in the x64 symbols; hook CStats::IncrementStat instead and filter on the
+        // typed cheat string inside HookCheatCounted. CPedType::Initialise tail-jumps to LoadPedData, so hook that.
+        if (uintptr_t fn = game::binding::Symbol("?IncrementStat@CStats@@SAXGM@Z"))
+            mem::Hook(fn, (void*)&HookCheatCounted, (void**)&g_origIncrementStat, "CStats::IncrementStat (cheat count)");
+        else LOGW("CStats::IncrementStat is missing from this build");
+        if (uintptr_t fn = game::binding::Symbol("?LoadPedData@CPedType@@SAXXZ"))
+            mem::Hook(fn, (void*)&HookLoadPedData, (void**)&g_origLoadPedData, "CPedType::LoadPedData");
+        else LOGW("CPedType::LoadPedData is missing from this build");
+#else
         mem::RedirectCallFn(0x438565, &HookCheatCounted, &g_origIncrementStat);  // in CCheat::AddToCheatString
         mem::RedirectCallFn(0x608EC8, &HookLoadPedData, &g_origLoadPedData);     // in CPedType::Initialise
+#endif
         Net().SetHandler(proto::G_CHEAT, [](uint8_t from, Reader& r) {
             int id = r.U8();
             bool on = r.U8() != 0;
@@ -159,7 +194,11 @@ public:
             CPlayerPed* me = FindPlayerPed(0);
             CPedClothesDesc look = *me->ClothesDesc();
             int melee = me->Weapons()[1].type, current = me->ActiveWeapon().type;  // the hand weapon's slot
+#ifdef _WIN64
+            if (OneShot(id) || Active(id) != on) ApplyCheatCompat(id);  // CCheat::ApplyCheat
+#else
             if (OneShot(id) || Active(id) != on) Call<0x438370>(id);  // CCheat::ApplyCheat
+#endif
             if (id == kMayhem && on) g_mayhem = true;                 // off again may come in the same frame
             // A theme dresses whoever applies it (the beach party, the gimp suit, the funhouse, country) and the ninja one
             // arms him with a katana: the theme is the world's, the look and the katana the typing player's (issue #43)
@@ -190,5 +229,9 @@ struct Reg {
     Reg() { core::RegisterModule(&Cheats::Instance()); }
 } g_reg;
 }  // namespace
+
+#ifdef COOP_TESTBOT
+int TestCheatMatch(const char* s) { return Matched(s); }
+#endif
 
 }  // namespace coop

@@ -5,7 +5,7 @@
 
 namespace coop::launcher::game {
 
-enum class Exe { Missing, Us10, Us10Compact, Other };
+enum class Exe { Missing, Us10, Us10Compact, Modern64, Other };
 // Original: the game's own vorbisFile.dll, nothing loads ASI plugins yet
 enum class Loader { Missing, Original, Present };
 
@@ -15,11 +15,12 @@ inline constexpr const wchar_t* kUnfinished = L"coop\\launcher-unfinished.txt";
 
 struct Check {
     bool files = false;         // the game's own files (models\gta3.img): some builds call their exe otherwise (#54)
+    bool modern64 = false;      // x86-64 sa_modern build (injected with SA-COOP-x64.exe, no ASI loader)
     std::wstring exe;           // the exe's file name
     Exe exeKind = Exe::Missing;
     Loader loader = Loader::Missing;
     bool oldOursOverOther = false;  // the old install.bat renamed another loader to vorbisHooked.dll and put ours instead
-    std::string mod;            // the version of coop.asi; empty when it is not there, "?" when unknown or not whole
+    std::string mod;            // the version of coop.asi / coop64.dll; empty when it is not there, "?" when unknown or not whole
     bool samp = false;          // SA-MP: the mod turns itself off under it
     bool inModloader = false;   // coop.asi under modloader: the mod closes the game from there
     bool writable = false;      // the launcher may write there (Program Files needs administrator rights)

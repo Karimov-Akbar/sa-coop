@@ -121,10 +121,10 @@ void ReadState(Reader& r, PedSyncState& s) {
 // A walk set whose IFP is in memory (asked for when not): a walk of a block not loaded crashed in CPed::SetMoveAnim
 bool WalkGroupReady(int group) {
     if (group < 0 || group >= (int)Ref<uint32_t>(0xB4EA28)) return false;  // CAnimManager::ms_numAnimAssocDefinitions
-    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * 0x14;    // ms_aAnimAssocGroups
-    uintptr_t block = Ref<uintptr_t>(g + 0x00);                           // CAnimBlendAssocGroup::m_pAnimBlock
-    if (!block || !Ref<void*>(g + 0x04)) return false;                    // its associations not made yet
-    if (Ref<uint8_t>(block + 0x10)) return true;                          // CAnimBlock::bLoaded
+    uintptr_t g = Ref<uintptr_t>(0xB4EA34) + (uintptr_t)group * GAME_CLASS_SIZE("CAnimBlendAssocGroup", 0x14);  // ms_aAnimAssocGroups
+    uintptr_t block = Ref<uintptr_t>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_pAnimBlock", 0x00));                           // CAnimBlendAssocGroup::m_pAnimBlock
+    if (!block || !Ref<void*>(g + GAME_FIELD_OFFSET("CAnimBlendAssocGroup", "m_aAssociationArray", 0x04))) return false;                    // its associations not made yet
+    if (Ref<uint8_t>(block + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10))) return true;                          // CAnimBlock::bLoaded
     RequestModel(IfpBase() + (int)((block - AnimBlocksTable()) / 0x20), 2);
     return false;
 }
@@ -163,16 +163,16 @@ bool IsAlive(const NetPed& np) { return np.ped && IsPedValid(np.ped) && GetPedRe
 // CTaskManager::FindActiveTaskByType: searches the active primary chain and the secondary tasks
 void* FindTask(CPed* ped, int type) {
     void* intel = ped->Intelligence();
-    return intel ? CallMethod<0x681740, void*>((uint8_t*)intel + 4, type) : nullptr;
+    return intel ? CallMethod<0x681740, void*>(game::TaskManagerOf(intel), type) : nullptr;
 }
 
 // a player getting in at the wheel of this vehicle here, ours or the other one's copy (its enter task's car at +0x0C):
 // the vehicle's own count (CVehicle::m_nNumGettingIn) starts only at the door
 bool PlayerGettingIn(CVehicle* v) {
-    if (Field<uint8_t>(v, 0x485)) return true;
+    if (Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_nNumGettingIn", 0x485))) return true;
     auto entering = [v](CPed* p) {
         for (int t : {TASK_ENTER_CAR_AS_DRIVER, 713 /* TASK_ENTER_CAR_AS_DRIVER_TIMED */})
-            if (void* task = p ? FindTask(p, t) : nullptr; task && Field<CVehicle*>(task, 0x0C) == v) return true;
+            if (void* task = p ? FindTask(p, t) : nullptr; task && Field<CVehicle*>(task, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C)) == v) return true;
         return false;
     };
     if (entering(FindPlayerPed(0))) return true;
@@ -202,7 +202,7 @@ void CaptureAnim(CPed* ped, PedSyncState& s) {
         s.animFlags = anim::F_PARTIAL | anim::F_AUTO_REMOVE;
         return;
     }
-    int motion = Field<int32_t>(ped, 0x4D4);
+    int motion = Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4));
     bool still = ped->MoveState() <= PEDMOVE_STILL;
     void* best = nullptr;
     bool bestPartial = false;
@@ -251,7 +251,7 @@ void* FindPlaying(CPed* ped, int block, uint32_t key) {
 // done with it. With all of them taken the game writes the new one in front of the array and crashes later. When
 // that happens, finished records are let go first; failing that, one record goes (a script may then see that ped's
 // task as over) and the log tells which commands hold them.
-constexpr uintptr_t kTaskRecords = 0xC0B1E8;  // 20 bytes each: opcode, event, task, ped, status
+uintptr_t TaskRecords() { return (uintptr_t)game::ResolveKey(0xC0B1E8); }  // ms_scriptedTasks
 using VacantSlotFn = int(__cdecl*)();
 VacantSlotFn g_origVacantSlot = nullptr;
 int __cdecl HookGetVacantSlot() {
@@ -265,15 +265,33 @@ int __cdecl HookGetVacantSlot() {
         std::map<int, int> byOpcode;
         int mirrors = 0;
         for (int k = 0; k < 128; ++k) {
-            uintptr_t r = kTaskRecords + (uintptr_t)k * 20;
+            uintptr_t r = TaskRecords() + (uintptr_t)k * GAME_CLASS_SIZE("CPedScriptedTaskRecordData", 20);
             ++byOpcode[Ref<int32_t>(r)];
-            if (CPed* p = Ref<CPed*>(r + 0x0C); p && Peds::Instance().Find(p) && Peds::Instance().Find(p)->owner != Net().MyId()) ++mirrors;
+            if (CPed* p = Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)); p && Peds::Instance().Find(p) && Peds::Instance().Find(p)->owner != Net().MyId()) ++mirrors;
         }
         std::string s;
         for (auto& [op, n] : byOpcode) s += Format(" %04X:%d", op & 0xFFFF, n);
         LOGW("All 128 scripted task records are taken (%d by mirrored peds), by opcode:%s", mirrors, s.c_str());
     }
-    CallMethod<0x608350>((void*)kTaskRecords);  // CPedScriptedTaskRecordData::Flush
+#ifdef _WIN64
+    {   // CPedScriptedTaskRecordData::Flush is inlined; flush the first record's references/fields as it does
+        uintptr_t r = TaskRecords();
+        CPed* ped = Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C));
+        if (ped) {
+            using CleanFn = void(__fastcall*)(void*, void*);
+            static const CleanFn clean = reinterpret_cast<CleanFn>(
+                game::binding::Symbol("?CleanUpOldReference@CEntity@@QEAAXPEAPEAV1@@Z"));
+            if (clean) clean(ped, (void*)(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)));
+        }
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pEvent", 0x04)) = nullptr;
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pTask", 0x10)) = nullptr;
+        Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)) = nullptr;
+        Ref<int32_t>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_iStage", 0x20)) = 3;  // VACANT_STAGE
+        Ref<int32_t>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_iCommandType", 0x00)) = -1;
+    }
+#else
+    CallMethod<0x608350>((void*)TaskRecords());  // CPedScriptedTaskRecordData::Flush
+#endif
     return 0;
 }
 
@@ -281,8 +299,8 @@ int __cdecl HookGetVacantSlot() {
 // out where its collision is not loaded). Another one would only take another record.
 bool TaskPending(CPed* ped) {
     for (int k = 0; k < 128; ++k) {
-        uintptr_t r = kTaskRecords + (uintptr_t)k * 20;
-        if (Ref<CPed*>(r + 0x0C) == ped && Ref<void*>(r + 0x04)) return true;  // m_ped, m_event
+        uintptr_t r = TaskRecords() + (uintptr_t)k * GAME_CLASS_SIZE("CPedScriptedTaskRecordData", 20);
+        if (Ref<CPed*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pPed", 0x0C)) == ped && Ref<void*>(r + GAME_FIELD_OFFSET("CPedScriptedTaskRecordData", "m_pEvent", 0x04))) return true;  // m_ped, m_event
     }
     return false;
 }
@@ -323,7 +341,7 @@ void __cdecl HookTellGangMembersTo(bool ending) {
 using VehCollisionFn = void(__fastcall*)(void*, void*, void*, void*, void*);
 VehCollisionFn g_origVehCollision = nullptr;
 void __fastcall HookVehCollisionResponse(void* handler, void* edx, void* e, void* active, void* simplest) {
-    auto* v = e ? Field<CVehicle*>(e, 0x14) : nullptr;  // CEventPotentialGetRunOver::m_Vehicle
+    auto* v = e ? Field<CVehicle*>(e, GAME_FIELD_OFFSET("CEventPotentialGetRunOver", "m_pThreatVehicle", 0x14)) : nullptr;  // CEventPotentialGetRunOver::m_Vehicle
     bool asPlayer = Net().Online() && v && v->Status() == 3 /* STATUS_PHYSICS */ && v->Driver() &&
                     Players::Instance().FindByPed(v->Driver());
     if (asPlayer) v->SetStatus(0);  // STATUS_PLAYER
@@ -344,10 +362,10 @@ void __fastcall HookSetCharCreatedBy(CPed* ped, void* edx, uint8_t by) {
     // games, and the other game's copies stood in the same beds: the resident twice, one floating. Each game keeps its
     // own outside the host's story mission ("Home Invasion" shares the colonel's family as before).
     if (by == 2 && !(Net().IsHost() ? HostReplicating() : HostMissionRecent(0)) &&
-        CallMethod<0x598240, void*>((void*)0xBAF670, ped))  // InteriorManager_c::GetPedsInteriorGroup (g_interiorMan)
+        CallMethod<0x598240, void*>((void*)game::ResolveKey(0xBAF670), ped))  // InteriorManager_c::GetPedsInteriorGroup (g_interiorMan)
         Peds::Instance().MarkLocal(ped, false);
     else if (by == 2 /* PED_MISSION */ && s && !game::script::Running() && !StoryMission(s) && !CourierThread(s))
-        Peds::Instance().MarkLocal(ped, Field<uint8_t>(s, 0xDC) != 0, !_strnicmp((const char*)s + 0x08, "gf", 2));  // m_bIsMission: a side job's
+        Peds::Instance().MarkLocal(ped, ScriptMissionFlag(s) != 0, !_strnicmp(ScriptLabel(s), "gf", 2));  // m_bIsMission: a side job's
 }
 
 // A ped's shot. Its owner's game told its shots by the clip emptying, and the infinite ammo cheat (FULLCLIP,
@@ -379,9 +397,9 @@ bool HasLastingBodyAnim(CPed* ped) {
 // ours boxed nobody in the other game ("дерёшься с невидимым", 28.10).
 bool GymOpponent(CPed* ped, CPed* me) {
     void* m = RunningMission();
-    if (!me || !m || _strnicmp((const char*)m + 0x08, "gym", 3)) return false;
+    if (!me || !m || _strnicmp(ScriptLabel(m), "gym", 3)) return false;
     void* kill = FindTask(ped, 1000);  // TASK_COMPLEX_KILL_PED_ON_FOOT
-    if (kill && Field<CPed*>(kill, 0x10) == me && ped->Health() > 100.0f) return true;  // its target
+    if (kill && Field<CPed*>(kill, GAME_FIELD_OFFSET("CTaskComplexKillPedOnFoot", "m_pTargetPed", 0x10)) == me && ped->Health() > 100.0f) return true;  // its target
     return cam::WideScreenOn() && !IsPedDead(me) && (ped->GetPosition() - me->GetPosition()).Length() < 8.0f;
 }
 }  // namespace
@@ -434,7 +452,12 @@ int Peds::SpecialModelFor(const std::string& name) {
     // a name this game's archives lack (another player's mods): RequestSpecialModel takes the garbage position and size
     // of a failed CDirectory::FindItem (0x409F76) and the streamer crashed on it
     void* dir = Ref<void*>(0x8E48D0);  // CStreaming::ms_pExtraObjectsDir
+#ifdef _WIN64
+    uint32_t pos = 0, size = 0;
+    if (!dir || !CallMethod<0x532450, bool>(dir, name.c_str(), &pos, &size)) {  // CDirectory::FindItem
+#else
     if (!dir || !CallMethod<0x532450, void*>(dir, name.c_str())) {  // CDirectory::FindItem
+#endif
         static std::set<std::string> told;  // retried every 100 ms: once is enough for a report
         if (told.insert(name).second) LOGW("Special character %s of the other game is missing here: its copy is not shown", name.c_str());
         return -1;
@@ -453,11 +476,11 @@ int Peds::SpecialModelFor(const std::string& name) {
 void Peds::OnInstallHooks() {
     mem::HookFn(0x409D10, &HookRequestSpecialModel, &g_origRequestSpecial, "CStreaming::RequestSpecialModel");
     mem::HookFn(0x608540, &HookGetVacantSlot, &g_origVacantSlot, "CPedScriptedTaskRecord::GetVacantSlot");
-    mem::HookFn(0x5E4A00, &HookSetMoveAnim, &g_origSetMoveAnim, "CPed::SetMoveAnim");
-    mem::HookFn(0x4C0BD0, &HookVehCollisionResponse, &g_origVehCollision, "CEventHandler::ComputeVehiclePotentialCollisionResponse");
+    mem::HookFnShift<&HookSetMoveAnim>(0x5E4A00, &g_origSetMoveAnim, "CPed::SetMoveAnim");
+    mem::HookFnShift<&HookVehCollisionResponse>(0x4C0BD0, &g_origVehCollision, "CEventHandler::ComputeVehiclePotentialCollisionResponse");
     mem::HookFn(0x444530, &HookTellGangMembersTo, &g_origTellGang, "CGangWars::TellGangMembersTo");
-    mem::HookFn(0x5E47E0, &HookSetCharCreatedBy, &g_origSetCreatedBy, "CPed::SetCharCreatedBy");
-    mem::HookFn(0x742300, &HookWeaponFire, &g_origWeaponFire, "CWeapon::Fire");
+    mem::HookFnShift<&HookSetCharCreatedBy>(0x5E47E0, &g_origSetCreatedBy, "CPed::SetCharCreatedBy");
+    mem::HookFnShift<&HookWeaponFire>(0x742300, &g_origWeaponFire, "CWeapon::Fire");
     Net().SetHandler(proto::G_PED_CREATE, [](uint8_t from, Reader& r) { Instance().HandleCreate(from, r); });
     Net().SetHandler(proto::G_PED_REMOVE, [](uint8_t from, Reader& r) { Instance().HandleRemove(from, r); });
     Net().SetHandler(proto::G_PED_SYNC, [](uint8_t from, Reader& r) { Instance().HandleSync(from, r); });
@@ -506,7 +529,7 @@ PedSyncState Peds::Capture(NetPed& np) {
     s.area = AreaOf(ped);
     s.flags = (IsPedDead(ped) ? PedSyncState::F_DEAD : 0) | (ped->IsDucking() ? PedSyncState::F_DUCKING : 0) |
               (ped->PedFlags() & (1u << 29) ? PedSyncState::F_NO_DRAG : 0);  // CPed::bDontDragMeOutCar
-    s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, 0x4D4), 0, 0xFE);  // CPed::m_nAnimGroup
+    s.walkGroup = (uint8_t)std::clamp(Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 0, 0xFE);  // CPed::m_nAnimGroup
     s.extra = ped->PedFlags3() & (1u << 12) ? PedSyncState::X_WAVE : 0;  // CPed::bPartOfAttackWave
 
     // guns: shots show up as the clip emptying (the gun task fires on its own schedule), on foot and out of a car
@@ -544,8 +567,8 @@ PedSyncState Peds::Capture(NetPed& np) {
             if (FindTask(ped, TASK_LEAVE_CAR)) s.flags |= PedSyncState::F_LEAVING;
             // a drive-by: CTaskSimpleGangDriveBy::m_pTargetEntity, else m_vecCoords (an offset from a target)
             if (void* db = FindTask(ped, TASK_SIMPLE_GANG_DRIVEBY)) {
-                auto* target = Field<CEntity*>(db, 0x34);
-                aimAt(target, target ? target->GetPosition() : Field<CVector>(db, 0x38));
+                auto* target = Field<CEntity*>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_pTargetEntity", 0x34));
+                aimAt(target, target ? target->GetPosition() : Field<CVector>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_vecCoords", 0x38)));
             }
             if (!(s.flags & (PedSyncState::F_LEAVING | PedSyncState::F_AIMING))) CaptureSeatAnim(ped, s);
         }
@@ -556,11 +579,11 @@ PedSyncState Peds::Capture(NetPed& np) {
     bool asDriver = enter != nullptr;
     if (!enter) enter = FindTask(ped, TASK_ENTER_CAR_AS_PASSENGER);
     if (enter) {
-        auto* target = Field<CVehicle*>(enter, 0x0C);  // CTaskComplexEnterCar::m_Car
+        auto* target = Field<CVehicle*>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_pTargetVehicle", 0x0C));  // CTaskComplexEnterCar::m_Car
         // m_TargetDoor once at the door, before that the door the go-to-door task was given (m_TargetSeat). Neither for
         // a passenger of any seat (AMBULAN's patients, seat -1): the game picks the door at the car. Sent as seat 0, the
         // copy went to the front door and was warped to the back seat later (28.10): until then it walks after its owner.
-        int door = Field<int32_t>(enter, 0x14) ? Field<int32_t>(enter, 0x14) : Field<int32_t>(enter, 0x1C);
+        int door = Field<int32_t>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) ? Field<int32_t>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetDoor", 0x14)) : Field<int32_t>(enter, GAME_FIELD_OFFSET("CTaskComplexEnterCar", "m_iTargetSeat", 0x1C));
         if (target && IsVehicleValid(target) && IsSyncableVehicle(target) && (asDriver || door))
             if (NetVehicle* nv = Vehicles::Instance().EnsureNetworked(target)) {
                 s.flags |= PedSyncState::F_ENTERING;
@@ -572,8 +595,8 @@ PedSyncState Peds::Capture(NetPed& np) {
     }
 
     if (void* gun = FindTask(ped, TASK_SIMPLE_USE_GUN)) {
-        auto* target = Field<CEntity*>(gun, 0x1C);  // CTaskSimpleUseGun::m_pTarget, else m_vecTarget
-        aimAt(target, target ? target->GetPosition() : Field<CVector>(gun, 0x20));
+        auto* target = Field<CEntity*>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_pTargetEntity", 0x1C));  // CTaskSimpleUseGun::m_pTarget, else m_vecTarget
+        aimAt(target, target ? target->GetPosition() : Field<CVector>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecCoords", 0x20)));
         return s;
     }
     CaptureAnim(ped, s);
@@ -925,14 +948,16 @@ bool Peds::CanGiveAwayType(const NetPed& np) {
     // tattooist: the population put it at its attractor and the brain runs it): handed to the other player's game as the
     // owner walked out, it stood there as a copy with neither, the attractor looked empty, and that game put its own
     // cashier beside it
-    if (np.ped && ((Field<uint8_t>(np.ped, 0x476) & 0x80) || (Field<uint8_t>(np.ped, 0x477) & 1)))  // bHasAScriptBrain, bWaitingForScriptBrainToLoad
+    uint32_t pedFlags = np.ped ? Field<uint32_t>(np.ped, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) +
+                                                         GAME_FIELD_OFFSET("CPedFlags", "bHasAScriptBrain", 0x08)) : 0;
+    if (np.ped && (pedFlags & ((1u << 23) | (1u << 24))))  // bHasAScriptBrain, bWaitingForScriptBrainToLoad
         return false;
     return np.pedType != PED_TYPE_COP && np.pedType != PED_TYPE_MEDIC && np.pedType != PED_TYPE_FIREMAN;
 }
 
 static int OurWantedLevel() {
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? Field<int32_t>(wanted, 0x2C) : 0;
+    return wanted ? Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;
 }
 
 // Police chase only their own game's player (FindPlayerWanted): the other game's cops walked past a wanted player as if
@@ -976,7 +1001,7 @@ void Peds::AskForTheirs() {
         Net().Send(proto::CH_RELIABLE, w);
         LOGD("Asked player %d for its ped %04X (type %d)", np.owner, np.netId, np.pedType);
     };
-    CPed* target = me->TargetedObject() && me->TargetedObject()->IsPed() ? (CPed*)me->TargetedObject() : Field<CPed*>(me, 0x79C);
+    CPed* target = me->TargetedObject() && me->TargetedObject()->IsPed() ? (CPed*)me->TargetedObject() : Field<CPed*>(me, GAME_FIELD_OFFSET("CPlayerPed", "m_pMouseLockOnRecruitPed", 0x79C));
     if (target && !me->InVehicle() && CallMethod<0x541190, bool>(GetPad(0)))  // lock-on or mouse target; CPad::GetGroupControlForward
         if (NetPed* np = Find(target); np && np->owner != Net().MyId() && np->pedType == PED_TYPE_GANG2 && !IsPedDead(target))
             ask(*np);
@@ -1029,7 +1054,7 @@ void Peds::HandleOwner(uint8_t from, Reader& r) {
     Adopt(np);
     // asked for it to recruit: it joins now (the key was let go before it was ours), unless a script closed the group
     if (CPlayerPed* me = FindPlayerPed(0); asked && type == PED_TYPE_GANG2 && me->PlayerData() &&
-                                          !(Field<uint32_t>(me->PlayerData(), 0x34) & 0x100)) {
+                                          !(Field<uint32_t>(me->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_GroupStuffDisabled", 0x34)) & 0x100)) {
         CallMethod<0x60C840>(me, np.ped);  // CPlayerPed::MakeThisPedJoinOurGroup
         LOGI("Ped %04X joins our group", id);
     }
@@ -1074,9 +1099,9 @@ void Peds::Adopt(NetPed& np) {
     // a script ped's senses (CPed::SetCharCreatedBy): heard and saw 30 m and called no friends; a passer-by's again
     void* in = np.ped->Intelligence();
     bool gang = np.pedType >= PED_TYPE_GANG1 && np.pedType <= PED_TYPE_GANG10;
-    Field<float>(in, 0xBC) = Field<float>(in, 0xC0) = gang ? 40.0f : 15.0f;  // m_fHearingRange, m_fSeeingRange
-    Field<uint32_t>(in, 0xC4) = 3;                                            // m_nDmNumPedsToScan
-    Field<float>(in, 0xC8) = 15.0f;                                           // m_fDmRadius
+    Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fHearingRange", 0xBC)) = Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fSeeingRange", 0xC0)) = gang ? 40.0f : 15.0f;  // m_fHearingRange, m_fSeeingRange
+    Field<uint32_t>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_iMaxNumFriendsToInform", 0xC4)) = 3;                                            // m_nDmNumPedsToScan
+    Field<float>(in, GAME_FIELD_OFFSET("CPedIntelligence", "m_fMaxInformFriendDistance", 0xC8)) = 15.0f;                                           // m_fDmRadius
 }
 
 void Peds::HandleSync(uint8_t from, Reader& r) {
@@ -1139,13 +1164,13 @@ static bool GoDownRope(NetPed& np, const CVector& target) {
     if (task) {
         // m_fCoorAlongRope: the task puts the ped there. By its own clock it went at another speed than its owner's in a
         // scene the other game plays in slow motion.
-        Field<float>(task, 0x10) = std::min(0.999f, (np.ropeTop - target.z) / kRopeLength);
+        Field<float>(task, GAME_FIELD_OFFSET("CTaskComplexUseSwatRope", "m_fPositionAlongRope", 0x10)) = std::min(0.999f, (np.ropeTop - target.z) / kRopeLength);
         return true;
     }
-    if (!(task = Call<0x61A5A0, void*>(0x1C))) return false;                  // CTask::operator new
+    if (!(task = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskComplexUseSwatRope", 0x1C)))) return false;  // CTask::operator new
     Cmd(0x0792).I(np.handle).Run();                                            // CLEAR_CHAR_TASKS_IMMEDIATELY: a fall it began
     CallMethod<0x659410>(task, (uint32_t)np.netId);                            // CTaskComplexUseSwatRope: the rope's id
-    CallMethod<0x681AF0>((uint8_t*)ped->Intelligence() + 4, task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
+    CallMethod<0x681AF0>(game::TaskManagerOf(ped->Intelligence()), task, 3, false);  // CTaskManager::SetTask, TASK_PRIMARY_PRIMARY
     np.ropeHandle = np.handle;
     np.hanging = false;
     LOGI("Mirror %04X goes down a rope from %.1f", np.netId, np.ropeTop);
@@ -1298,7 +1323,7 @@ void Peds::ApplyMirror(NetPed& np) {
     // A cop holds a pistol the police way, in both hands (CPed::GetWeaponSkill: WEAPSKILL_COP for a pistol of a
     // PED_TYPE_COP), and the copy of a cop is a civilian here (it must not count as police): it held it in one hand.
     // Only the pistol has that skill.
-    if (np.pedType == PED_TYPE_COP) Field<uint8_t>(ped, 0x72C) = ped->ActiveWeapon().type == 22 ? 3 : 1;  // CPed::m_nWeaponSkill
+    if (np.pedType == PED_TYPE_COP) Field<uint8_t>(ped, GAME_FIELD_OFFSET("CPed", "m_nWeaponSkill", 0x72C)) = ped->ActiveWeapon().type == 22 ? 3 : 1;  // CPed::m_nWeaponSkill
 
     // the copy here of what the owner's ped aims at (the real player when it is ours), -1: the point st.pos + st.aim
     auto aimHandle = [&]() -> int {
@@ -1335,10 +1360,10 @@ void Peds::ApplyMirror(NetPed& np) {
                 if (!aiming || target != np.gunTargetHandle) {
                     CallMethod<0x601420>(ped->Intelligence(), true, false);  // CPedIntelligence::ClearTasks: seated again
                 } else {
-                    int8_t& freq = Field<int8_t>(db, 0x13);
-                    if (rate && !freq) Field<int16_t>(db, 0x16) = -1;  // m_nAttackTimer: drawn again (rate 0 drew up to 10 s)
+                    int8_t& freq = Field<int8_t>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_nFrequencyPercentage", 0x13));
+                    if (rate && !freq) Field<int16_t>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_nAttackTimer", 0x16)) = -1;  // m_nAttackTimer: drawn again (rate 0 drew up to 10 s)
                     freq = (int8_t)rate;
-                    if (target < 0) Field<CVector>(db, 0x38) = at;  // m_vecCoords: the point follows the owner's
+                    if (target < 0) Field<CVector>(db, GAME_FIELD_OFFSET("CTaskSimpleGangDriveBy", "m_vecCoords", 0x38)) = at;  // m_vecCoords: the point follows the owner's
                 }
             } else if (aiming && ped->ActiveWeapon().type == st.weapon && now - np.gunTaskMs > 1000 && !TaskPending(ped)) {
                 if (target >= 0) at = CVector{};  // with a target char the point is an offset from it
@@ -1355,7 +1380,7 @@ void Peds::ApplyMirror(NetPed& np) {
         if (!inside && np.enterVeh == st.vehNetId && now - np.enterTaskMs < kCarTaskGraceMs) return;  // still getting in
         // someone here is getting in (our player jacking it): the owner's state that it was pulled out comes next, a
         // warp back into the seat put the driver back in front of our player
-        if (!inside && Field<uint8_t>(nv->veh, 0x485)) return;  // CVehicle::m_nNumGettingIn
+        if (!inside && Field<uint8_t>(nv->veh, GAME_FIELD_OFFSET("CVehicle", "m_nNumGettingIn", 0x485))) return;  // CVehicle::m_nNumGettingIn
         np.lastTaskMs = now;
         if (ped->InVehicle()) {
             CVector p = ped->GetPosition();
@@ -1487,8 +1512,8 @@ void Peds::ApplyMirror(NetPed& np) {
                 x = (st.vel.x * std::cos(h) + st.vel.y * std::sin(h)) / speed;
                 y = (st.vel.x * std::sin(h) - st.vel.y * std::cos(h)) / speed;
             }
-            Field<float>(gun, 0x14) = x, Field<float>(gun, 0x18) = y;
-            Field<bool>(gun, 0x0A) = speed > 0.4f;  // m_HasMoveControl
+            Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14)) = x, Field<float>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_vecMoveCommand", 0x14) + 4) = y;
+            Field<bool>(gun, GAME_FIELD_OFFSET("CTaskSimpleUseGun", "m_bMoveControl", 0x0A)) = speed > 0.4f;  // m_HasMoveControl
         }
         return;
     }
@@ -1498,8 +1523,8 @@ void Peds::ApplyMirror(NetPed& np) {
     }
 
     // the walk its owner's script gave it (SET_ANIM_GROUP_FOR_CHAR: a drunk, an old man): the copy walked as its model
-    if (st.walkGroup != 0xFF && Field<int32_t>(ped, 0x4D4) != st.walkGroup && WalkGroupReady(st.walkGroup)) {
-        Field<int32_t>(ped, 0x4D4) = st.walkGroup;
+    if (st.walkGroup != 0xFF && Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)) != st.walkGroup && WalkGroupReady(st.walkGroup)) {
+        Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)) = st.walkGroup;
         CallMethod<0x5E4A00>(ped);  // CPed::SetMoveAnim (through its hook: a held action keeps its pose)
         LOGD("Mirror %04X walks with set %d", np.netId, st.walkGroup);
     }
@@ -1606,7 +1631,7 @@ void Peds::OnPreProcess() {
         CPed* ped = np.ped;
         if (!IsAlive(np) || !ped->RwObject() || ped->InVehicle() || IsPedDead(ped) || HasLastingBodyAnim(ped)) continue;
         // its stance comes back, as the game would give it (see HasLastingBodyAnim)
-        Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, 0x4D4), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
+        Call<0x4D4610, void*>(ped->RwObject(), Field<int32_t>(ped, GAME_FIELD_OFFSET("CPed", "m_motionAnimGroup", 0x4D4)), 3 /* ANIM_ID_IDLE */, 4.0f);  // CAnimManager::BlendAnimation
         np.baseBlock = kNoAnim;
         np.animFull = false;
         LOGD("Mirror %04X had no lasting animation: its stance is back", np.netId);
@@ -1736,7 +1761,7 @@ void Peds::MarkLocal(CPed* ped, bool sideJob, bool inCarToo) {
     m_local[GetPedRef(ped)] = sideJob;
     if (inCarToo) m_localInCar.insert(GetPedRef(ped));
     void* s = CurrentScript();  // none for a house's residents
-    LOGD("Ped %d (model %d) made by %.8s stays this game's", GetPedRef(ped), (int)ped->ModelIndex(), s ? (const char*)s + 0x08 : "a house");
+    LOGD("Ped %d (model %d) made by %.8s stays this game's", GetPedRef(ped), (int)ped->ModelIndex(), s ? ScriptLabel(s) : "a house");
 }
 
 void Peds::OnGameStarted() {

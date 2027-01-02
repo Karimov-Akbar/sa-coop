@@ -212,7 +212,7 @@ std::string Doing() {
 
 int WantedStars() {
     void* wanted = game::Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? std::clamp(game::Field<int32_t>(wanted, 0x2C), 0, 6) : 0;  // CWanted::m_nWantedLevel
+    return wanted ? std::clamp(game::Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_nWantedLevel", 0x2C)), 0, 6) : 0;  // CWanted::m_nWantedLevel
 }
 
 class Module : public coop::Module {
@@ -255,7 +255,7 @@ public:
         else lines.state = Format(TR("В игре у %s, игроков: %d",
                                      "In %s's game, players: %d"), Net().PeerName(Net().HostId()).c_str(), players);
         // the story's progress: the last mission passed in the world played (the host's, for a partner)
-        std::string passed((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));  // CStats::LastMissionPassedName
+        std::string passed((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));  // CStats::LastMissionPassedName
         if (const char* done = save::MissionTitle(passed)) lines.story = Format(TR("Последняя пройденная миссия: %s", "Last mission passed: %s"), done);
         // the clock counts from the start of the game alone or together: it starts again when that changes
         if (online != m_online) m_since = UnixNow(), m_online = online;

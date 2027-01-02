@@ -42,6 +42,15 @@ static void __cdecl HookFocusMenu() {
 }
 
 static LRESULT CALLBACK CoopWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    // run_in_background: sa_modern's window procedure sets ForegroundApp = FALSE and pauses the game when the
+    // window loses focus (WM_KILLFOCUS / WM_ACTIVATE WA_INACTIVE in osw.cpp), and WinMain then sleeps instead of
+    // simulating. In a co-op session the world must keep running while the window is not focused (a second client,
+    // or playing alongside another window): keep the game thinking it is active. The game still gets its normal
+    // activation calls for the active side, and mouse/key messages simply stop arriving while unfocused.
+    if (Cfg().runInBackground) {
+        if (msg == WM_KILLFOCUS) return 0;
+        if (msg == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE) wp = MAKEWPARAM(WA_ACTIVE, HIWORD(wp));
+    }
     if (In().OnMessage(msg, wp, lp)) return msg == WM_COPYDATA;  // the launcher asks whether its link was taken
     return CallWindowProcW(g_origProc, hwnd, msg, wp, lp);
 }
@@ -51,7 +60,12 @@ void Input::Install(void* hwnd) {
     m_hwnd = hwnd;
     g_origProc = (WNDPROC)SetWindowLongPtrW((HWND)hwnd, GWLP_WNDPROC, (LONG_PTR)&CoopWndProc);
     LOGI("Window procedure subclassed (hwnd %p)", hwnd);
+#ifdef _WIN64
+    g_focusMenuHooked = mem::RedirectCallIn("?MainWndProc@@YA_JPEAUHWND__@@I_K_J@Z", "?InitAfterLostFocus@CGame@@SAXXZ", 0,
+                                            &HookFocusMenu, &g_origFocusMenu, "MainWndProc WM_SETFOCUS -> InitAfterLostFocus");
+#else
     g_focusMenuHooked = mem::RedirectCallFn(0x748063, &HookFocusMenu, &g_origFocusMenu);
+#endif
     ChangeWindowMessageFilterEx((HWND)hwnd, WM_COPYDATA, MSGFLT_ALLOW, nullptr);  // a game run as administrator, the launcher not
 }
 
@@ -75,8 +89,8 @@ void Input::SetKeyboardCapture(bool on) {
 // Ours then moves by the game's own reading of the mouse. Taking the game's device into the shared mode while ours was out
 // and back left it unacquired: the camera stood still after the window closed, and after joining, till an alt-tab.
 static bool GameMouseExclusive() {
-    auto* ps = game::Ref<uint8_t*>(0xC17054);  // RsGlobal.ps
-    return ps && game::Field<int32_t>(ps, 0x08) && !game::Ref<uint8_t>(0xBA67A4);  // fullScreen, no menu of the game's
+    auto* ps = game::RsGlobalPs();  // RsGlobal.ps
+    return ps && game::Field<int32_t>(ps, GAME_FIELD_OFFSET("psGlobalType", "fullScreen", 0x08)) && !game::MenuActive();  // fullScreen, no menu of the game's
 }
 
 bool Input::CursorFromGameMouse() const { return m_mouseCapture && GameMouseExclusive(); }

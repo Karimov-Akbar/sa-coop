@@ -429,6 +429,43 @@ python tools/i18n_check.py     # checks that every text of the game has its Engl
 GitHub Actions builds every push and keeps the archive in the build artifacts. A tag like `v0.2.0` publishes a
 release with `SA-COOP.zip` and the launcher `SA-COOP.exe` attached.
 
+### Modern x86-64 target (sa_modern v0.5.0)
+
+The same source tree also builds a 64-bit client for the sa_modern v0.5.0 Windows x86-64 release. It identifies the
+game by `gta_sa.symbols.txt`, uses the build's PDB layout file (`coop\layouts\<sha256>.txt`) and supplemental
+symbols (`coop\symbols\<sha256>.txt`) instead of 1.0 US addresses and offsets, and stays inert when the files or
+hash do not match.
+
+```
+python tools/build.py client      # 32-bit coop.dll (original 1.0 US path)
+python tools/build.py client64    # 64-bit coop64.dll (sa_modern x86-64 path)
+python tools/build.py server      # coop-server.exe
+python tools/build.py injector64  # SA-COOP-x64.exe launcher/injector
+python tools/fsd_check.py
+python tools/i18n_check.py
+```
+
+`SA-COOP-x64.exe --no-wait --dll <path>\coop64.dll <path>\gta_sa.exe` starts the game suspended, injects the
+64-bit library and resumes it. The release packaging ships `coop64.dll`, `SA-COOP-x64.exe`, the layout and symbol
+files for the supported build. Layout and symbol files are generated inside this fork from the files released with
+sa_modern; the sa_modern repository is not modified.
+
+The launcher (`SA-COOP.exe`) recognises an x86-64 sa_modern folder (by its PE machine type), installs and updates
+the same package, and starts the game through `SA-COOP-x64.exe`; modern folders need no ASI loader. Windowed mode
+from `coop.ini` is applied by setting `WindowMode=windowed` in the sa_modern `sa.ini` of the configured user
+directory, and the window/device size follows `coop.ini`'s width and height. The legacy 32-bit target keeps its
+existing ASI loader and `SA-COOP.exe` launch path.
+
+`python tools/modern/offline.py` validates a build without starting the game: it checks the executable SHA-256 and
+PE machine, layout file header and every field/size reference in the source, every catalog symbol in a PE section,
+the decoded first instruction of every executable catalog function, and every named call-site redirect pair in the
+real executable bytes.
+
+On sa_modern v0.5.0 `CTheScripts::ScriptSpace` is a pointer to `CTheScripts::ms_aPcScriptSpace` (with
+`FitScriptSpace` able to replace it for a larger main.scm). The v0.5.0 catalog maps legacy `0xA49960` to
+`CTheScripts::ms_aPcScriptSpace`, which keeps the stock v1.0 `main.scm` script globals and mission offsets correct;
+a modded `main.scm` that resizes the script space is not supported by this target yet.
+
 ## Project layout
 
 The sources follow Feature-Sliced Design. Each of the four programs is a separate application with the layers

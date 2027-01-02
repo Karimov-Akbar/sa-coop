@@ -39,6 +39,13 @@ const Emote* Find(uint16_t id);
 std::string WhyNot();
 // starts it on our CJ; a pair asks the other player first. False: the reason is in why
 bool Play(const Emote& e, std::string& why);
+// the emote our CJ is playing now (0: none)
+uint16_t PlayingId();
+#ifdef COOP_TESTBOT
+int TestEmoteStage();
+float TestEmoteAt();
+float TestEmoteTotal();
+#endif
 // our player sent a message to the chat: CJ talks with his hands a moment, when he is free and plays nothing of ours
 void ChatGesture();
 

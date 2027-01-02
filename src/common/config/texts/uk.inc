@@ -671,6 +671,7 @@
 {"Enter the amount of ammo.", "Введіть кількість патронів."},
 {"You do not have that much ammo. You have %d.", "У вас немає стільки патронів. Усього їх %d."},
 {"You gave a weapon (%s) to %s.", "Ви передали зброю (%s) гравцю %s."},
+{"You gave %s to %s.", "Ви передали %s гравцю %s."},
 {"%s starts a gang war for a territory.", "%s починає війну банд за район."},
 {"%s starts a gang war for %s.", "%s починає війну банд за район %s."},
 {"%s takes over a territory.", "%s захоплює район."},

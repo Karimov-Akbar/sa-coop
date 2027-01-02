@@ -1,0 +1,6076 @@
+{
+  "tool": "causal_map.py",
+  "source_files": 289,
+  "protocol_messages": 145,
+  "protocol": [
+    {
+      "name": "C_HELLO",
+      "id": 1,
+      "comment": "plain first: the key exchange's (api/net/Kex.h); sealed after S_KEX: the Hello",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 253,
+          "kind": "switch"
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 269,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/shared/api/net-client/NetClient.cpp",
+          "line": 266
+        },
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 83
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_CHAT",
+      "id": 2,
+      "comment": "str text (may be a /command)",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 277,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 69
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_PROFILE_SAVE",
+      "id": 3,
+      "comment": "bytes profile (opaque for the server), u32 game (from the S_PROFILE it started from)",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 282,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 1276
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_BEGIN",
+      "id": 4,
+      "comment": "host uploads its save: u32 size, u32 crc, str label",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 290,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 299
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_CHUNK",
+      "id": 5,
+      "comment": "u32 offset, bytes",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 293,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 306
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_END",
+      "id": 6,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 296,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 311
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_REQUEST",
+      "id": 7,
+      "comment": "ask the server to send the current world save",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 299,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 408
+        },
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 349
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_STATUS",
+      "id": 8,
+      "comment": "u8 ClientStatus",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 316,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 707
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_KEEP",
+      "id": 9,
+      "comment": "host: a fresh snapshot is impossible now (mission), send the stored world",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 302,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 873
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_NEWGAME",
+      "id": 10,
+      "comment": "host: it plays a new game's prologue (no save of it can exist yet)",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 305,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 853
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_WORLD_FOLLOW",
+      "id": 11,
+      "comment": "host: the prologue is over but cannot be saved yet: partners follow in a new game",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 313,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 853
+        },
+        {
+          "file": "src/client/entities/session/Flow.cpp",
+          "line": 868
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "C_GAME_ID",
+      "id": 12,
+      "comment": "host: u32 game it plays (0 = unknown save): the partners' profiles are per game",
+      "handlers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 308,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 1062
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WELCOME",
+      "id": 20,
+      "comment": "see Welcome",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 221,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 492
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_REJECT",
+      "id": 21,
+      "comment": "str reason, str reasonEn (the same in English; empty when there is nothing to translate)",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-client/NetClient.cpp",
+          "line": 326,
+          "kind": "switch"
+        },
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 257,
+          "kind": "switch"
+        },
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 261,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/shared/api/net-client/NetClient.cpp",
+          "line": 207
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 170
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 187
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 341
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_PLAYER_JOIN",
+      "id": 22,
+      "comment": "u8 id, str name, u8 isHost",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 268,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 496
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_PLAYER_LEAVE",
+      "id": 23,
+      "comment": "u8 id, u8 reason",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 279,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 227
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_CHAT",
+      "id": 24,
+      "comment": "u8 fromId (255 = server), u32 rgba, str text, str textEn (the server's own texts)",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 292,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 892
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_PROFILE",
+      "id": 25,
+      "comment": "bytes profile (empty when the player is new), u32 game it belongs to",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 317,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 807
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_BEGIN",
+      "id": 26,
+      "comment": "u32 size, u32 crc, str label",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 323,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 779
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_CHUNK",
+      "id": 27,
+      "comment": "u32 offset, bytes",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 332,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 786
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_END",
+      "id": 28,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 341,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 791
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_NONE",
+      "id": 29,
+      "comment": "the host has not uploaded a save yet",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 363,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 747
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 759
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 775
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_HOST_CHANGED",
+      "id": 30,
+      "comment": "u8 newHostId",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 285,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 927
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_PINGS",
+      "id": 31,
+      "comment": "u8 count, {u8 id, u16 ping}",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 307,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 938
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_KICKED",
+      "id": 32,
+      "comment": "str reason, str reasonEn",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-client/NetClient.cpp",
+          "line": 326,
+          "kind": "switch"
+        },
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 258,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 912
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_WANTED",
+      "id": 33,
+      "comment": "to the host: a partner needs the world, please upload a fresh snapshot",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 380,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 327
+        },
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 736
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_INVITE",
+      "id": 34,
+      "comment": "str invite code for internet play (when the server learned its public address)",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 372,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 816
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_NEWGAME",
+      "id": 35,
+      "comment": "to a partner: start a new game and join the host where the prologue left it",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 366,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 711
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_WORLD_WAIT",
+      "id": 36,
+      "comment": "to a partner: the host plays a new game's prologue, keep waiting",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-session/Session.cpp",
+          "line": 369,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 698
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "S_KEX",
+      "id": 37,
+      "comment": "the server's half of the connection's key exchange (api/net/Kex.h, protocol 68), plain",
+      "handlers": [
+        {
+          "file": "src/client/shared/api/net-client/NetClient.cpp",
+          "line": 304,
+          "kind": "switch"
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/server/app/server/Server.cpp",
+          "line": 371
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_FIRST",
+      "id": 64,
+      "comment": "",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_PLAYER_ONFOOT",
+      "id": 64,
+      "comment": "unreliable",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1597
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 3126
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_DRIVER",
+      "id": 65,
+      "comment": "unreliable",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1619
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 2859
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_PASSENGER",
+      "id": 66,
+      "comment": "unreliable",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1620
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 2866
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_AIM",
+      "id": 67,
+      "comment": "reliable, partner -> host: u16 the person its player aims at (0 none), for the story mission",
+      "handlers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 669
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 182
+        },
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 189
+        },
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 808
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_SPAWN",
+      "id": 68,
+      "comment": "reliable: (re)spawn, model, interior",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_PLAYER_DEATH",
+      "id": 69,
+      "comment": "reliable: i16 the default group's animation the sender's player fell with (its copies die so)",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1610
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 3164
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_LOOK",
+      "id": 70,
+      "comment": "reliable: clothes, fat, muscle, u16 model, the special character's name (290-299) or the",
+      "handlers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 975
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 1155
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_STATS",
+      "id": 71,
+      "comment": "reliable: stats affecting the remote ped (skills, stamina, fight style)",
+      "handlers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 976
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 1174
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_WEAPONS",
+      "id": 72,
+      "comment": "reliable: weapon inventory",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_BULLET",
+      "id": 73,
+      "comment": "unreliable: the bullets the sender's player fired from a vehicle this frame, drawn on its copy",
+      "handlers": [
+        {
+          "file": "src/client/features/shots/Shots.cpp",
+          "line": 184
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/shots/Shots.cpp",
+          "line": 199
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_DAMAGE",
+      "id": 74,
+      "comment": "damage event addressed to the owner of the victim",
+      "handlers": [
+        {
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 894
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 160
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_EXPLOSION",
+      "id": 75,
+      "comment": "reliable: a blast went off (creator kind and id, type, position...), see Fire.cpp",
+      "handlers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 667
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 307
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PROJECTILE",
+      "id": 76,
+      "comment": "reliable: a grenade, a rocket... was thrown (creator, weapon, position, speed, target)",
+      "handlers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 671
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 441
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_ENTER_CAR",
+      "id": 77,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1621
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 2799
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_EXIT_CAR",
+      "id": 78,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1622
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 2812
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PLAYER_ANIM",
+      "id": 79,
+      "comment": "reliable: one-shot animations (eating, drinking, gestures); op 5: an activity of a player's",
+      "handlers": [
+        {
+          "file": "src/client/features/anims/Anims.cpp",
+          "line": 267
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/anims/Anims.cpp",
+          "line": 376
+        },
+        {
+          "file": "src/client/features/anims/Anims.cpp",
+          "line": 399
+        },
+        {
+          "file": "src/client/features/anims/Anims.cpp",
+          "line": 426
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_CREATE",
+      "id": 80,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 326
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 392
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_REMOVE",
+      "id": 81,
+      "comment": "reliable: u16 netId, u8 1: the copy of another player's car cleared it off its spot (kept by none)",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 327
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 1325
+        },
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 1365
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_SYNC",
+      "id": 82,
+      "comment": "unreliable",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 328
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 1344
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_OWNER",
+      "id": 83,
+      "comment": "ownership change request/announce",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 329
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 491
+        },
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 1019
+        },
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 1529
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_STATUS",
+      "id": 84,
+      "comment": "reliable: damage, colours, mods, locks, siren",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 330
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 408
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_HANDOVER",
+      "id": 85,
+      "comment": "reliable: u16 netId, u8 to: the owner gives its car away (its peds go before it)",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 331
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 916
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_SCRIPT_FREE",
+      "id": 86,
+      "comment": "reliable: u16 netId: a script of this game let go of its car (a mirror here)",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 332
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 1118
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_CREATE",
+      "id": 90,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 484
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 608
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_REMOVE",
+      "id": 91,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 485
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 676
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_SYNC",
+      "id": 92,
+      "comment": "unreliable",
+      "handlers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 486
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 624
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_OWNER",
+      "id": 93,
+      "comment": "reliable: u16 netId, u8 to: the owner gives its ped away (the mirror becomes its own)",
+      "handlers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 487
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 998
+        },
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 1017
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_STATUS",
+      "id": 94,
+      "comment": "reliable: death, weapon, task hints",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_RESYNC",
+      "id": 95,
+      "comment": "reliable: \"my game (re)started\", the others announce their vehicles and peds again",
+      "handlers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 488
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/ped/Peds.cpp",
+          "line": 1617
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_OBJ_CREATE",
+      "id": 100,
+      "comment": "reliable: an object of the host's mission (its last u8: 1 liftable, 2 in the host's hands,",
+      "handlers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 981
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 285
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_OBJ_REMOVE",
+      "id": 101,
+      "comment": "reliable: it is gone (or broke)",
+      "handlers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 1067
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 299
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_OBJ_SYNC",
+      "id": 102,
+      "comment": "unreliable: it moved (and the same flags byte, i8 its interior; attached to a vehicle, then",
+      "handlers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 1010
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 382
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PICKUP_EVENT",
+      "id": 103,
+      "comment": "reliable: a pickup was collected, a tag painted; host: the tags and collectibles as they are",
+      "handlers": [
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 541
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 93
+        },
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 201
+        },
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 280
+        },
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 327
+        },
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 401
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PICKUP_CREATE",
+      "id": 104,
+      "comment": "reliable: a pickup appeared (loot, the host's mission)",
+      "handlers": [
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 542
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 224
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_OBJ_DAMAGE",
+      "id": 105,
+      "comment": "reliable: the partner hit a mirror object, its owner applies it",
+      "handlers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 1082
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 906
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_FIRE",
+      "id": 106,
+      "comment": "reliable: a fire started (a script's on a car marked) / went out",
+      "handlers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 695
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 124
+        },
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 157
+        },
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 743
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_ZONE",
+      "id": 107,
+      "comment": "reliable: gang densities of a territory",
+      "handlers": [
+        {
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 367
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 74
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_CHEAT",
+      "id": 108,
+      "comment": "reliable: a cheat that changes the shared world",
+      "handlers": [
+        {
+          "file": "src/client/features/cheats/Cheats.cpp",
+          "line": 188
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/cheats/Cheats.cpp",
+          "line": 93
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_ENEX",
+      "id": 109,
+      "comment": "reliable: entrances the host's scripts opened or closed",
+      "handlers": [
+        {
+          "file": "src/client/features/entrances/Entrances.cpp",
+          "line": 136
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/entrances/Entrances.cpp",
+          "line": 204
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_WORLD_STATE",
+      "id": 110,
+      "comment": "time, weather, gravity... (host -> all)",
+      "handlers": [
+        {
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 118
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 128
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_WANTED",
+      "id": 111,
+      "comment": "",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_MISSION_START",
+      "id": 120,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6489
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6343
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6739
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6743
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_END",
+      "id": 121,
+      "comment": "str the mission's text key when it was passed (from 0.3.6.1 on, else nothing)",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6490
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6632
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6754
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_TEXT",
+      "id": 122,
+      "comment": "subtitles / help / big messages",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6436
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 3862
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_BLIP",
+      "id": 123,
+      "comment": "add/update/remove radar blip",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6437
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4963
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4975
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6022
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6629
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6718
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6748
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MARKER",
+      "id": 124,
+      "comment": "3d markers, checkpoints, script spheres",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6438
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 5723
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_ONSCREEN",
+      "id": 125,
+      "comment": "timers and counters",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6488
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 5559
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_FADE",
+      "id": 126,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6487
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 5136
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_CUTSCENE",
+      "id": 127,
+      "comment": "load/start/finish/skip",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6440
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 3532
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4255
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4267
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4469
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4492
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6834
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_SCRIPT_VARS",
+      "id": 128,
+      "comment": "story progress (script global variables)",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_MISSION_REWARD",
+      "id": 129,
+      "comment": "",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6491
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6758
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_TELEPORT",
+      "id": 130,
+      "comment": "teleport request/command",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1598
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 3468
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_GAME_EVENT",
+      "id": 131,
+      "comment": "misc one-shot events (audio, widescreen, camera shake)",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    },
+    {
+      "name": "G_MISSION_WAIT",
+      "id": 132,
+      "comment": "the host stands in a mission marker and waits for the partner: u8 on, 5 x f32 its area when",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6439
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 3427
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6327
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_WAYPOINT",
+      "id": 133,
+      "comment": "reliable: the player's map waypoint (set or cleared)",
+      "handlers": [
+        {
+          "file": "src/client/features/waypoint/Waypoint.cpp",
+          "line": 178
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/waypoint/Waypoint.cpp",
+          "line": 214
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PROPERTY",
+      "id": 134,
+      "comment": "reliable: the player bought a property (its index in main.scm)",
+      "handlers": [
+        {
+          "file": "src/client/features/property/Property.cpp",
+          "line": 98
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/property/Property.cpp",
+          "line": 88
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_HOST_SAVED",
+      "id": 135,
+      "comment": "reliable: the host saved its game, the partners save their profiles",
+      "handlers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 983
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 939
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_TAKE_WHEEL",
+      "id": 188,
+      "comment": "reliable: u16 vehicle, u8 to (its driver): the sender's mission drives the sender's player in",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1623
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 3029
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_STEALTH",
+      "id": 187,
+      "comment": "reliable: u8 victim, u8 the knife's animation group: our player knifed that player from",
+      "handlers": [
+        {
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 895
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 485
+        },
+        {
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 491
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_EXPORT",
+      "id": 186,
+      "comment": "reliable: the docks' export list (Exports.cpp): i8 the car of the list just delivered (-1: the host",
+      "handlers": [
+        {
+          "file": "src/client/features/story/exports/Exports.cpp",
+          "line": 176
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/exports/Exports.cpp",
+          "line": 94
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_FX",
+      "id": 185,
+      "comment": "reliable, host -> partner: an effect of the story mission's script: u8 op (1 make, 2 play, 3 stop, 4 play",
+      "handlers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 683
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 584
+        },
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 597
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_ENV",
+      "id": 184,
+      "comment": "reliable, host -> partner: what the story mission changed in its game: u8 kind (1 Area 69's SAM",
+      "handlers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 681
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 230
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_HOST_LOADED",
+      "id": 183,
+      "comment": "reliable, again every 15 s: u32 this load of the host's game (a new number each load): the",
+      "handlers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 979
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 1072
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_WEAPON",
+      "id": 136,
+      "comment": "reliable: u8 op (1 give, 2 take), u8 weapon, i32 ammo (CJ's count after the change):",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6492
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 655
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 667
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_CHECKPOINTS",
+      "id": 137,
+      "comment": "reliable: the host's script checkpoints and spheres (u8 n, records)",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6493
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 4177
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_WORLD_OBJ",
+      "id": 138,
+      "comment": "a map object broke or moved (u16 model, origin, stage, flags, weapon[, pose, speeds]);",
+      "handlers": [
+        {
+          "file": "src/client/features/world-objects/WorldObjects.cpp",
+          "line": 403
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/world-objects/WorldObjects.cpp",
+          "line": 137
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_GARAGE",
+      "id": 139,
+      "comment": "reliable: u8 op, u8 garage: the partner's cars into the host's safe house store",
+      "handlers": [
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 687
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 175
+        },
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 248
+        },
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 339
+        },
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 400
+        },
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 439
+        },
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 466
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_CLEAR",
+      "id": 140,
+      "comment": "reliable: u8 n, u16 net ids: the host's mission cleared an area (CLEAR_AREA), the",
+      "handlers": [
+        {
+          "file": "src/client/entities/vehicle/Vehicles.cpp",
+          "line": 333
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 2924
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_WATER_CANNON",
+      "id": 141,
+      "comment": "unreliable: u16 vehicle, the jet's offset from it and speed (a fire truck shoots water)",
+      "handlers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 688
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 507
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_TRAIN",
+      "id": 142,
+      "comment": "a train of the sender's game (u8 op, u16 id; state: kind, track, direction, rails, speed,",
+      "handlers": [
+        {
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 399
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 114
+        },
+        {
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 135
+        },
+        {
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 209
+        },
+        {
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 220
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_AUDIO",
+      "id": 143,
+      "comment": "reliable, host -> partner: u8 op, u8 slot of the mission's speech (load: i32 sample;",
+      "handlers": [
+        {
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 260
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 72
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_GARAGE_DOOR",
+      "id": 144,
+      "comment": "reliable: u8 garage, u8 door of a shop garage (0 shut, 1 open, 2 none: the sender's",
+      "handlers": [
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 688
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 637
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PROP",
+      "id": 145,
+      "comment": "reliable: u8 op, u16 id of an object the sender's player or ped holds or carries",
+      "handlers": [
+        {
+          "file": "src/client/features/props/Props.cpp",
+          "line": 698
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/props/Props.cpp",
+          "line": 208
+        },
+        {
+          "file": "src/client/features/props/Props.cpp",
+          "line": 216
+        },
+        {
+          "file": "src/client/features/props/Props.cpp",
+          "line": 749
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_SPEECH",
+      "id": 146,
+      "comment": "reliable: u8 player/ped/vehicle, u16 net id, the line it starts (context, bank, sound,",
+      "handlers": [
+        {
+          "file": "src/client/features/ped-speech/PedSpeech.cpp",
+          "line": 205
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/ped-speech/PedSpeech.cpp",
+          "line": 112
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_POLICY",
+      "id": 147,
+      "comment": "reliable, host -> partner: the mission's police rules (u8 max wanted, u8 back-off bits,",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6441
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 2973
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VEH_SCRIPT",
+      "id": 148,
+      "comment": "reliable, host -> the driver's game: the host's mission moved, turned or froze a car that",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6467
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 805
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_INTERIOR_POP",
+      "id": 149,
+      "comment": "reliable, host -> partner: i8 area, vec3 at: its game made that interior's people",
+      "handlers": [
+        {
+          "file": "src/client/features/population/Population.cpp",
+          "line": 440
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/population/Population.cpp",
+          "line": 301
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MAP_EDIT",
+      "id": 150,
+      "comment": "reliable, host -> partner: u16 command, vec3, f32 radius, i32 model, i32 state or model: a",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6442
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 789
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PHOTO",
+      "id": 151,
+      "comment": "reliable, partner -> host: u8 n, u16 peds, u8 m, u16 mission objects: the host's own that",
+      "handlers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 979
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 945
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_IPL",
+      "id": 152,
+      "comment": "reliable, host -> partner: u8 op (0 in, 1 out, 2 out when far), str name: a part of the",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6443
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 2802
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 2855
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_HELI_SHOT",
+      "id": 153,
+      "comment": "reliable: u16 helicopter, vec3 gun from it, vec3 aimed at, u8 damage: a round of a police",
+      "handlers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 687
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 618
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_CONTACTS",
+      "id": 154,
+      "comment": "reliable, host -> partner: u8 n, the story's mission start points of the host's radar",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6494
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 3245
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_GANG_WAR",
+      "id": 155,
+      "comment": "reliable: u8 fought: a gang war of the sender's game is being fought (sent on a change and",
+      "handlers": [
+        {
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 365
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 337
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_SIDE",
+      "id": 156,
+      "comment": "reliable: u8 op (1 offer, 2 accept, 3 decline, 4 end, 5 leave, 6 pay, 7 drop, 8 resync, 9",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6495
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 623
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6075
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6114
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6268
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_SCENE_CAM",
+      "id": 157,
+      "comment": "host -> partner, a scene of its story mission on the engine: u8 op 1 sample (state",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6496
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 5195
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 5202
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 5240
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_TURF_WAR",
+      "id": 158,
+      "comment": "reliable: a gang war the partner's game fights: u8 op (1 start, 2 zone, 3 end, 4 stop), u16",
+      "handlers": [
+        {
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 366
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 139
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_STAT_SYNC",
+      "id": 159,
+      "comment": "reliable: u8 full (0 changes, 1 all records: answer, 2 the answer), u8 n, n x {u16 stat,",
+      "handlers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 977
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 521
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_SIDE_DONE",
+      "id": 160,
+      "comment": "reliable: u8 n, n x {u16 global, i32 value}: side jobs and challenges done in the sender's",
+      "handlers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 978
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 370
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_BEAT",
+      "id": 161,
+      "comment": "reliable, host -> partner: a music minigame of its story mission: u8 op 1 lowrider (i16 track,",
+      "handlers": [
+        {
+          "file": "src/client/features/story/minigames/Minigames.cpp",
+          "line": 566
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/minigames/Minigames.cpp",
+          "line": 83
+        },
+        {
+          "file": "src/client/features/story/minigames/Minigames.cpp",
+          "line": 98
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_BEAT_SCORE",
+      "id": 162,
+      "comment": "reliable, partner -> host: u8 op (1 joined, 2 points, 3 done), u8 kind, i32 beat, i32 points",
+      "handlers": [
+        {
+          "file": "src/client/features/story/minigames/Minigames.cpp",
+          "line": 567
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/minigames/Minigames.cpp",
+          "line": 193
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_IFP",
+      "id": 165,
+      "comment": "reliable, host -> partner: u8 1 the story mission loads an animation file (REQUEST_ANIMATION),",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6498
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 992
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_FACE",
+      "id": 166,
+      "comment": "reliable, host -> partner: a scene's face talk: u8 kind (2 ped, 3 player), u16 id, i32 ms",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6499
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1804
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_CAR_DOOR",
+      "id": 167,
+      "comment": "reliable, host -> partner: the story mission's door command on a car: u16 car, u16 opcode",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6500
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1841
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_NOISE",
+      "id": 168,
+      "comment": "reliable, partner -> host: its own noise meter of \"Home Invasion\" is full",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6505
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1929
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_HINT",
+      "id": 169,
+      "comment": "reliable, host -> partner: u8 1 show (0 take away) a help of the host's mission meant for the",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6504
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 763
+        },
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1937
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_LOOK_AT",
+      "id": 170,
+      "comment": "reliable, host -> partner: a scene's head turn (TASK_LOOK_AT_CHAR): u8 kind (2 ped, 3 player),",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6501
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1780
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_NO_COLLIDE",
+      "id": 171,
+      "comment": "reliable, host -> partner: SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE of the story mission",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6502
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1049
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_PED_ATTACH",
+      "id": 172,
+      "comment": "reliable, host -> partner: the story mission puts a shared person on a car (ATTACH_CHAR_TO_CAR):",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6503
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 1126
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MARK_COLOUR",
+      "id": 173,
+      "comment": "reliable: str the colour the sender chose for its own mark on the others' radar (white, red,",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1601
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 3135
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_CONTEST",
+      "id": 174,
+      "comment": "reliable: a side activity as a contest: u8 op (1 call, 2 accept, 3 decline, 4 state, 5",
+      "handlers": [
+        {
+          "file": "src/client/features/story/contest/Contest.cpp",
+          "line": 546
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/contest/Contest.cpp",
+          "line": 175
+        },
+        {
+          "file": "src/client/features/story/contest/Contest.cpp",
+          "line": 458
+        },
+        {
+          "file": "src/client/features/story/contest/Contest.cpp",
+          "line": 472
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_POOL",
+      "id": 175,
+      "comment": "pool for two (POOL2's two-player mode across games, Pool.cpp): u8 op, u8 to; 1 start, 2 end,",
+      "handlers": [
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 1074
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 68
+        },
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 91
+        },
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 253
+        },
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 320
+        },
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 827
+        },
+        {
+          "file": "src/client/features/story/pool/Pool.cpp",
+          "line": 882
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_TP_ASK",
+      "id": 176,
+      "comment": "reliable: /tp and /tphere as requests (Teleport.cpp): u8 op (1 may I come over, 2 come over to",
+      "handlers": [
+        {
+          "file": "src/client/features/teleport/Teleport.cpp",
+          "line": 93
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/teleport/Teleport.cpp",
+          "line": 46
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MONEY",
+      "id": 177,
+      "comment": "reliable: the players' money (F2, Money.cpp): u8 op; 1 what the sender has now, i32; 2 a gift,",
+      "handlers": [
+        {
+          "file": "src/client/features/money/Money.cpp",
+          "line": 93
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/money/Money.cpp",
+          "line": 48
+        },
+        {
+          "file": "src/client/features/story/courier/Courier.cpp",
+          "line": 150
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_WEAPON_GIFT",
+      "id": 178,
+      "comment": "reliable: a weapon as a gift (F2, WeaponGift.cpp): u8 op (1 give, 2 it came, 3 back: its slot",
+      "handlers": [
+        {
+          "file": "src/client/features/weapon-gift/WeaponGift.cpp",
+          "line": 145
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/weapon-gift/WeaponGift.cpp",
+          "line": 61
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_RADIO",
+      "id": 181,
+      "comment": "reliable, from a driver with players in its car (Radio.cpp): u16 vehicle, i8 station, u8 n,",
+      "handlers": [
+        {
+          "file": "src/client/features/radio/Radio.cpp",
+          "line": 454
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/radio/Radio.cpp",
+          "line": 147
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_EMOTE",
+      "id": 182,
+      "comment": "reliable: an emote for two (features/anims/Emotes.cpp): u8 op (1 shall we, 2 no, 3 go: the",
+      "handlers": [
+        {
+          "file": "src/client/features/anims/Emotes.cpp",
+          "line": 888
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/anims/Emotes.cpp",
+          "line": 526
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_RC",
+      "id": 180,
+      "comment": "reliable, Zero's missions for two (RcToys.cpp): u8 op; 1 host -> partners: u8 on, u16 the toy's",
+      "handlers": [
+        {
+          "file": "src/client/features/story/rc-toys/RcToys.cpp",
+          "line": 458
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/rc-toys/RcToys.cpp",
+          "line": 142
+        },
+        {
+          "file": "src/client/features/story/rc-toys/RcToys.cpp",
+          "line": 426
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_RACE",
+      "id": 179,
+      "comment": "a race for two (Race.cpp), its owner -> the one who joined: u8 op, u8 to; 1 state (unreliable,",
+      "handlers": [
+        {
+          "file": "src/client/features/story/race/Race.cpp",
+          "line": 312
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/race/Race.cpp",
+          "line": 81
+        },
+        {
+          "file": "src/client/features/story/race/Race.cpp",
+          "line": 177
+        },
+        {
+          "file": "src/client/features/story/race/Race.cpp",
+          "line": 193
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_MISSION_LOOK",
+      "id": 164,
+      "comment": "reliable, host -> partner: what the story mission put on its player, worn over the",
+      "handlers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6497
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 916
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_OBJ_HOLD",
+      "id": 163,
+      "comment": "reliable: the partner holds the copy of a host's mission object: u8 op (1 hold, 2 release,",
+      "handlers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 980
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 451
+        },
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 497
+        },
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 694
+        },
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 762
+        },
+        {
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 806
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_HOST_VARS",
+      "id": 189,
+      "comment": "reliable, a host that plays on a phone (Welcome::phoneHost) and its partners: u8 op; 1 partner",
+      "handlers": [
+        {
+          "file": "src/client/features/host-vars/HostVars.cpp",
+          "line": 114
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/host-vars/HostVars.cpp",
+          "line": 120
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_KNOCK_OFF",
+      "id": 190,
+      "comment": "reliable, the game that runs a bike -> the player riding behind on it: u8 to, u16 vehicle,",
+      "handlers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1624
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/entities/player/Players.cpp",
+          "line": 1636
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_VOICE",
+      "id": 200,
+      "comment": "unreliable: voice frame",
+      "handlers": [
+        {
+          "file": "src/client/features/voice/Voice.cpp",
+          "line": 154
+        }
+      ],
+      "writers": [
+        {
+          "file": "src/client/features/voice/Voice.cpp",
+          "line": 488
+        }
+      ],
+      "retired": false
+    },
+    {
+      "name": "G_LAST",
+      "id": 255,
+      "comment": "",
+      "handlers": [],
+      "writers": [],
+      "retired": true
+    }
+  ],
+  "handlers_count": 141,
+  "writers_count": 210,
+  "modules": [
+    {
+      "class": "DiagModule",
+      "file": "src/client/app/diagnostics/Diag.cpp",
+      "line": 149,
+      "name": "Diagnostics",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x619B60",
+          "detour": "HookRsEventHandler",
+          "file": "src/client/app/diagnostics/Diag.cpp",
+          "line": 154
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x5BA160",
+          "detour": "HookInitialiseEssentialsAfterRW",
+          "file": "src/client/app/diagnostics/Diag.cpp",
+          "line": 155
+        }
+      ]
+    },
+    {
+      "class": "Peds",
+      "file": "src/client/entities/ped/Peds.h",
+      "line": 105,
+      "name": "Peds",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnGameStarted",
+        "OnGameShutdown",
+        "OnPreProcess",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Players",
+      "file": "src/client/entities/player/Players.h",
+      "line": 80,
+      "name": "Players",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionStart",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnGameStarted",
+        "OnGameShutdown",
+        "OnPreProcess",
+        "OnPostProcess",
+        "OnRender",
+        "OnCommand"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Overlay",
+      "file": "src/client/entities/session/Overlay.cpp",
+      "line": 34,
+      "name": "Overlay",
+      "overrides": [
+        "OnInstallHooks",
+        "OnGameShutdown",
+        "OnGameStarted"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x5D13E0",
+          "detour": "HookGenericSave",
+          "file": "src/client/entities/session/Overlay.cpp",
+          "line": 37
+        }
+      ]
+    },
+    {
+      "class": "SceneVoice",
+      "file": "src/client/entities/skin/SceneVoice.cpp",
+      "line": 195,
+      "name": "SceneVoice",
+      "overrides": [
+        "OnInstallHooks"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x4E0D20",
+          "detour": "g_origGetStream",
+          "file": "src/client/entities/skin/SceneVoice.cpp",
+          "line": 200
+        }
+      ]
+    },
+    {
+      "class": "StoryVoice",
+      "file": "src/client/entities/skin/StoryVoice.cpp",
+      "line": 238,
+      "name": "StoryVoice",
+      "overrides": [
+        "OnPreProcess",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Vehicles",
+      "file": "src/client/entities/vehicle/Vehicles.h",
+      "line": 70,
+      "name": "Vehicles",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionStart",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnGameStarted",
+        "OnGameShutdown",
+        "OnPreProcess",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Aboard",
+      "file": "src/client/features/aboard/Aboard.cpp",
+      "line": 512,
+      "name": "Aboard",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnSessionEnd",
+        "OnGameShutdown",
+        "OnPeerResync"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "AnimPreview",
+      "file": "src/client/features/anims/AnimPreview.cpp",
+      "line": 599,
+      "name": "AnimPreview",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnGameShutdown",
+        "OnGameExit"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?Idle@@YAXPEAX@Z",
+          "callee": "RwCameraEndUpdate",
+          "file": "src/client/features/anims/AnimPreview.cpp",
+          "line": 605
+        }
+      ]
+    },
+    {
+      "class": "Anims",
+      "file": "src/client/features/anims/Anims.cpp",
+      "line": 260,
+      "name": "Anims",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnGameStarted",
+        "OnSessionEnd",
+        "OnPeerLeave"
+      ],
+      "handlers": 1,
+      "writes": 3,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x6872C0",
+          "detour": "g_origPlayIdle",
+          "file": "src/client/features/anims/Anims.cpp",
+          "line": 265
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x4B0C00",
+          "detour": "g_origInAirAffects",
+          "file": "src/client/features/anims/Anims.cpp",
+          "line": 266
+        }
+      ]
+    },
+    {
+      "class": "Emotes",
+      "file": "src/client/features/anims/Emotes.cpp",
+      "line": 884,
+      "name": "Emotes",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnGameStarted",
+        "OnSessionEnd",
+        "OnPeerLeave"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Cheats",
+      "file": "src/client/features/cheats/Cheats.cpp",
+      "line": 157,
+      "name": "Cheats",
+      "overrides": [
+        "OnPreProcess",
+        "OnGameStarted",
+        "OnInstallHooks"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Damage",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 862,
+      "name": "Damage",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnSessionEnd",
+        "OnGameStarted"
+      ],
+      "handlers": 2,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x73A530",
+          "detour": "HookGenerateDamageEvent",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 866
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x53A050",
+          "detour": "g_origStartFireOn",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 867
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x539F00",
+          "detour": "HookStartFireAt",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 869
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x539F00",
+          "detour": "g_origStartFireAt",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 871
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x53A570",
+          "detour": "g_origProcessFire",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 873
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x6D7C90",
+          "detour": "g_origInflictDamage",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 874
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x5F0360",
+          "detour": "g_origKillWithCar",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 875
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x601E00",
+          "detour": "g_origStealthTest",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 876
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x4B9340",
+          "detour": "HookRegisterKill",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 877
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x532010",
+          "detour": "HookReportCrime",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 878
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x6B8EC0",
+          "detour": "g_origBikeDamage",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 879
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x6A7650",
+          "detour": "g_origCarDamage",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 880
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x4B27D0",
+          "detour": "g_origHitAndRunReport",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 881
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x4B3440",
+          "detour": "g_origDamageReport",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 882
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x4B50B0",
+          "detour": "g_origVehDamageReport",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 883
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x4B4E80",
+          "detour": "g_origKnockOffReport",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 884
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x655F20",
+          "detour": "g_origDive",
+          "file": "src/client/features/damage/Damage.cpp",
+          "line": 892
+        }
+      ]
+    },
+    {
+      "class": "Module",
+      "file": "src/client/features/discord/Discord.cpp",
+      "line": 218,
+      "name": "Discord",
+      "overrides": [
+        "OnInstallHooks",
+        "OnGameExit",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Entrances",
+      "file": "src/client/features/entrances/Entrances.cpp",
+      "line": 131,
+      "name": "Entrances",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPeerResync",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": []
+    },
+    {
+      "class": "Fires",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 661,
+      "name": "Fires",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPreProcess",
+        "OnPeerResync",
+        "OnPeerLeave",
+        "OnPostProcess"
+      ],
+      "handlers": 5,
+      "writes": 1,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x736A50",
+          "detour": "HookAddExplosion",
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 666
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x737C80",
+          "detour": "HookAddProjectile",
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 668
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x737C00",
+          "detour": "HookRemoveNotAdd",
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 669
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x5660B0",
+          "detour": "HookUseDetonator",
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 670
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x728CB0",
+          "detour": "HookWaterCannon",
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 679
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?ProcessControl@CHeli@@UEAAXXZ",
+          "callee": "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z",
+          "file": "src/client/features/fire/Fire.cpp",
+          "line": 682
+        }
+      ]
+    },
+    {
+      "class": "Garages",
+      "file": "src/client/features/garages/Garages.cpp",
+      "line": 655,
+      "name": "Garages",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPeerJoin",
+        "OnPeerResync",
+        "OnPeerLeave",
+        "OnPostProcess",
+        "OnSessionEnd",
+        "OnGameStarted"
+      ],
+      "handlers": 2,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?Save@CGarages@@SA_NXZ",
+          "callee": "?CloseHideOutGaragesBeforeSave@CGarages@@SAXXZ",
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 670
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+          "callee": "?Save@CGarages@@SA_NXZ",
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 672
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Update@CGarages@@SAXXZ",
+          "callee": "?Update@CGarage@@QEAAXH@Z",
+          "file": "src/client/features/garages/Garages.cpp",
+          "line": 674
+        }
+      ]
+    },
+    {
+      "class": "HostVars",
+      "file": "src/client/features/host-vars/HostVars.cpp",
+      "line": 104,
+      "name": "HostVars",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnGameStarted",
+        "OnSessionEnd",
+        "OnHostChanged"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+          "callee": "?Save@CTheScripts@@SAXXZ",
+          "file": "src/client/features/host-vars/HostVars.cpp",
+          "line": 109
+        }
+      ]
+    },
+    {
+      "class": "Module",
+      "file": "src/client/features/lobby/Lobby.cpp",
+      "line": 147,
+      "name": "Lobby",
+      "overrides": [
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPeerJoin",
+        "OnPeerLeave",
+        "OnGameExit",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Module",
+      "file": "src/client/features/lobby/OpenGames.cpp",
+      "line": 50,
+      "name": "OpenGames",
+      "overrides": [
+        "OnGameExit"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Objects",
+      "file": "src/client/features/mission-objects/Objects.cpp",
+      "line": 966,
+      "name": "Objects",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnPeerResync",
+        "OnGameStarted",
+        "OnGameShutdown",
+        "OnPostProcess"
+      ],
+      "handlers": 6,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x5A0D90",
+          "detour": "g_origObjectDamage",
+          "file": "src/client/features/mission-objects/Objects.cpp",
+          "line": 971
+        }
+      ]
+    },
+    {
+      "class": "Money",
+      "file": "src/client/features/money/Money.cpp",
+      "line": 90,
+      "name": "Money",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerJoin",
+        "OnPeerLeave",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "PedSpeech",
+      "file": "src/client/features/ped-speech/PedSpeech.cpp",
+      "line": 198,
+      "name": "PedSpeech",
+      "overrides": [
+        "OnInstallHooks"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x4E6550",
+          "detour": "g_origSay",
+          "file": "src/client/features/ped-speech/PedSpeech.cpp",
+          "line": 203
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x4E4840",
+          "detour": "g_origPlay",
+          "file": "src/client/features/ped-speech/PedSpeech.cpp",
+          "line": 204
+        }
+      ]
+    },
+    {
+      "class": "Pickups",
+      "file": "src/client/features/pickups/Pickups.cpp",
+      "line": 520,
+      "name": "Pickups",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPreProcess",
+        "OnPeerResync"
+      ],
+      "handlers": 2,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x457410",
+          "detour": "g_origPickupUpdate",
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 525
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x456A70",
+          "detour": "HookPictureTaken",
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 526
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x456F20",
+          "detour": "HookGenerateNewOne",
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 527
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x4573D0",
+          "detour": "HookRemovePickUp",
+          "file": "src/client/features/pickups/Pickups.cpp",
+          "line": 528
+        }
+      ]
+    },
+    {
+      "class": "Population",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 395,
+      "name": "Population",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPreProcess",
+        "OnSessionEnd"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?TransitionFinished@CEntryExit@@QEAA_NPEAVCPed@@@Z",
+          "callee": "?RemoveAllRandomPeds@CPopulation@@SAXXZ",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 409
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x616650",
+          "detour": "HookPopulationUpdate",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 441
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x4341C0",
+          "detour": "HookGenerateRandomCars",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 442
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Process@CGame@@SAXXZ",
+          "callee": "?Process@CTheCarGenerators@@SAXXZ",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 447
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x6F32E0",
+          "detour": "g_origCarGenBlockage",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 452
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x611FC0",
+          "detour": "HookManagePed",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 453
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x424F80",
+          "detour": "HookPossiblyRemoveVehicle",
+          "file": "src/client/features/population/Population.cpp",
+          "line": 454
+        }
+      ]
+    },
+    {
+      "class": "Progress",
+      "file": "src/client/features/progress/Progress.cpp",
+      "line": 950,
+      "name": "Progress",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnSessionStart",
+        "OnPeerJoin",
+        "OnPeerLeave",
+        "OnHostChanged",
+        "OnGameStarted",
+        "OnPostProcess"
+      ],
+      "handlers": 6,
+      "writes": 5,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?SaveSlot@C_PcSave@@QEAACH@Z",
+          "callee": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+          "file": "src/client/features/progress/Progress.cpp",
+          "line": 956
+        }
+      ]
+    },
+    {
+      "class": "Property",
+      "file": "src/client/features/property/Property.cpp",
+      "line": 93,
+      "name": "Property",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Props",
+      "file": "src/client/features/props/Props.cpp",
+      "line": 693,
+      "name": "Props",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnPeerResync",
+        "OnPeerLeave",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnGameShutdown"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": []
+    },
+    {
+      "class": "SharedRadio",
+      "file": "src/client/features/radio/Radio.cpp",
+      "line": 436,
+      "name": "SharedRadio",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionStart",
+        "OnSessionEnd",
+        "OnGameShutdown",
+        "OnPeerLeave",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x4F23D0",
+          "detour": "g_origPrepareStream",
+          "file": "src/client/features/radio/Radio.cpp",
+          "line": 441
+        }
+      ]
+    },
+    {
+      "class": "Shots",
+      "file": "src/client/features/shots/Shots.cpp",
+      "line": 170,
+      "name": "Shots",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x73B550",
+          "detour": "g_origImpact",
+          "file": "src/client/features/shots/Shots.cpp",
+          "line": 174
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?FireFixedMachineGuns@CVehicle@@QEAAXXZ",
+          "callee": "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z",
+          "file": "src/client/features/shots/Shots.cpp",
+          "line": 176
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?FireFixedMachineGuns@CVehicle@@QEAAXXZ",
+          "callee": "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z",
+          "file": "src/client/features/shots/Shots.cpp",
+          "line": 178
+        }
+      ]
+    },
+    {
+      "class": "Skins",
+      "file": "src/client/features/skins/Skins.cpp",
+      "line": 459,
+      "name": "Skins",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnGameExit"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x5B02A0",
+          "detour": "HookCreateCutsceneObject",
+          "file": "src/client/features/skins/Skins.cpp",
+          "line": 476
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x5B0390",
+          "detour": "HookSetCutsceneAnim",
+          "file": "src/client/features/skins/Skins.cpp",
+          "line": 477
+        }
+      ]
+    },
+    {
+      "class": "Module",
+      "file": "src/client/features/steam-join/SteamJoin.cpp",
+      "line": 106,
+      "name": "SteamJoin",
+      "overrides": [
+        "OnInstallHooks",
+        "OnGameExit"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "ContestModule",
+      "file": "src/client/features/story/contest/Contest.cpp",
+      "line": 543,
+      "name": "Contest",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnPeerLeave",
+        "OnPeerResync",
+        "OnSessionEnd",
+        "OnGameStarted"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Courier",
+      "file": "src/client/features/story/courier/Courier.cpp",
+      "line": 85,
+      "name": "Courier",
+      "overrides": [
+        "OnInstallHooks"
+      ],
+      "handlers": 0,
+      "writes": 1,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x6D1280",
+          "detour": "g_origCanBeDamaged",
+          "file": "src/client/features/story/courier/Courier.cpp",
+          "line": 89
+        }
+      ]
+    },
+    {
+      "class": "SceneMocap",
+      "file": "src/client/features/story/cutscene-clips/SceneMocap.cpp",
+      "line": 393,
+      "name": "SceneMocap",
+      "overrides": [
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Exports",
+      "file": "src/client/features/story/exports/Exports.cpp",
+      "line": 173,
+      "name": "Exports",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Minigames",
+      "file": "src/client/features/story/minigames/Minigames.cpp",
+      "line": 562,
+      "name": "Minigames",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPeerLeave"
+      ],
+      "handlers": 2,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "MissionRules",
+      "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+      "line": 665,
+      "name": "MissionRules",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPostProcess",
+        "OnPeerLeave",
+        "OnSessionEnd",
+        "OnGameStarted"
+      ],
+      "handlers": 3,
+      "writes": 2,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x557530",
+          "detour": "g_origRopeUpdate",
+          "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+          "line": 682
+        }
+      ]
+    },
+    {
+      "class": "MissionSpeech",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 244,
+      "name": "MissionSpeech",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPreProcess",
+        "OnSessionEnd",
+        "OnGameStarted"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFnShift",
+          "target": "0x507290",
+          "detour": "g_origPreload",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 248
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x5072B0",
+          "detour": "g_origPlay",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 249
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x5072F0",
+          "detour": "g_origClear",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 250
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x507300",
+          "detour": "g_origPosition",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 251
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x507310",
+          "detour": "g_origAttachPed",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 252
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x507320",
+          "detour": "g_origAttachObject",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 254
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x507330",
+          "detour": "g_origAttachPhysical",
+          "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+          "line": 255
+        }
+      ]
+    },
+    {
+      "class": "Missions",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6366,
+      "name": "Missions",
+      "overrides": [
+        "OnPeerResync",
+        "OnInstallHooks",
+        "OnPreProcess",
+        "OnPostProcess",
+        "OnRender",
+        "OnSessionStart",
+        "OnPeerLeave",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnGameShutdown"
+      ],
+      "handlers": 28,
+      "writes": 9,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x588BE0",
+          "detour": "HookHelp",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 3964
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Process@CTheScripts@@SAXXZ",
+          "callee": "?Process@CRunningScript@@QEAAEXZ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6375
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+          "callee": "?Save@CRadar@@SA_NXZ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6380
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x609590",
+          "detour": "g_origCanStart",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6387
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x56E580",
+          "detour": "g_origKillPlayer",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6388
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x464C20",
+          "detour": "HookStartNewScript",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6389
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69F0B0",
+          "detour": "HookMsg",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6390
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69F1E0",
+          "detour": "HookMsgQ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6391
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69E360",
+          "detour": "HookMsgNum",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6392
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69E4E0",
+          "detour": "HookMsgQNum",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6393
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69F2B0",
+          "detour": "HookBig",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6394
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69F370",
+          "detour": "HookBigQ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6395
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69E5F0",
+          "detour": "HookBigNum",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6396
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69E6E0",
+          "detour": "HookBigQNum",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6400
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69DCD0",
+          "detour": "HookClear",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6402
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x69DD30",
+          "detour": "HookClearSmall",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6403
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x485E00",
+          "detour": "HookHighlight",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6404
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?DrawCoordBlip@CRadar@@SAXHE@Z",
+          "callee": "?IsPlayerOnAMission@CTheScripts@@SAEXZ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6413
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Draw3dMarkers@CRadar@@SAXXZ",
+          "callee": "?IsPlayerOnAMission@CTheScripts@@SAEXZ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6415
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x4D5E80",
+          "detour": "HookLoadCutscene",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6421
+        },
+        {
+          "kind": "HookFn",
+          "target": "0x5B1460",
+          "detour": "HookStartCutscene",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6422
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?LoadCutsceneData@CCutsceneMgr@@SAXPEBD@Z",
+          "callee": "?RebuildCutscenePlayer@CClothes@@SAXPEAVCPlayerPed@@H@Z",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6424
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Update_overlay@CCutsceneMgr@@CAXXZ",
+          "callee": "?IsCutsceneSkipButtonBeingPressed@CCutsceneMgr@@SA_NXZ",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6431
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x464790",
+          "detour": "g_origScriptVariable",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6473
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x464790",
+          "detour": "g_origScriptVariable",
+          "file": "src/client/features/story/missions/Missions.cpp",
+          "line": 6482
+        }
+      ]
+    },
+    {
+      "class": "PoolModule",
+      "file": "src/client/features/story/pool/Pool.cpp",
+      "line": 1071,
+      "name": "Pool",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPreProcess",
+        "OnPostProcess",
+        "OnRender",
+        "OnPeerLeave",
+        "OnSessionEnd",
+        "OnGameShutdown"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "RaceModule",
+      "file": "src/client/features/story/race/Race.cpp",
+      "line": 309,
+      "name": "Race",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameShutdown",
+        "OnPostProcess",
+        "OnRender"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "RcToys",
+      "file": "src/client/features/story/rc-toys/RcToys.cpp",
+      "line": 454,
+      "name": "RcToys",
+      "overrides": [
+        "OnInstallHooks",
+        "OnPeerJoin",
+        "OnPeerLeave",
+        "OnSessionEnd",
+        "OnGameShutdown",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Teleport",
+      "file": "src/client/features/teleport/Teleport.cpp",
+      "line": 90,
+      "name": "Teleport",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnPostProcess",
+        "OnCommand"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "World",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 92,
+      "name": "World",
+      "overrides": [
+        "OnInstallHooks",
+        "OnGameShutdown",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?PassTime@CGameLogic@@SAXI@Z",
+          "callee": "?SetGameClock@CClock@@SAXEEE@Z",
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 98
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?ResetStuffUponResurrection@CGameLogic@@SAXXZ",
+          "callee": "?PassTime@CGameLogic@@SAXI@Z",
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 101
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Update@CGameLogic@@SAXXZ",
+          "callee": "?PassTime@CGameLogic@@SAXI@Z",
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 103
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?Update@CGameLogic@@SAXXZ",
+          "callee": "?PassTime@CGameLogic@@SAXI@Z",
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 105
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?ProcessCommands500To599@CRunningScript@@QEAACH@Z",
+          "callee": "?StoreClock@CClock@@SAXXZ",
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 107
+        },
+        {
+          "kind": "RedirectCall",
+          "caller": "?ProcessCommands500To599@CRunningScript@@QEAACH@Z",
+          "callee": "?RestoreClock@CClock@@SAXXZ",
+          "file": "src/client/features/time-weather/World.cpp",
+          "line": 109
+        }
+      ]
+    },
+    {
+      "class": "Trains",
+      "file": "src/client/features/trains/Trains.cpp",
+      "line": 392,
+      "name": "Trains",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnPeerResync",
+        "OnGameStarted",
+        "OnPreProcess",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x6F7550",
+          "detour": "HookCreateMissionTrain",
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 397
+        },
+        {
+          "kind": "HookFnShift",
+          "target": "0x500710",
+          "detour": "g_origDummyTrainEngine",
+          "file": "src/client/features/trains/Trains.cpp",
+          "line": 398
+        }
+      ]
+    },
+    {
+      "class": "Voice",
+      "file": "src/client/features/voice/Voice.cpp",
+      "line": 149,
+      "name": "Voice",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionStart",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnGameExit",
+        "OnPostProcess",
+        "OnRender"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": []
+    },
+    {
+      "class": "Gps",
+      "file": "src/client/features/waypoint/Gps.cpp",
+      "line": 277,
+      "name": "Gps",
+      "overrides": [
+        "OnGameShutdown",
+        "OnPostProcess"
+      ],
+      "handlers": 0,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "Waypoints",
+      "file": "src/client/features/waypoint/Waypoint.cpp",
+      "line": 172,
+      "name": "Waypoints",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionStart",
+        "OnSessionEnd",
+        "OnPeerJoin",
+        "OnPeerLeave",
+        "OnGameStarted",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 1,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x588050",
+          "detour": "HookDrawBlips",
+          "file": "src/client/features/waypoint/Waypoint.cpp",
+          "line": 177
+        }
+      ]
+    },
+    {
+      "class": "WeaponGift",
+      "file": "src/client/features/weapon-gift/WeaponGift.cpp",
+      "line": 142,
+      "name": "WeaponGift",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnPeerLeave",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": []
+    },
+    {
+      "class": "WorldObjects",
+      "file": "src/client/features/world-objects/WorldObjects.cpp",
+      "line": 399,
+      "name": "WorldObjects",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPeerResync",
+        "OnPostProcess"
+      ],
+      "handlers": 1,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "HookFn",
+          "target": "0x405890",
+          "detour": "HookRemovePart",
+          "file": "src/client/features/world-objects/WorldObjects.cpp",
+          "line": 404
+        }
+      ]
+    },
+    {
+      "class": "Zones",
+      "file": "src/client/features/zones/Zones.cpp",
+      "line": 344,
+      "name": "Zones",
+      "overrides": [
+        "OnInstallHooks",
+        "OnSessionEnd",
+        "OnGameStarted",
+        "OnPeerResync",
+        "OnPeerJoin",
+        "OnPeerLeave",
+        "OnPostProcess"
+      ],
+      "handlers": 3,
+      "writes": 0,
+      "hooks": [
+        {
+          "kind": "RedirectCall",
+          "caller": "?Update@CGangWars@@SAXXZ",
+          "callee": "?StartOffensiveGangWar@CGangWars@@SAXXZ",
+          "file": "src/client/features/zones/Zones.cpp",
+          "line": 351
+        }
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "kind": "RedirectCall",
+      "caller": "?Idle@@YAXPEAX@Z",
+      "callee": "?Process@CGame@@SAXXZ",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 948
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z",
+      "callee": "?Process@CMenuManager@@QEAAXXZ",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 950
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?AppEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z",
+      "callee": "RwCameraEndUpdate",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 953
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Idle@@YAXPEAX@Z",
+      "callee": "RwCameraEndUpdate",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 957
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Render2dStuff@@YAXXZ",
+      "callee": "?DisplayRadioStationName@CAudioEngine@@QEAAXXZ",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 959
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "WinMain",
+      "callee": "?Shutdown@CGame@@SA_NXZ",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 961
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "WinMain",
+      "callee": "?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 965
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x58D490",
+      "detour": "HookHudAfterFade",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 978
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6190A0",
+      "detour": "g_origGenerateGameFilename",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 979
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x53C550",
+      "detour": "HookShutDownForRestart",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 980
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x53C680",
+      "detour": "HookInitialiseWhenRestarting",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 981
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5D17B0",
+      "detour": "HookGenericLoad",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 982
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x53BB80",
+      "detour": "HookShutdownRenderWare",
+      "file": "src/client/app/core/Core.cpp",
+      "line": 983
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x619B60",
+      "detour": "HookRsEventHandler",
+      "file": "src/client/app/diagnostics/Diag.cpp",
+      "line": 154
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5BA160",
+      "detour": "HookInitialiseEssentialsAfterRW",
+      "file": "src/client/app/diagnostics/Diag.cpp",
+      "line": 155
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x441390",
+      "detour": "HookNotCoopGame",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1562
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x441E10",
+      "detour": "HookPlayerAllowed",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1563
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x442020",
+      "detour": "HookNotTwoPlayerControls",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1564
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Init1@CGame@@SA_NPEBD@Z",
+      "callee": "?Initialise@CPools@@SAXXZ",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1632
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "WinMain",
+      "callee": "?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1661
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Idle@@YAXPEAX@Z",
+      "callee": "?RsMouseSetPos@@YAXPEAURwV2d@@@Z",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1681
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x53F3C0",
+      "detour": "g_origUpdateMouse",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1687
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x561AF0",
+      "detour": "HookStartUserPause",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1688
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x4600F0",
+      "detour": "HookTriggerReplay",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1689
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x746190",
+      "detour": "HookSelectDevice",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1700
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?RsRwInitialize@@YAHPEAX@Z",
+      "callee": "RwEngineStart",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1701
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x746190",
+      "detour": "HookSelectDevice",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1707
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x710310",
+      "detour": "HookStencilForObject",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1710
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x431F80",
+      "detour": "HookCreateCarForScript",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1711
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x486B00",
+      "detour": "HookClearSpace",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1712
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5A81E0",
+      "detour": "HookConstructPedModel",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1730
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5A5F70",
+      "detour": "HookTxdTexture",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1731
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5A4220",
+      "detour": "HookRequestTxd",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1732
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x615DC0",
+      "detour": "HookManageObject",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1734
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5A1910",
+      "detour": "HookDeleteAllMissionObjects",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1735
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4CF190",
+      "detour": "g_origForAllFrames",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1736
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x46B270",
+      "detour": "g_origBrainStart",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1737
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6DFA20",
+      "detour": "g_origAddUpgrade",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1738
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x6E3D10",
+      "detour": "HookDoorOffsets",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1740
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6E3D10",
+      "detour": "g_origDoorOffsets",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1742
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x54FF90",
+      "detour": "HookGetPed",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1750
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x54FFF0",
+      "detour": "HookGetVehicle",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1751
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x550050",
+      "detour": "HookGetObject",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1752
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5D4940",
+      "detour": "HookSaveObjects",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1754
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6B7F90",
+      "detour": "g_origFixHands",
+      "file": "src/client/app/patches/Patches.cpp",
+      "line": 1755
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x409D10",
+      "detour": "HookRequestSpecialModel",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 477
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x608540",
+      "detour": "HookGetVacantSlot",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 478
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5E4A00",
+      "detour": "g_origSetMoveAnim",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 479
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4C0BD0",
+      "detour": "g_origVehCollision",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 480
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x444530",
+      "detour": "HookTellGangMembersTo",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 481
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5E47E0",
+      "detour": "g_origSetCreatedBy",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 482
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x742300",
+      "detour": "g_origWeaponFire",
+      "file": "src/client/entities/ped/Peds.cpp",
+      "line": 483
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x60EA90",
+      "detour": "g_origProcessControl",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1450
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5E1FA0",
+      "detour": "g_origBuoyancy",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1451
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x624ED0",
+      "detour": "g_origUseGunPosition",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1452
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?ProcessPed@CTaskSimpleCarDrive@@UEAA_NPEAVCPed@@@Z",
+      "callee": "?IsCoopGameGoingOn@CGameLogic@@SA_NXZ",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1455
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x62D3B0",
+      "detour": "g_origGangDriveBy",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1519
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Process@CCam@@QEAAXXZ",
+      "callee": "?Using3rdPersonMouseCam@CCam@@QEAA_NXZ",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1521
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Process@CCamera@@QEAAXXZ",
+      "callee": "?CamControl@CCamera@@QEAAXXZ",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1523
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x6528F0",
+      "detour": "HookNearestCarDoor",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1531
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x63E040",
+      "detour": "g_origEnterCarSubTask",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1532
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5E6370",
+      "detour": "g_origRemoveWeaponEnter",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1533
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x442060",
+      "detour": "HookRestorePlayer",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1547
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x630040",
+      "detour": "g_origDieCtor",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1548
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4B0020",
+      "detour": "g_origKnockForces",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1549
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?ProcessCommands100To199@CRunningScript@@QEAACH@Z",
+      "callee": "?RemoveThisPed@CTheScripts@@SAXPEAVCPed@@@Z",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1551
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x609FF0",
+      "detour": "g_origGetPlayerInfo",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1556
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x706970",
+      "detour": "g_origGetShadow",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1558
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x502280",
+      "detour": "g_origVehicleAudio",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1559
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x58FAE0",
+      "detour": "HookHudDraw",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1560
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+      "callee": "?SavePedPool@CPools@@SA_NXZ",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1568
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?GenericLoad@CGenericGameStorage@@SA_NAEA_N@Z",
+      "callee": "?LoadPedPool@CPools@@SA_NXZ",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1570
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Load@CPed@@UEAA_NXZ",
+      "callee": "?Extract@CPedSaveStructure@@QEAAXPEAVCPed@@@Z",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1572
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?LoadPedPool@CPools@@SA_NXZ",
+      "callee": "?LoadDataFromWorkBuffer@CGenericGameStorage@@SA_NPEAXH@Z",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1582
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?LoadPedPool@CPools@@SA_NXZ",
+      "callee": "??0CPlayerPed@@QEAA@H_N@Z",
+      "file": "src/client/entities/player/Players.cpp",
+      "line": 1584
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5D13E0",
+      "detour": "HookGenericSave",
+      "file": "src/client/entities/session/Overlay.cpp",
+      "line": 37
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4E0D20",
+      "detour": "g_origGetStream",
+      "file": "src/client/entities/skin/SceneVoice.cpp",
+      "line": 200
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6A3EA0",
+      "detour": "g_origNitrous",
+      "file": "src/client/entities/vehicle/Vehicles.cpp",
+      "line": 311
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x437C20",
+      "detour": "HookSteerAICarWithPhysics",
+      "file": "src/client/entities/vehicle/Vehicles.cpp",
+      "line": 312
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4F61E0",
+      "detour": "g_origHornState",
+      "file": "src/client/entities/vehicle/Vehicles.cpp",
+      "line": 323
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x6C45B0",
+      "detour": "HookAddSearchLight",
+      "file": "src/client/entities/vehicle/Vehicles.cpp",
+      "line": 324
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Idle@@YAXPEAX@Z",
+      "callee": "RwCameraEndUpdate",
+      "file": "src/client/features/anims/AnimPreview.cpp",
+      "line": 605
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6872C0",
+      "detour": "g_origPlayIdle",
+      "file": "src/client/features/anims/Anims.cpp",
+      "line": 265
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4B0C00",
+      "detour": "g_origInAirAffects",
+      "file": "src/client/features/anims/Anims.cpp",
+      "line": 266
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x73A530",
+      "detour": "HookGenerateDamageEvent",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 866
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x53A050",
+      "detour": "g_origStartFireOn",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 867
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x539F00",
+      "detour": "HookStartFireAt",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 869
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x539F00",
+      "detour": "g_origStartFireAt",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 871
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x53A570",
+      "detour": "g_origProcessFire",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 873
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6D7C90",
+      "detour": "g_origInflictDamage",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 874
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5F0360",
+      "detour": "g_origKillWithCar",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 875
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x601E00",
+      "detour": "g_origStealthTest",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 876
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x4B9340",
+      "detour": "HookRegisterKill",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 877
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x532010",
+      "detour": "HookReportCrime",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 878
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6B8EC0",
+      "detour": "g_origBikeDamage",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 879
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6A7650",
+      "detour": "g_origCarDamage",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 880
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4B27D0",
+      "detour": "g_origHitAndRunReport",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 881
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4B3440",
+      "detour": "g_origDamageReport",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 882
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4B50B0",
+      "detour": "g_origVehDamageReport",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 883
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4B4E80",
+      "detour": "g_origKnockOffReport",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 884
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x655F20",
+      "detour": "g_origDive",
+      "file": "src/client/features/damage/Damage.cpp",
+      "line": 892
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x736A50",
+      "detour": "HookAddExplosion",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 666
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x737C80",
+      "detour": "HookAddProjectile",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 668
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x737C00",
+      "detour": "HookRemoveNotAdd",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 669
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5660B0",
+      "detour": "HookUseDetonator",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 670
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x728CB0",
+      "detour": "HookWaterCannon",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 679
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?ProcessControl@CHeli@@UEAAXXZ",
+      "callee": "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z",
+      "file": "src/client/features/fire/Fire.cpp",
+      "line": 682
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Save@CGarages@@SA_NXZ",
+      "callee": "?CloseHideOutGaragesBeforeSave@CGarages@@SAXXZ",
+      "file": "src/client/features/garages/Garages.cpp",
+      "line": 670
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+      "callee": "?Save@CGarages@@SA_NXZ",
+      "file": "src/client/features/garages/Garages.cpp",
+      "line": 672
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Update@CGarages@@SAXXZ",
+      "callee": "?Update@CGarage@@QEAAXH@Z",
+      "file": "src/client/features/garages/Garages.cpp",
+      "line": 674
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+      "callee": "?Save@CTheScripts@@SAXXZ",
+      "file": "src/client/features/host-vars/HostVars.cpp",
+      "line": 109
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5A0D90",
+      "detour": "g_origObjectDamage",
+      "file": "src/client/features/mission-objects/Objects.cpp",
+      "line": 971
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4E6550",
+      "detour": "g_origSay",
+      "file": "src/client/features/ped-speech/PedSpeech.cpp",
+      "line": 203
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4E4840",
+      "detour": "g_origPlay",
+      "file": "src/client/features/ped-speech/PedSpeech.cpp",
+      "line": 204
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x457410",
+      "detour": "g_origPickupUpdate",
+      "file": "src/client/features/pickups/Pickups.cpp",
+      "line": 525
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x456A70",
+      "detour": "HookPictureTaken",
+      "file": "src/client/features/pickups/Pickups.cpp",
+      "line": 526
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x456F20",
+      "detour": "HookGenerateNewOne",
+      "file": "src/client/features/pickups/Pickups.cpp",
+      "line": 527
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x4573D0",
+      "detour": "HookRemovePickUp",
+      "file": "src/client/features/pickups/Pickups.cpp",
+      "line": 528
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?TransitionFinished@CEntryExit@@QEAA_NPEAVCPed@@@Z",
+      "callee": "?RemoveAllRandomPeds@CPopulation@@SAXXZ",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 409
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x616650",
+      "detour": "HookPopulationUpdate",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 441
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x4341C0",
+      "detour": "HookGenerateRandomCars",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 442
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Process@CGame@@SAXXZ",
+      "callee": "?Process@CTheCarGenerators@@SAXXZ",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 447
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6F32E0",
+      "detour": "g_origCarGenBlockage",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 452
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x611FC0",
+      "detour": "HookManagePed",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 453
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x424F80",
+      "detour": "HookPossiblyRemoveVehicle",
+      "file": "src/client/features/population/Population.cpp",
+      "line": 454
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?SaveSlot@C_PcSave@@QEAACH@Z",
+      "callee": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+      "file": "src/client/features/progress/Progress.cpp",
+      "line": 956
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x4F23D0",
+      "detour": "g_origPrepareStream",
+      "file": "src/client/features/radio/Radio.cpp",
+      "line": 441
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x73B550",
+      "detour": "g_origImpact",
+      "file": "src/client/features/shots/Shots.cpp",
+      "line": 174
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?FireFixedMachineGuns@CVehicle@@QEAAXXZ",
+      "callee": "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z",
+      "file": "src/client/features/shots/Shots.cpp",
+      "line": 176
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?FireFixedMachineGuns@CVehicle@@QEAAXXZ",
+      "callee": "?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z",
+      "file": "src/client/features/shots/Shots.cpp",
+      "line": 178
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5B02A0",
+      "detour": "HookCreateCutsceneObject",
+      "file": "src/client/features/skins/Skins.cpp",
+      "line": 476
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5B0390",
+      "detour": "HookSetCutsceneAnim",
+      "file": "src/client/features/skins/Skins.cpp",
+      "line": 477
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x6D1280",
+      "detour": "g_origCanBeDamaged",
+      "file": "src/client/features/story/courier/Courier.cpp",
+      "line": 89
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x557530",
+      "detour": "g_origRopeUpdate",
+      "file": "src/client/features/story/mission-rules/MissionRules.cpp",
+      "line": 682
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x507290",
+      "detour": "g_origPreload",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 248
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5072B0",
+      "detour": "g_origPlay",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 249
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x5072F0",
+      "detour": "g_origClear",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 250
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x507300",
+      "detour": "g_origPosition",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 251
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x507310",
+      "detour": "g_origAttachPed",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 252
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x507320",
+      "detour": "g_origAttachObject",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 254
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x507330",
+      "detour": "g_origAttachPhysical",
+      "file": "src/client/features/story/mission-speech/MissionSpeech.cpp",
+      "line": 255
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x588BE0",
+      "detour": "HookHelp",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 3964
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Process@CTheScripts@@SAXXZ",
+      "callee": "?Process@CRunningScript@@QEAAEXZ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6375
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?GenericSave@CGenericGameStorage@@SA_NH@Z",
+      "callee": "?Save@CRadar@@SA_NXZ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6380
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x609590",
+      "detour": "g_origCanStart",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6387
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x56E580",
+      "detour": "g_origKillPlayer",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6388
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x464C20",
+      "detour": "HookStartNewScript",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6389
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69F0B0",
+      "detour": "HookMsg",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6390
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69F1E0",
+      "detour": "HookMsgQ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6391
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69E360",
+      "detour": "HookMsgNum",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6392
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69E4E0",
+      "detour": "HookMsgQNum",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6393
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69F2B0",
+      "detour": "HookBig",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6394
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69F370",
+      "detour": "HookBigQ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6395
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69E5F0",
+      "detour": "HookBigNum",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6396
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69E6E0",
+      "detour": "HookBigQNum",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6400
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69DCD0",
+      "detour": "HookClear",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6402
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x69DD30",
+      "detour": "HookClearSmall",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6403
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x485E00",
+      "detour": "HookHighlight",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6404
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?DrawCoordBlip@CRadar@@SAXHE@Z",
+      "callee": "?IsPlayerOnAMission@CTheScripts@@SAEXZ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6413
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Draw3dMarkers@CRadar@@SAXXZ",
+      "callee": "?IsPlayerOnAMission@CTheScripts@@SAEXZ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6415
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x4D5E80",
+      "detour": "HookLoadCutscene",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6421
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x5B1460",
+      "detour": "HookStartCutscene",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6422
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?LoadCutsceneData@CCutsceneMgr@@SAXPEBD@Z",
+      "callee": "?RebuildCutscenePlayer@CClothes@@SAXPEAVCPlayerPed@@H@Z",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6424
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Update_overlay@CCutsceneMgr@@CAXXZ",
+      "callee": "?IsCutsceneSkipButtonBeingPressed@CCutsceneMgr@@SA_NXZ",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6431
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x464790",
+      "detour": "g_origScriptVariable",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6473
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x464790",
+      "detour": "g_origScriptVariable",
+      "file": "src/client/features/story/missions/Missions.cpp",
+      "line": 6482
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?PassTime@CGameLogic@@SAXI@Z",
+      "callee": "?SetGameClock@CClock@@SAXEEE@Z",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 98
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?ResetStuffUponResurrection@CGameLogic@@SAXXZ",
+      "callee": "?PassTime@CGameLogic@@SAXI@Z",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 101
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Update@CGameLogic@@SAXXZ",
+      "callee": "?PassTime@CGameLogic@@SAXI@Z",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 103
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Update@CGameLogic@@SAXXZ",
+      "callee": "?PassTime@CGameLogic@@SAXI@Z",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 105
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?ProcessCommands500To599@CRunningScript@@QEAACH@Z",
+      "callee": "?StoreClock@CClock@@SAXXZ",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 107
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?ProcessCommands500To599@CRunningScript@@QEAACH@Z",
+      "callee": "?RestoreClock@CClock@@SAXXZ",
+      "file": "src/client/features/time-weather/World.cpp",
+      "line": 109
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x6F7550",
+      "detour": "HookCreateMissionTrain",
+      "file": "src/client/features/trains/Trains.cpp",
+      "line": 397
+    },
+    {
+      "kind": "HookFnShift",
+      "target": "0x500710",
+      "detour": "g_origDummyTrainEngine",
+      "file": "src/client/features/trains/Trains.cpp",
+      "line": 398
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x588050",
+      "detour": "HookDrawBlips",
+      "file": "src/client/features/waypoint/Waypoint.cpp",
+      "line": 177
+    },
+    {
+      "kind": "HookFn",
+      "target": "0x405890",
+      "detour": "HookRemovePart",
+      "file": "src/client/features/world-objects/WorldObjects.cpp",
+      "line": 404
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?Update@CGangWars@@SAXXZ",
+      "callee": "?StartOffensiveGangWar@CGangWars@@SAXXZ",
+      "file": "src/client/features/zones/Zones.cpp",
+      "line": 351
+    },
+    {
+      "kind": "RedirectCall",
+      "caller": "?MainWndProc@@YA_JPEAUHWND__@@I_K_J@Z",
+      "callee": "?InitAfterLostFocus@CGame@@SAXXZ",
+      "file": "src/client/shared/ui/input/Input.cpp",
+      "line": 64
+    }
+  ],
+  "testbot_commands": [
+    "add_money",
+    "anim_probe",
+    "anims_close",
+    "anims_menu",
+    "anims_play",
+    "arrow_angle",
+    "audio_probe",
+    "chat",
+    "chat_close",
+    "chat_open",
+    "cheat_match",
+    "connect_menu",
+    "connect_open_games",
+    "connect_tab",
+    "contacts",
+    "coverage",
+    "delete_object",
+    "delete_ped",
+    "delete_vehicle",
+    "enter_driver",
+    "enter_passenger",
+    "explosion",
+    "find_vehicle",
+    "flush_coverage",
+    "give_weapon",
+    "gps_route",
+    "help",
+    "join",
+    "launch_mission",
+    "leave",
+    "load_anyway",
+    "load_cutscene",
+    "load_save",
+    "mission_wait",
+    "new_game",
+    "occupants",
+    "pad_clear",
+    "pad_reset",
+    "pad_set",
+    "ped_info",
+    "ping",
+    "players_gift",
+    "players_give_money",
+    "players_give_weapon",
+    "players_menu",
+    "players_voice",
+    "profile_apply",
+    "profile_capture",
+    "quit",
+    "radio_probe",
+    "radio_type",
+    "save_check",
+    "save_check_dir",
+    "save_slot",
+    "save_snapshot",
+    "screenshot",
+    "script_array_guard",
+    "script_global",
+    "select_weapon",
+    "set_heading",
+    "set_health",
+    "set_skin",
+    "set_vehicle_health",
+    "side_call",
+    "side_call_withdraw",
+    "skins_menu",
+    "skins_toggle",
+    "skins_wear",
+    "skip_prologue",
+    "spawn_object",
+    "spawn_ped",
+    "spawn_pickup",
+    "spawn_pickup_health",
+    "spawn_vehicle",
+    "start_cutscene",
+    "start_script_probe",
+    "state",
+    "tag_get",
+    "tag_send_state",
+    "tag_set",
+    "teleport",
+    "tip_vehicle",
+    "true_area_probe",
+    "try_passenger",
+    "vehicle_info",
+    "warp_passenger",
+    "warp_vehicle"
+  ],
+  "semantic_checks": [
+    "driver_answers",
+    "player_ready",
+    "game_state_idle",
+    "overlay_renderer_ready",
+    "overlay_drawing",
+    "teleport_command",
+    "teleported_near_target",
+    "spawn_vehicle",
+    "warp_vehicle_command",
+    "in_vehicle",
+    "give_weapon",
+    "select_weapon",
+    "screenshot_written",
+    "screenshot_has_rendered_world",
+    "overlay_screenshot_written",
+    "overlay_screenshot_has_rendered_world",
+    "no_crash_log",
+    "host_ready_and_online",
+    "partner_online",
+    "peers_connected",
+    "host_world_flow",
+    "partner_load_anyway",
+    "partner_in_host_world",
+    "both_players_ready_after_teleport",
+    "no_server_disconnect",
+    "partner_load_anyway_after_teleport",
+    "host_spawns_vehicle",
+    "clients_alive_after_vehicle",
+    "final_peers",
+    "no_crash_logs",
+    "host_ready",
+    "renderer_ready",
+    "overlay_draws_frames",
+    "state_has_world_counts",
+    "teleported_home",
+    "world_snapshot_save",
+    "script_array_bounds_guard",
+    "visible_area_guard",
+    "audio_and_vorbis_calls",
+    "pad_walk_moves_player",
+    "set_heading_changes_heading",
+    "set_health_command",
+    "weapon_equipped",
+    "spawn_pickup_command",
+    "pickup_collected_heals",
+    "object_spawned_for_delete",
+    "object_delete_vtable_abi",
+    "find_vehicle_command",
+    "warp_into_vehicle",
+    "vehicle_info",
+    "pad_drive_moves_vehicle",
+    "left_vehicle",
+    "bike_anim_group_probe",
+    "tipped_bike_pickup_entry",
+    "bike_anim_group_preserved",
+    "cheat_key_length_semantics",
+    "emote_menu_started",
+    "emote_smoke_intro_to_main",
+    "emote_smoke_stop_cleanup",
+    "gps_route_found",
+    "gps_route_geometry",
+    "connect_menu_open",
+    "connect_menu_close",
+    "chat_open",
+    "chat_close",
+    "alive_and_ready_final",
+    "partner_sees_host_position",
+    "host_sees_partner_position",
+    "movement_sync",
+    "partner_arrow_heading_sync",
+    "partner_arrow_map_formula",
+    "money_sync_to_partner",
+    "money_gift_transfer",
+    "players_menu_gift_voice",
+    "weapon_gift_transfer",
+    "weapon_gift_second_slot",
+    "weapon_gift_occupied_slot_return",
+    "health_sync",
+    "host_weapon_icon_no_crash",
+    "host_spawn_vehicle_pair",
+    "vehicle_sync_copy",
+    "host_spawn_pickup_pair",
+    "pickup_sync",
+    "chat_partner_to_host",
+    "chat_host_to_partner",
+    "overlay_menu_pair",
+    "partner_screenshot_nonblank",
+    "tag_objects_spawned",
+    "tag_layout_preconditions",
+    "tag_state_sync_layout",
+    "remote_rocket_explosion_fire_abi",
+    "host_tag_state_for_save_transfer",
+    "save_transfer_partner_tag_layout",
+    "pair_still_connected",
+    "initial_join",
+    "leave_command",
+    "partner_left_cleanly",
+    "join_command",
+    "partner_reconnected",
+    "mission_script_started",
+    "mission_script_in_active_list",
+    "mission_script_spawned_car",
+    "mission_script_terminated",
+    "mission_script_deleted_car",
+    "mission_playthrough_no_crash",
+    "skin_applied",
+    "cutscene_load_requested",
+    "cutscene_cj_uses_skin",
+    "cutscene_no_crash",
+    "cutscene_start_requested",
+    "cutscene_running_no_crash",
+    "legacy_ready",
+    "legacy_clean_state",
+    "legacy_heading",
+    "legacy_weapon",
+    "legacy_spawn_ped",
+    "legacy_ped_info",
+    "legacy_spawn_object",
+    "legacy_chat_open",
+    "legacy_chat_close",
+    "legacy_connect_menu",
+    "legacy_save_snapshot",
+    "legacy_save_slot",
+    "legacy_load_save_accepted",
+    "legacy_loaded_playable",
+    "legacy_pad_after_load",
+    "legacy_overlay_screenshot",
+    "legacy_no_crash_logs",
+    "save_world_to_slot",
+    "load_save_accepted",
+    "loaded_world_playable",
+    "loaded_near_saved_position",
+    "pad_moves_after_load",
+    "world_snapshots_after_load",
+    "save_check_script_space_base",
+    "save_semantic_variant_load_accepted",
+    "save_semantic_valid_load",
+    "save_check_rejects_hostile_fields",
+    "profile_capture_valid",
+    "profile_accepts_valid_variant",
+    "profile_rejects_malformed",
+    "profile_state_preserved",
+    "fuzz_kept_running",
+    "legacy_driver_answers",
+    "legacy_game_started",
+    "legacy_clean_street_state",
+    "legacy_teleport",
+    "legacy_pad_walk",
+    "legacy_health_command",
+    "legacy_weapon_commands",
+    "legacy_spawn_pickup",
+    "legacy_pickup_collected",
+    "legacy_spawn_vehicle",
+    "legacy_warp_vehicle",
+    "legacy_drive_vehicle",
+    "legacy_gps_route",
+    "legacy_overlay_menu",
+    "legacy_screenshot_rendered",
+    "legacy_alive_final"
+  ],
+  "save_blocks": [
+    {
+      "index": 0,
+      "name": "simple variables"
+    },
+    {
+      "index": 1,
+      "name": "scripts"
+    },
+    {
+      "index": 2,
+      "name": "pools"
+    },
+    {
+      "index": 3,
+      "name": "garages"
+    },
+    {
+      "index": 4,
+      "name": "game logic"
+    },
+    {
+      "index": 5,
+      "name": "paths"
+    },
+    {
+      "index": 6,
+      "name": "pickups"
+    },
+    {
+      "index": 7,
+      "name": "phone"
+    },
+    {
+      "index": 8,
+      "name": "restarts"
+    },
+    {
+      "index": 9,
+      "name": "radar"
+    },
+    {
+      "index": 10,
+      "name": "zones"
+    },
+    {
+      "index": 11,
+      "name": "gangs"
+    },
+    {
+      "index": 12,
+      "name": "car generators"
+    },
+    {
+      "index": 13,
+      "name": "ped generators"
+    },
+    {
+      "index": 14,
+      "name": "audio objects"
+    },
+    {
+      "index": 15,
+      "name": "player info"
+    },
+    {
+      "index": 16,
+      "name": "stats"
+    },
+    {
+      "index": 17,
+      "name": "set pieces"
+    },
+    {
+      "index": 18,
+      "name": "streaming"
+    },
+    {
+      "index": 19,
+      "name": "ped types"
+    },
+    {
+      "index": 20,
+      "name": "tags"
+    },
+    {
+      "index": 21,
+      "name": "IPLs"
+    },
+    {
+      "index": 22,
+      "name": "shopping"
+    },
+    {
+      "index": 23,
+      "name": "gang wars"
+    },
+    {
+      "index": 24,
+      "name": "stunt jumps"
+    },
+    {
+      "index": 25,
+      "name": "entry exits"
+    },
+    {
+      "index": 26,
+      "name": "radio"
+    },
+    {
+      "index": 27,
+      "name": "3D markers"
+    }
+  ],
+  "coverage": {
+    "testbot_commands_without_test_mention": [],
+    "reviewed_helper_commands": {
+      "anims_close": "test-only animation menu close (menu Play path tested by anims_menu/anims_play)",
+      "connect_open_games": "test-only connect menu page probe (open/close covered)",
+      "connect_tab": "test-only connect menu tab probe (open/close covered)",
+      "contacts": "host contact-marker probe used by mission campaigns",
+      "enter_passenger": "script passenger-entry test helper (tip-bike/driver path in feature-host)",
+      "help": "TestBot command listing",
+      "launch_mission": "mission test helper (probe script path covered by mission-playthrough)",
+      "mission_wait": "mission marker-wait helper used by mission campaigns",
+      "new_game": "TestBot new-game helper (smoke-host starts a new game)",
+      "occupants": "TestBot vehicle occupant probe",
+      "quit": "terminates the test client",
+      "radio_probe": "radio state probe (audio_probe covered in feature-host)",
+      "radio_type": "radio retune test helper",
+      "save_check_dir": "bulk save_format mutation validator (save_check covered in save-load; sweep run manually)",
+      "script_global": "script VM global test helper used by campaigns",
+      "side_call": "side-activity call UI helper used by side-activity campaigns",
+      "side_call_withdraw": "side-activity withdraw UI helper used by side-activity campaigns",
+      "skins_menu": "test-only skin menu selection probe",
+      "skins_toggle": "test-only skin menu toggle probe",
+      "skins_wear": "test-only skin wear probe (set_skin/cutscene-skin covers model apply)",
+      "spawn_pickup": "test helper for generic pickup spawn (spawn_pickup_health covered in feature-host)",
+      "try_passenger": "vehicle passenger attempt helper",
+      "warp_passenger": "teleport shortcut for passenger setup only; passenger entry path covered by enter_passenger/try_passenger campaign"
+    },
+    "protocol_messages_named_in_testrun": [
+      "C_PROFILE_SAVE",
+      "S_PROFILE"
+    ],
+    "structural_gaps": [],
+    "errors": []
+  }
+}

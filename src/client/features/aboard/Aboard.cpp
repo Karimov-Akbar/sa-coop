@@ -54,7 +54,8 @@ bool CutsceneOn() { return Ref<uint8_t>(0xB5F851) != 0; }  // CCutsceneMgr::ms_r
 // bank does not tilt the view) at the eyes over his place, and the mouse or the right stick turn the look about the
 // aircraft as the game's first-person aims turn (CCam::Process_Rocket, 0x511B50).
 constexpr uint16_t kModeAttachCam = 47;
-constexpr uintptr_t kCamLookAt = 0xB6F96C, kCamAttached = 0xB6F984;  // CCamera::m_vecAttachedCamLookAt, m_pAttachedEntity
+inline uintptr_t kCamLookAt() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_vecAttachedCamLookAt", 0x944); }  // CCamera::m_vecAttachedCamLookAt
+inline uintptr_t kCamAttached() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "pAttachedEntity", 0x95C); }  // CCamera::pAttachedEntity
 struct Cabin {
     bool on = false;
     float yaw = 0, pitch = 0;  // about the aircraft, 0 ahead; yaw to the right, pitch up
@@ -78,7 +79,7 @@ void CabinOn(int vehicle, const CVector& seat) {
 // from the lap wherever he faced; in an aircraft always (no gun there). What it was before comes back (a script may hold
 // it too).
 constexpr uint16_t kModeCamOnAString = 18, kModeHeliCannon = 45, kModeAimAttached = 65;
-constexpr uintptr_t kCamTarget = addr::TheCamera + 0x958;  // CCamera::m_pTargetEntity (CCamera::TakeControl, 0x50C85F)
+inline uintptr_t kCamTarget() { return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "pTargetEntity", 0x958); }  // CCamera::m_pTargetEntity (CCamera::TakeControl, 0x50C85F)
 enum class View : uint8_t { Behind, Own };
 View g_view = View::Behind;  // the player's choice, kept from ride to ride
 bool g_behind = false;       // our follow camera on the vehicle is asked for
@@ -94,7 +95,7 @@ void HoldFire(bool hold) {
 void ViewOff(CVehicle* v) {
     bool cabin = std::exchange(g_cabin.on, false), behind = std::exchange(g_behind, false);
     uint16_t mode = cam::Mode();
-    CEntity* target = Ref<CEntity*>(kCamTarget);  // a reference: null once the vehicle is gone
+    CEntity* target = Ref<CEntity*>(kCamTarget());  // a reference: null once the vehicle is gone
     // RESTORE_CAMERA_JUMPCUT, ours only: a cutscene holds the camera and gives it back itself, and a camera another took
     // since (a scene's on another car) is that one's. No vehicle: the session's end, its copy about to go
     if (!CutsceneOn() && ((cabin && mode == kModeAttachCam) ||
@@ -104,22 +105,22 @@ void ViewOff(CVehicle* v) {
 
 void CabinLook(CPlayerPed* me, CVehicle* v) {
     // another took the camera (a cutscene, a scene of the host's mission): it stays that one's
-    if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached) != v) return;
+    if (!g_cabin.on || cam::Mode() != kModeAttachCam || Ref<CVehicle*>(kCamAttached()) != v) return;
     const float fov = 70.0f / 80.0f;  // MODE_ATTACHCAM's own field of view (Process_AttachedCam)
-    float mx = Ref<float>(0xB73418 + 0x0C), my = Ref<float>(0xB73418 + 0x10);  // CPad::NewMouseControllerState: this frame's move
+    float mx = Ref<float>(game::ResolveKey(0xB73418) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C)), my = Ref<float>(game::ResolveKey(0xB73418) + GAME_FIELD_OFFSET("CMouseControllerState", "m_AmountMoved", 0x0C) + game::kVecY);  // CPad::NewMouseControllerState: this frame's move
     if (mx != 0.0f || my != 0.0f) {
         g_cabin.yaw += 3.0f * mx * fov * Ref<float>(0xB6EC1C);    // CCamera::m_fMouseAccelHorzntl
         g_cabin.pitch += 4.0f * my * fov * Ref<float>(0xB6EC18);  // m_fMouseAccelVertical
     } else {
         CPad* pad = GetPad(0);
-        float lr = CallMethod<0x540BD0, int16_t>(pad, (CPed*)me), ud = CallMethod<0x540CC0, int16_t>(pad, (CPed*)me);  // LookAround*
+        float lr = CallMethod<0x540BD0, int16_t>(pad), ud = CallMethod<0x540CC0, int16_t>(pad);  // LookAround*
         g_cabin.yaw += (lr < 0.0f ? -1.0f : 1.0f) * lr * lr / 10000.0f * fov / 17.5f * TimeStep();
         g_cabin.pitch += (ud < 0.0f ? -1.0f : 1.0f) * ud * ud / 22500.0f * fov / 14.0f * TimeStep();
     }
     g_cabin.yaw = std::remainder(g_cabin.yaw, 6.2831853f);
     g_cabin.pitch = std::clamp(g_cabin.pitch, -1.3f, 1.3f);
     float c = std::cos(g_cabin.pitch);
-    Ref<CVector>(kCamLookAt) = g_cabin.eyes + CVector{std::sin(g_cabin.yaw) * c, std::cos(g_cabin.yaw) * c, std::sin(g_cabin.pitch)} * 5.0f;
+    Ref<CVector>(kCamLookAt()) = g_cabin.eyes + CVector{std::sin(g_cabin.yaw) * c, std::cos(g_cabin.yaw) * c, std::sin(g_cabin.pitch)} * 5.0f;
 }
 
 bool FreeSeat(CVehicle* v) {
@@ -135,7 +136,7 @@ bool FreeSeat(CVehicle* v) {
 // the partner's screenshot in the Shamal: the pilot's shoulders and arms from within)
 CVector DriverSeat(CVehicle* v) {
     void* info = ModelInfoOf(v->ModelIndex());
-    auto* parts = info ? Field<const uint8_t*>(info, 0x5C) : nullptr;
+    auto* parts = info ? Field<const uint8_t*>(info, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;
     if (!parts) return {};
     CVector seat = *(const CVector*)(parts + (Boat(v) ? 0 : 4) * 12);
     if (!Boat(v)) seat.x = -seat.x;
@@ -164,7 +165,7 @@ CVector SpotOn(CVehicle* v) {
     o.y -= 0.6f;
     o.z = seat.z + 0.8f;  // no deck found: about standing at the seat
     CVector at = m->pos + m->right * o.x + m->forward * o.y;
-    CVector from = at + m->up * (Field<float>(col, 0x14) + 1.0f), to = at + m->up * Field<float>(col, 0x08);
+    CVector from = at + m->up * (Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + game::kVecZ) + 1.0f), to = at + m->up * Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + game::kVecZ);
     uint8_t cp[0x2C] = {};  // CColPoint: m_vecPoint first
     CEntity* hit = nullptr;
     // CWorld::ProcessLineOfSight: the vehicles alone
@@ -257,9 +258,9 @@ void Seat(CPlayerPed* me, int vehicle, bool sit) {
     g_ride.seated = sit;
     g_ride.at = sit ? g_ride.sit : g_ride.rise;
     uint8_t side = sit ? g_ride.side : 0;
-    Field<CVector>(me, 0x76C) = g_ride.at;
-    Field<uint16_t>(me, 0x778) = side;
-    Field<float>(me, 0x77C) = sit ? 0.0f : 6.2831853f;
+    Field<CVector>(me, GAME_FIELD_OFFSET("CPed", "m_vecAttachOffset", 0x76C)) = g_ride.at;
+    Field<uint16_t>(me, GAME_FIELD_OFFSET("CPed", "m_nAttachLookDirn", 0x778)) = side;
+    Field<float>(me, GAME_FIELD_OFFSET("CPed", "m_fAttachHeadingLimit", 0x77C)) = sit ? 0.0f : 6.2831853f;
     ShareAboard(true, vehicle, g_ride.at.x, g_ride.at.y, g_ride.at.z, side, sit ? 0.0f : 360.0f, g_ride.weapon, g_ride.hidden,
                 sit ? g_ride.pose : 0);
     LOGI("Aboard: %s", sit ? "seated" : "stands up by the seat");
@@ -280,7 +281,7 @@ void Unseen(CPlayerPed* me, bool unseen) {
 // counts both, so he aims and fires as before; the detach clears either (CPlayerPed::ClearWeaponTarget). His free aim
 // comes back as it was when he is off.
 void AimOverShoulder(CPlayerPed* me, bool on) {
-    uint32_t& flags = Field<uint32_t>(me->PlayerData(), 0x34);  // CPlayerPedData flags: bit 3 m_bFreeAiming
+    uint32_t& flags = Field<uint32_t>(me->PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_bFreeAiming", 0x34));  // CPlayerPedData flags: bit 3 m_bFreeAiming
     if (on) {
         if (cam::WeaponMode() == kModeHeliCannon) cam::WeaponMode() = kModeAimAttached;
         if (g_ride.freeAimWas < 0) g_ride.freeAimWas = (flags >> 3) & 1;
@@ -305,8 +306,8 @@ void FaceSeat(CPlayerPed* me, CVehicle* v) {
 void ApplyView(CPlayerPed* me, CVehicle* v, int vehicle) {
     if (!g_ride.air) AimOverShoulder(me, true);
     uint16_t mode = cam::Mode();
-    bool behind = mode == kModeCamOnAString && Ref<CEntity*>(kCamTarget) == (CEntity*)v;
-    bool cabin = mode == kModeAttachCam && Ref<CVehicle*>(kCamAttached) == v;
+    bool behind = mode == kModeCamOnAString && Ref<CEntity*>(kCamTarget()) == (CEntity*)v;
+    bool cabin = mode == kModeAttachCam && Ref<CVehicle*>(kCamAttached()) == v;
     bool own = mode == kModeHeliCannon || mode == kModeAimAttached;  // the game's camera of one tied on: nobody else's over it now
     if (g_view == View::Behind) {
         if ((own || cabin) && NowMs() - g_behindMs > 1000) {  // asked once a second at most: a cinematic camera refuses it
@@ -364,7 +365,7 @@ void StandForOff(CPlayerPed* me) {
     AimOverShoulder(me, false);
     HoldSeat(me, 0);
     if (!g_ride.seated || !me->AttachedTo()) return;
-    Field<CVector>(me, 0x76C) = g_ride.rise;
+    Field<CVector>(me, GAME_FIELD_OFFSET("CPed", "m_vecAttachOffset", 0x76C)) = g_ride.rise;
     CallMethod<0x5DFDF0>(me);  // CPed::PositionAttachedPed: there now
     g_ride.seated = false;
 }
@@ -384,7 +385,7 @@ void Off(CPlayerPed* me, CVehicle* v) {
     if (v && alive && Aircraft(v)) {  // out of the cabin beside it, not inside its body
         CMatrix* m = v->Matrix();
         void* col = CallMethod<0x535300, void*>(v);
-        CVector p = v->GetPosition() + (m ? m->right * ((col ? Field<float>(col, 0x0C) : 3.0f) + 1.5f) : CVector{});
+        CVector p = v->GetPosition() + (m ? m->right * ((col ? Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C)) : 3.0f) + 1.5f) : CVector{});
         Cmd(0x00A1).I(h).F(p.x).F(p.y).F(p.z).Run();  // SET_CHAR_COORDINATES
     }
     ShareAboard(false, -1, 0.0f, 0.0f, 0.0f, 0, 0.0f, 0, g_ride.hidden, 0);
@@ -476,8 +477,8 @@ bool StandOn() {
     if (!Net().Online() || g_ride.on || !me || me->InVehicle() || me->AttachedTo() || me->Health() <= 0.0f ||
         GetPad(0)->DisablePlayerControls || CutsceneOn() || !(me->PedFlags() & 1))  // bIsStanding
         return false;
-    CEntity* under = Field<CEntity*>(me, 0x584);  // CPed::m_pContactEntity
-    if (!under || !under->IsVehicle()) under = Field<CEntity*>(me, 0x568);  // CPed::m_standingOnEntity
+    CEntity* under = Field<CEntity*>(me, GAME_FIELD_OFFSET("CPed", "m_pEntityStandingOn", 0x584));  // CPed::m_pContactEntity
+    if (!under || !under->IsVehicle()) under = Field<CEntity*>(me, GAME_FIELD_OFFSET("CPed", "m_pGroundPhysical", 0x568));  // CPed::m_standingOnEntity
     if (!under || !under->IsVehicle()) return false;
     auto* v = (CVehicle*)under;
     // A pickup's bed only (07.12): Bobcat, Walton, Sandking, Sadler, Yosemite, Picador and the wrecked Sadler. Their beds
@@ -490,7 +491,7 @@ bool StandOn() {
     if (!nv || !m || !col) return false;
     CVector d = me->GetPosition() - m->pos;  // where he stands, in its axes
     CVector o{d.Dot(m->right), d.Dot(m->forward), d.Dot(m->up)};
-    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, 0x14) - 0.35f) return false;  // his feet; CColModel's box top
+    if (o.y >= 0.0f || o.z - 1.0f > Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C) + game::kVecZ) - 0.35f) return false;  // his feet; CColModel's box top
     int gun = me->ActiveWeapon().type;
     int weapon = gun >= 22 && gun <= 34 ? gun : 0;  // the pistols to the rifles, as on a boat
     int h = GetPedRef(me);

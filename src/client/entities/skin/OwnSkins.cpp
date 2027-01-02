@@ -45,7 +45,7 @@ constexpr int kBones[] = {1, 2, 3, 4, 5, 8, 21, 22, 23, 24, 31, 32, 33, 34, 41, 
 struct Own {
     int model = -1;           // its number here, kept once given
     int txd = -1;             // its CTxdStore slot, kept once made
-    uint8_t* info = nullptr;  // its CPedModelInfo (0x44 bytes)
+    uint8_t* info = nullptr;  // its CPedModelInfo (0x44 bytes on 32-bit, 0x60 on x86-64)
     bool loaded = false;
     std::string failed;       // why it did not load: not tried again until the folder is read anew
 };
@@ -75,7 +75,7 @@ std::wstring PathOf(const std::string& key) {
 }
 std::string NameOf(const std::string& key) { return key.substr(key.find('/') + 1); }  // npos + 1: all of it
 
-void*& InfoSlot(int model) { return Ref<void*>(ModelInfoTable() + (uintptr_t)model * 4); }
+void*& InfoSlot(int model) { return Ref<void*>(ModelInfoTable() + (uintptr_t)model * sizeof(void*)); }
 
 
 std::string Lower(std::wstring w) {
@@ -157,8 +157,8 @@ void Scan() {
 
 bool FreeNumber(int m) {
     const uint8_t* si = StreamingInfoOf(m);
-    if (InfoSlot(m) || !si || Field<int16_t>(si, 0) != -1 || Field<int16_t>(si, 2) != -1 || si[6] || Field<uint32_t>(si, 0x0C) ||
-        si[0x10])
+    if (InfoSlot(m) || !si || Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1 || Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02)) != -1 || Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_flags", 0x06)) || Field<uint32_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_cdSize", 0x0C)) ||
+        Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)))
         return false;
     for (auto& [name, o] : g_own)
         if (o.model == m) return false;
@@ -187,9 +187,9 @@ int FreeModel() {
 }
 
 bool TxdRoom() {
-    auto* pool = Ref<uint8_t*>(0xC8800C);  // CTxdStore::ms_pTxdPool: New() of a full one gives null, AddTxdSlot writes to it
-    auto* flags = pool ? Field<uint8_t*>(pool, 4) : nullptr;
-    int n = pool ? Field<int32_t>(pool, 8) : 0;
+    auto* pool = Ref<CPoolHeader*>(0xC8800C);  // CTxdStore::ms_pTxdPool: New() of a full one gives null, AddTxdSlot writes to it
+    auto* flags = pool ? pool->byteMap : nullptr;
+    int n = pool ? pool->size : 0;
     for (int i = 0; flags && i < n; ++i)
         if (flags[i] & 0x80) return true;
     return false;
@@ -236,8 +236,39 @@ std::string ChunkTrouble(const std::vector<uint8_t>& b) {
     return whole ? trouble : "broken";
 }
 
+#ifdef _WIN64
+// Inlined in sa_modern (RpAnimBlendClump.cpp / Streaming.cpp); use the emitted RenderWare helpers and layouts.
+bool IsClumpSkinnedCompat(void* clump) {
+    static const auto getFirst = reinterpret_cast<void*(__cdecl*)(void*)>(
+        game::binding::Symbol("?GetFirstAtomic@@YAPEAURpAtomic@@PEAURpClump@@@Z"));
+    static const auto getSkin = reinterpret_cast<void*(__cdecl*)(void*)>(
+        game::binding::Symbol("RpSkinGeometryGetSkin"));
+    if (!clump || !getFirst || !getSkin) return false;
+    void* atomic = getFirst(clump);
+    if (!atomic) return false;
+    void* geometry = Field<void*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18));
+    return geometry && getSkin(geometry) != nullptr;
+}
+void RemoveFromListCompat(void* info) {
+    static const uintptr_t baseSlot = game::binding::Symbol("?ms_pArrayBase@CStreamingInfo@@0PEAV1@EA");
+    uintptr_t base = baseSlot ? Ref<uintptr_t>(baseSlot) : 0;
+    if (!info || !base) return;
+    int stride = GAME_CLASS_SIZE("CStreamingInfo", 0x14);
+    int next = (int16_t)Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00));
+    int prev = (int16_t)Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02));
+    if (next >= 0 && next < 0x7FFF) Field<int16_t>((void*)(base + (uintptr_t)next * stride), GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02)) = (int16_t)prev;
+    if (prev >= 0 && prev < 0x7FFF) Field<int16_t>((void*)(base + (uintptr_t)prev * stride), GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) = (int16_t)next;
+    Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) = -1;
+    Field<int16_t>(info, GAME_FIELD_OFFSET("CStreamingInfo", "m_prevIndex", 0x02)) = -1;
+}
+#endif
+
 std::string WhatIsWrong(void* clump) {
+#ifdef _WIN64
+    if (!IsClumpSkinnedCompat(clump)) return "no skin";
+#else
     if (!Call<0x4C4DC0, bool>(clump)) return "no skin";  // IsClumpSkinned
+#endif
     void* hier = Call<0x734B10, void*>(clump);           // GetAnimHierarchyFromClump
     if (!hier) return "no bones";
     for (int b : kBones)
@@ -265,7 +296,14 @@ bool ReadTxd(std::vector<uint8_t>& bytes, int txd) {
 }
 
 // a CPedModelInfo of the game's own class: copied whole, a mod's bigger class would be read past its end
-bool PedInfoToCopy(int model) { return IsPedModel(model) && Field<uintptr_t>(InfoSlot(model), 0) == 0x85BDC0; }
+bool PedInfoToCopy(int model) {
+#ifdef _WIN64
+    static const uintptr_t vtable = game::binding::Symbol("??_7CPedModelInfo@@6B@");
+    return IsPedModel(model) && vtable && Field<uintptr_t>(InfoSlot(model), 0) == vtable;
+#else
+    return IsPedModel(model) && Field<uintptr_t>(InfoSlot(model), 0) == 0x85BDC0;
+#endif
+}
 
 int PedTypeOf(const std::string& name) {  // CPedType::FindPedType's names but the players'
     static const char* const kTypes[] = {"CIVMALE", "CIVFEMALE", "COP",     "GANG1",    "GANG2", "GANG3",      "GANG4",
@@ -283,19 +321,19 @@ void Define(uint8_t* info, const std::string& name) {
     auto it = g_defs.find(name);
     if (it == g_defs.end()) return;
     const Def& d = it->second;
-    if (int type = PedTypeOf(d.type); type >= 0) Field<int32_t>(info, 0x28) = type;  // m_nPedType
+    if (int type = PedTypeOf(d.type); type >= 0) Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_defaultPedType", 0x28)) = type;  // m_nPedType
     int walk = WalkGroupByName(d.walk.c_str());
-    if (PedWalkGroup(walk)) Field<int32_t>(info, 0x24) = walk;  // m_nAnimType
+    if (PedWalkGroup(walk)) Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_motionAnimGroup", 0x24)) = walk;  // m_nAnimType
     int16_t audio = Call<0x4E3C60, int16_t>(d.voiceType.c_str());  // CAEPedSpeechAudioEntity::GetAudioPedType: -1 for none
     // GEN, EMG, GANG, GFD: not the player's, nor a special one's (found by the model's key)
     bool typed = audio == 0 || audio == 1 || audio == 3 || audio == 4;
     int16_t lo = typed ? Call<0x4E3CD0, int16_t>(d.voiceMin.c_str(), (int)audio) : (int16_t)-1;  // GetVoice
     int16_t hi = lo >= 0 ? Call<0x4E3CD0, int16_t>(d.voiceMax.c_str(), (int)audio) : (int16_t)-1;
     if (hi >= 0) {  // max below min: IncrementVoice keeps to min
-        Field<int16_t>(info, 0x3C) = audio;  // m_nPedAudioType
-        Field<int16_t>(info, 0x3E) = lo;     // m_nVoiceMin
-        Field<int16_t>(info, 0x40) = hi;     // m_nVoiceMax
-        Field<int16_t>(info, 0x42) = lo;     // m_nVoiceId
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_AudioPedType", 0x3C)) = audio;  // m_nPedAudioType
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_FirstVoice", 0x3E)) = lo;     // m_nVoiceMin
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_LastVoice", 0x40)) = hi;     // m_nVoiceMax
+        Field<int16_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_NextVoice", 0x42)) = lo;     // m_nVoiceId
     }
     LOGI("Own skin %s as its line says: %s, walk %s%s, voice %s%s", name.c_str(), d.type.c_str(), d.walk.c_str(),
          PedWalkGroup(walk) ? "" : " (not one of ped.ifp's: the copied ped's)", d.voiceMin.c_str(),
@@ -340,19 +378,21 @@ bool Load(const std::string& name, Own& o, std::string& why) {
         LOGW("Own skin %s: not a person's (%s)", name.c_str(), wrong.c_str());
         return why = TR("Это не скин персонажа.", "This is not a character skin."), false;
     }
-    if (!o.info) o.info = new uint8_t[0x44];
-    memcpy(o.info, InfoSlot(from), 0x44);
-    Field<uint32_t>(o.info, 0x04) = Call<0x53CF30, uint32_t>(("coop_" + name).c_str());  // m_nKey: not found by the game's names
-    Field<uint16_t>(o.info, 0x08) = 1;   // m_nRefCount: ours, while it is loaded
-    Field<int16_t>(o.info, 0x0A) = (int16_t)o.txd;
-    Field<uint8_t>(o.info, 0x0D) = 0;    // m_n2dfxCount
-    Field<void*>(o.info, 0x1C) = nullptr;  // m_pRwObject
-    Field<int32_t>(o.info, 0x20) = -1;   // m_nAnimFileIndex
-    Field<void*>(o.info, 0x34) = nullptr;  // m_pHitColModel
+    const int infoSize = GAME_CLASS_SIZE("CPedModelInfo", 0x44);
+    if (!o.info) o.info = new uint8_t[infoSize];
+    memset(o.info, 0, infoSize);
+    memcpy(o.info, InfoSlot(from), infoSize);
+    Field<uint32_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_hashKey", 0x04)) = Call<0x53CF30, uint32_t>(("coop_" + name).c_str());  // m_nKey: not found by the game's names
+    Field<uint16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_numRefs", 0x08)) = 1;   // m_nRefCount: ours, while it is loaded
+    Field<int16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) = (int16_t)o.txd;
+    Field<uint8_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_num2dEffects", 0x0D)) = 0;    // m_n2dfxCount
+    Field<void*>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pRwObject", 0x1C)) = nullptr;  // m_pRwObject
+    Field<int32_t>(o.info, GAME_FIELD_OFFSET("CClumpModelInfo", "m_animFileIndex", 0x20)) = -1;   // m_nAnimFileIndex
+    Field<void*>(o.info, GAME_FIELD_OFFSET("CPedModelInfo", "m_pHitColModel", 0x34)) = nullptr;  // m_pHitColModel
     Define(o.info, name);
     CallMethod<0x4C7340>(o.info, clump);   // CPedModelInfo::SetClump
     InfoSlot(o.model) = o.info;
-    StreamingInfoOf(o.model)[0x10] = 1;  // LOADSTATE_LOADED
+    Field<uint8_t>(StreamingInfoOf(o.model), GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)) = 1;  // LOADSTATE_LOADED
     o.loaded = true;
     LOGI("Own skin %s loaded as model %d (txd %d, like model %d)", name.c_str(), o.model, o.txd, from);
     return true;
@@ -362,9 +402,14 @@ void Unload(const std::string& name, Own& o) {
     uint8_t* si = StreamingInfoOf(o.model);
     // a SetModelIsDeletable of its number puts it into the loaded list, where RemoveLeastUsedModel would read the model info
     // this takes out of the table
-    if (Field<int16_t>(si, 0) != -1) CallMethod<0x4074E0>(si);  // CStreamingInfo::RemoveFromList
+#ifdef _WIN64
+    if (Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1) RemoveFromListCompat(si);
+#else
+    if (Field<int16_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_nextIndex", 0x00)) != -1) CallMethod<0x4074E0>(si);  // CStreamingInfo::RemoveFromList
+#endif
     CallVirtual<8>(o.info);  // CPedModelInfo::DeleteRwObject: the clump, its txd reference, its hit model
-    si[6] = 0, si[0x10] = 0;  // no flags, not loaded
+    Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_flags", 0x06)) = 0;
+    Field<uint8_t>(si, GAME_FIELD_OFFSET("CStreamingInfo", "m_status", 0x10)) = 0;  // no flags, not loaded
     InfoSlot(o.model) = nullptr;
     Call<0x731E90>(o.txd);   // CTxdStore::RemoveTxd: a texture something still holds stays
     o.loaded = false;
@@ -434,7 +479,7 @@ int StandardModel(const std::string& key) {
 
 void LetUnusedGo(const std::string& keep, const std::string& shown) {
     for (auto& [name, o] : g_own)
-        if (o.loaded && name != keep && name != shown && Field<uint16_t>(o.info, 0x08) == 1 && ModelLoadState(o.model) == 1)
+        if (o.loaded && name != keep && name != shown && Field<uint16_t>(o.info, GAME_FIELD_OFFSET("CBaseModelInfo", "m_numRefs", 0x08)) == 1 && ModelLoadState(o.model) == 1)
             Unload(name, o);
 }
 
@@ -446,7 +491,7 @@ void LetAllGo() {
             // CGame::Shutdown has freed the pools by now (CPools::ShutDown), the CColModel pool among them: deleting the
             // hit model there read freed memory (~CColModel at gta_sa.exe+F703, a crash statistic of 30.11: about 60
             // players a week closing a game with an own skin loaded, since 0.3.4). The process ends: it is left as it is.
-            Field<void*>(o.info, 0x34) = nullptr;  // CPedModelInfo::m_pHitColModel
+            Field<void*>(o.info, GAME_FIELD_OFFSET("CPedModelInfo", "m_pHitColModel", 0x34)) = nullptr;  // CPedModelInfo::m_pHitColModel
             Unload(name, o);
         }
 }

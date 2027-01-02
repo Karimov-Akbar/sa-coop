@@ -40,11 +40,11 @@ using namespace game;
 using game::script::Cmd;
 
 using CommandHandlerFn = int8_t(__thiscall*)(void*, int);
-constexpr uintptr_t kScriptParams = 0xA43C78;  // CTheScripts::ScriptParams: what the command just read
+inline int32_t* ScriptParamsPtr() { return game::ScriptParams(); }  // CTheScripts::ScriptParams: what the command just read
 constexpr uintptr_t kMissionBlock = 0xA7A6A0;  // a mission's code runs here (LOAD_AND_LAUNCH_MISSION_INTERNAL)
 int32_t& Actor() { return Ref<int32_t>(addr::ScriptSpace + 12); }  // $PLAYER_ACTOR
-const int32_t* Params() { return (const int32_t*)kScriptParams; }
-bool Named(void* script, const char* name) { return !_strnicmp(Field<char[8]>(script, 0x08), name, 8); }
+const int32_t* Params() { return (const int32_t*)ScriptParamsPtr(); }
+bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 
 // A line of a mission, by its offsets in main.scm (the mission's own and the line's, as tools/re/scm_disasm.py prints them).
 // until: from a yes of another player on, the script's lines up to there go for that player. written: the line as it
@@ -118,10 +118,10 @@ void DeconTurn(void* script) {
 // The answer of the command at ip for that person, as it stands (NOT off) or as written (NOT on): its handler again
 bool g_asking = false;
 bool Ask(void* script, void* handler, int command, const uint8_t* ip, int32_t who, bool written) {
-    uint8_t*& cur = Field<uint8_t*>(script, 0x14);     // CRunningScript::m_pCurrentIP
-    uint8_t& cond = Field<uint8_t>(script, 0xC5);      // m_CondResult
-    uint16_t& andOr = Field<uint16_t>(script, 0xD0);   // m_AndOrState
-    uint8_t& notFlag = Field<uint8_t>(script, 0xD2);   // m_NotFlag
+    uint8_t*& cur = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));     // CRunningScript::m_pCurrentIP
+    uint8_t& cond = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5));      // m_CondResult
+    uint16_t& andOr = Field<uint16_t>(script, GAME_FIELD_OFFSET("CRunningScript", "AndOrState", 0xD0));   // m_AndOrState
+    uint8_t& notFlag = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "NotForLatestExpression", 0xD2));   // m_NotFlag
     uint8_t* after = cur;
     uint8_t c = cond, n = notFlag;
     uint16_t a = andOr;
@@ -174,7 +174,7 @@ void SendAim() {
     uint16_t now = 0;
     if (CPlayerPed* me = HostMissionRecent(0) ? FindPlayerPed(0) : nullptr) {
         CEntity* target = me->TargetedObject();
-        CPed* ped = target && target->IsPed() ? (CPed*)target : Field<CPed*>(me, 0x79C);
+        CPed* ped = target && target->IsPed() ? (CPed*)target : Field<CPed*>(me, GAME_FIELD_OFFSET("CPlayerPed", "m_pMouseLockOnRecruitPed", 0x79C));
         if (NetPed* np = ped ? Peds::Instance().Find(ped) : nullptr) now = np->netId;
     }
     const CPad* pad = GetPad(0);
@@ -198,7 +198,7 @@ void HostThrow(const CVector& from, const CVector& to, float power) {
     void* mission = RunningMission();
     CPlayerPed* me = FindPlayerPed(0);
     if (!mission || !Named(mission, "ryder3") || !me->AttachedTo() || !std::isfinite(power)) return;
-    auto* locals = (int32_t*)0xA48960;  // CTheScripts::LocalVariablesForCurrentMission
+    auto* locals = reinterpret_cast<int32_t*>(game::ResolveKey(0xA48960));  // CTheScripts::LocalVariablesForCurrentMission
     int i = locals[109];
     if (i < 0 || i > 9) return;
     if (GetObject(locals[110 + i])) Cmd(0x0108).I(locals[110 + i]).Run();  // DELETE_OBJECT
@@ -265,7 +265,7 @@ void ApplyEnv(uint8_t kind, int32_t a, int32_t b) {
 // (0.01-0.9 of the whole, the field gta-reversed calls m_fSegmentLength: GET_ROPE_HEIGHT_FOR_OBJECT reads it), +0x325
 // the type, +0x326 frames before it picks up again.
 constexpr uintptr_t kRopes = 0xB768B8;
-uintptr_t RopeAt(int i) { return kRopes + (uintptr_t)i * 0x328; }
+uintptr_t RopeAt(int i) { return game::ResolveKey(kRopes) + (uintptr_t)i * GAME_CLASS_SIZE("CRope", 0x328); }
 constexpr int32_t kRopeVehicle = 1 << 16;  // ENV_ROPE's a: u16 the holder's net id, this bit for a vehicle, the type in bits 20-22
 constexpr uint16_t kNothing = 0xFFFF;
 struct RopeSeen {
@@ -294,11 +294,20 @@ std::map<int32_t, Unwanted> g_winchLetGo;  // owner: a car another game asked ou
 
 uintptr_t RopeOf(CEntity* holder) {
     for (int i = 0; holder && i < 8; ++i)
-        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + 0x325) && Ref<CEntity*>(rope + 0x310) == holder) return rope;
+        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "RopeType", 0x325)) && Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310)) == holder) return rope;
     return 0;
 }
 void LetGo(uintptr_t rope) {  // CRope::ReleasePickedUpObject: it turns its hook's collision back on unchecked
-    if (Ref<void*>(rope + 0x318) && Ref<void*>(rope + 0x314)) CallMethod<0x556030>((void*)rope);
+    if (Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318)) && Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchHookObject", 0x314))) CallMethod<0x556030>((void*)rope);
+}
+void PickUpObjectCompat(uintptr_t rope, CEntity* obj) {  // CRope::PickUpObject: inlined in sa_modern
+    void*& carried = Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318));
+    if (carried == obj) return;
+    if (carried) LetGo(rope);
+    carried = obj;
+    CallMethod<0x571B70>(obj, (CEntity**)&carried);  // CEntity::RegisterReference
+    if (void* hook = Ref<void*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchHookObject", 0x314)))
+        Field<uint32_t>(hook, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) &= ~1u;  // hook's collision off
 }
 NetVehicle* Holder(int32_t key) {
     NetVehicle* nv = (key & kRopeVehicle) ? Vehicles::Instance().Find((uint16_t)(key & 0xFFFF)) : nullptr;
@@ -311,14 +320,15 @@ NetVehicle* Holder(int32_t key) {
 using RopeUpdateFn = void(__fastcall*)(void*, void*);
 RopeUpdateFn g_origRopeUpdate = nullptr;
 void __fastcall HookRopeUpdate(void* rope, void* edx) {
-    auto* holder = Ref<CEntity*>((uintptr_t)rope + 0x310);
+    auto* holder = Ref<CEntity*>((uintptr_t)rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310));
     NetVehicle* nv = Net().Online() && holder && holder->IsVehicle() ? Vehicles::Instance().Find((CVehicle*)holder) : nullptr;
     if (!nv || !Vehicles::Instance().IsMirror(*nv)) return g_origRopeUpdate(rope, edx);
     uint8_t keys[3];
-    memcpy(keys, (void*)0xA44494, 3);
-    memset((void*)0xA44494, 0, 3);
+    auto* craneKeys = reinterpret_cast<uint8_t*>(game::ResolveKey(0xA44494));
+    memcpy(keys, craneKeys, 3);
+    memset(craneKeys, 0, 3);
     g_origRopeUpdate(rope, edx);
-    memcpy((void*)0xA44494, keys, 3);
+    memcpy(craneKeys, keys, 3);
 }
 
 // Every frame: our ropes say their lengths (a crane's only from the host, a helicopter's from its owner, and the host also
@@ -329,8 +339,8 @@ void SendRopes() {
     if (say) sentMs = NowMs();
     for (int i = 0; i < 8; ++i) {
         uintptr_t rope = RopeAt(i);
-        uint8_t type = Ref<uint8_t>(rope + 0x325);
-        auto* holder = Ref<CEntity*>(rope + 0x310);
+        uint8_t type = Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "RopeType", 0x325));
+        auto* holder = Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310));
         if (!type || type > 7 || !holder) continue;  // free, a SWAT officer's (none holds it)
         int32_t key = 0;
         bool ours = true;
@@ -346,7 +356,7 @@ void SendRopes() {
             continue;
         }
         key |= (int32_t)type << 20;
-        float length = Ref<float>(rope + 0x31C);
+        float length = Ref<float>(rope + GAME_FIELD_OFFSET("CRope", "m_fWinchHeight", 0x31C));
         RopeSeen& seen = g_ropesSent[key];
         if (say && (std::fabs(length - seen.length) >= 0.005f || NowMs() - seen.ms >= 2000)) {  // again every 2 s at rest
             seen = {length, NowMs()};
@@ -355,13 +365,13 @@ void SendRopes() {
             SendEnv(ENV_ROPE, key, bits);
         }
         if (!(key & kRopeVehicle) || !ours) continue;
-        auto* carried = Ref<CEntity*>(rope + 0x318);
+        auto* carried = Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318));
         if (auto no = g_winchLetGo.find(key); no != g_winchLetGo.end()) {
             if (NowMs() >= no->second.until) {
                 g_winchLetGo.erase(no);
             } else {
                 if (carried == no->second.thing) LetGo(rope), carried = nullptr;
-                Ref<uint8_t>(rope + 0x326) = 60;  // nothing picked up meanwhile: the hook still hangs by it
+                Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "m_WinchDisabled", 0x326)) = 60;  // nothing picked up meanwhile: the hook still hangs by it
             }
         }
         NetVehicle* held = carried && carried->IsVehicle() ? Vehicles::Instance().Find((CVehicle*)carried) : nullptr;
@@ -377,7 +387,7 @@ void SendRopes() {
 
 void RemoveRopeOf(CEntity* holder) {
     for (int i = 0; i < 8; ++i)
-        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + 0x325) && Ref<CEntity*>(rope + 0x310) == holder)
+        if (uintptr_t rope = RopeAt(i); Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "RopeType", 0x325)) && Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "pConnectedTo", 0x310)) == holder)
             CallMethod<0x556780>((void*)rope);  // CRope::Remove: its hook too
 }
 
@@ -400,7 +410,7 @@ void ApplyRopes() {
         }
         bool gone = NowMs() - want.ms > 6000;
         if (holder && (key & kRopeVehicle)) {
-            uint8_t& winch = Field<uint8_t>(holder, 0x4A8);  // CVehicle::m_ropeType, bits 5-6
+            uint8_t& winch = Field<uint8_t>(holder, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8));  // CVehicle::m_ropeType, bits 5-6
             if (!gone && !((winch >> 5) & 3)) {
                 CallMethod<0x6D3B60>(holder, type);  // CVehicle::InitWinch, as ATTACH_WINCH_TO_HELI does
                 want.winchGiven = true;
@@ -417,17 +427,21 @@ void ApplyRopes() {
         }
         uintptr_t rope = holder && copy ? RopeOf(holder) : 0;
         if (rope) {
-            if (NowMs() - want.lengthMs < 6000) Ref<float>(rope + 0x31C) = want.length;
-            auto* carried = Ref<CEntity*>(rope + 0x318);
+            if (NowMs() - want.lengthMs < 6000) Ref<float>(rope + GAME_FIELD_OFFSET("CRope", "m_fWinchHeight", 0x31C)) = want.length;
+            auto* carried = Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318));
             NetVehicle* held = want.hold != kNothing ? Vehicles::Instance().Find(want.hold) : nullptr;
             CVehicle* ours = held && Vehicles::Alive(*held) && !Vehicles::Instance().IsMirror(*held) ? held->veh : nullptr;
             if (want.hold != kNothing && !want.hung) {
                 // as CRope::Update picks a car up: one a mission marked so (WINCH_CAN_PICK_VEHICLE_UP), not burnt out
                 // (bRenderScorched), with no winch of its own
-                bool may = ours && (Field<uint8_t>(ours, 0x42D) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
-                           !(Field<uint8_t>(ours, 0x4A8) & 0x60);
+                bool may = ours && (Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + GAME_FIELD_OFFSET("CVehicle::CVehicleFlags", "bWinchCanPickMeUp", 0x05)) & 0x10) && !(ours->PhysicalFlags() & (1u << 29)) &&
+                           !(Field<uint8_t>(ours, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60);
                 if (may) {
+#ifdef _WIN64
+                    PickUpObjectCompat(rope, (CEntity*)ours);
+#else
                     CallMethod<0x5569C0>((void*)rope, (CEntity*)ours);  // CRope::PickUpObject
+#endif
                     ours->PhysicalFlags() |= CPhysical::PF_CARRIED_BY_ROPE;  // as CRope::Update's own pick up marks it
                     want.hung = true;
                     carried = ours;
@@ -444,7 +458,7 @@ void ApplyRopes() {
                 want.hold = kNothing, want.hung = false;
             }
             if (carried && (!want.hung || carried != (CEntity*)ours)) LetGo(rope);
-            Ref<uint8_t>(rope + 0x326) = 60;  // what CRope::ReleasePickedUpObject leaves: no pick up for 60 frames
+            Ref<uint8_t>(rope + GAME_FIELD_OFFSET("CRope", "m_WinchDisabled", 0x326)) = 60;  // what CRope::ReleasePickedUpObject leaves: no pick up for 60 frames
         }
         ++it;
     }
@@ -484,7 +498,7 @@ void TakeWinch(uint8_t from, int32_t key, int32_t id) {
         want.hold = held && Vehicles::Alive(*held) && !Vehicles::Instance().IsMirror(*held) ? hold : kNothing;
     } else if (id < 0 && !Vehicles::Instance().IsMirror(*nv)) {  // ours: another game let go of the car our magnet holds
         uintptr_t rope = RopeOf(nv->veh);
-        auto* carried = rope ? Ref<CEntity*>(rope + 0x318) : nullptr;
+        auto* carried = rope ? Ref<CEntity*>(rope + GAME_FIELD_OFFSET("CRope", "m_pWinchCarriedObject", 0x318)) : nullptr;
         if (!carried) return;
         LetGo(rope);
         g_winchLetGo[key] = {carried, NowMs() + 3000};
@@ -497,9 +511,9 @@ void WinchHint() {
     static CVehicle* told = nullptr;
     CPlayerPed* me = FindPlayerPed(0);
     CVehicle* v = me && me->InVehicle() ? me->Vehicle() : nullptr;
-    if (!v || v->Driver() != me || v == told || !(Field<uint8_t>(v, 0x4A8) & 0x60) || !HostMissionRecent(0)) return;
+    if (!v || v->Driver() != me || v == told || !(Field<uint8_t>(v, GAME_FIELD_OFFSET("CVehicle", "WinchType", 0x4A8)) & 0x60) || !HostMissionRecent(0)) return;
     told = v;
-    const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, "WINCH_V");  // CText::Get
+    const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), "WINCH_V");  // CText::Get
     if (text && *text) Cmd(0x03E5).S8("WINCH_V").Run();  // PRINT_HELP
 }
 
@@ -603,7 +617,7 @@ void MakeFx(int32_t handle, uint16_t op, const std::string& name, uint8_t kind, 
         if (!isalnum((unsigned char)c) && c != '_') return;
     // one this game lacks (the host's effects mod): the command makes an empty effect, and the next one on it reads
     // nothing (a guess of the audit of 09.12, its handler not read)
-    if (!CallMethod<0x4A9360, void*>((void*)0xA9AE80, name.c_str())) {  // FxManager_c::FindFxSystemBP on g_fxMan
+    if (!CallMethod<0x4A9360, void*>((void*)game::ResolveKey(0xA9AE80), name.c_str())) {  // FxManager_c::FindFxSystemBP on g_fxMan
         static std::set<std::string> told;
         if (told.insert(name).second) LOGI("The host's effect %s is not in this game: not made", name.c_str());
         return;
@@ -665,7 +679,7 @@ public:
             }
         });
         Net().SetHandler(proto::G_MISSION_ENV, &HandleEnv);
-        mem::HookFn(0x557530, &HookRopeUpdate, &g_origRopeUpdate, "CRope::Update");
+        mem::HookFnShift<&HookRopeUpdate>(0x557530, &g_origRopeUpdate, "CRope::Update");
         Net().SetHandler(proto::G_MISSION_FX, &HandleFx);
     }
     void OnPostProcess() override {
@@ -743,7 +757,7 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip) {
         static uint64_t toldMs = 0;
         if (spot && (spot != told || id != toldWho || NowMs() - toldMs > 10000)) {
             told = spot, toldWho = id, toldMs = NowMs();
-            LOGI("%.8s: the line at %06X goes for player %d", Field<char[8]>(script, 0x08), spot->at, id);
+            LOGI("%.8s: the line at %06X goes for player %d", ScriptLabel(script), spot->at, id);
         }
         if (spot && spot->hint) {  // the mission shows it to its own player alone
             Writer w(proto::G_MISSION_HINT);
@@ -751,7 +765,7 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip) {
             w.Str(spot->hint, 8);
             Net().Send(proto::CH_RELIABLE, w);
         }
-        return written ? !Field<uint8_t>(script, 0xD2) : 1;  // UpdateCompareFlag puts the NOT on again
+        return written ? !Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "NotForLatestExpression", 0xD2)) : 1;  // UpdateCompareFlag puts the NOT on again
     }
     return -1;
 }
@@ -759,7 +773,7 @@ int Answer(void* script, void* handler, int command, const uint8_t* ip) {
 void CheckLines(const std::string& mission) {
     for (const Spot& s : kSpots) {
         if (_stricmp(s.mission, mission.c_str())) continue;
-        uint16_t there = Ref<uint16_t>(kMissionBlock + s.at - s.start) & 0x7FFF;  // the high bit is the line's NOT
+        uint16_t there = Ref<uint16_t>(addr::ScriptSpace + (kMissionBlock - 0xA49960) + s.at - s.start) & 0x7FFF;  // the high bit is the line's NOT
         if (there == s.op) continue;
         LOGW("The mission %s is not the one of the game's own main.scm (%04X at %06X, not %04X): what a partner does there "
              "does not count in it", s.mission, there, s.at, s.op);
@@ -783,7 +797,7 @@ void AfterCommand(uint16_t op, const uint8_t* ip) {
 
 bool SkipCommand(void* script, uint16_t op) {
     if (op != 0x01B4 || !g_stretch.spot || g_stretch.script != script) return false;  // SET_PLAYER_CONTROL
-    uintptr_t rel = (uintptr_t)(Field<uint8_t*>(script, 0x14) - 2) - kMissionBlock;
+    uintptr_t rel = (uintptr_t)(Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) - 2) - kMissionBlock;
     if (rel < g_stretch.from || rel >= g_stretch.to) return false;
     CallMethod<0x464080>(script, (int16_t)2);  // CRunningScript::CollectParameters
     return true;

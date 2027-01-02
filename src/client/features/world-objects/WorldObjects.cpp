@@ -79,20 +79,21 @@ std::map<int, int32_t*> g_gateSteps;  // by the gate's handle, this look
 std::set<int> g_gateModels;           // the models seen with that script: never put back by a record
 void FindGates() {
     g_gateSteps.clear();
-    for (void* script = Ref<void*>(0xA8B42C); script; script = Field<void*>(script, 0x00)) {  // CTheScripts::pActiveScripts
-        if (_strnicmp(Field<char[8]>(script, 0x08), "gateos", 8)) continue;
-        auto* locals = &Field<int32_t>(script, 0x3C);
+    for (void* script = Ref<void*>(0xA8B42C); script; script = ScriptNext(script)) {  // CTheScripts::pActiveScripts
+        if (_strnicmp(ScriptLabel(script), "gateos", 8)) continue;
+        auto* locals = ScriptLocals(script);
         if (CObject* o = GetObject(locals[0])) g_gateSteps[locals[0]] = &locals[1], g_gateModels.insert(o->ModelIndex());
     }
 }
 
-uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, 0x13C); }  // CObject::m_nObjectType: 1 the map's
+uint8_t ObjectType(CObject* o) { return Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "ObjectCreatedBy", 0x13C)); }  // CObject::m_nObjectType: 1 the map's
 CEntity* Dummy(CObject* o) {                                           // CObject::m_pDummyObject: its map entry
-    auto* d = Field<CEntity*>(o, 0x170);
-    auto* pool = Ref<CPoolHeader*>(0xB744A0);  // CPools::ms_pDummyPool, 0x38 bytes each
+    auto* d = Field<CEntity*>(o, GAME_FIELD_OFFSET("CObject", "m_pRelatedDummy", 0x170));
+    auto* pool = Ref<CPoolHeader*>(0xB744A0);  // CPools::ms_pDummyPool: CDummy pool slot size (0x38 legacy, 0x58 x64)
+    const uintptr_t stride = (uintptr_t)GAME_CLASS_SIZE("CDummy", 0x38);
     uintptr_t off = (uintptr_t)d - (pool ? (uintptr_t)pool->objects : 0);
-    if (!d || !pool || (uintptr_t)d < (uintptr_t)pool->objects || off % 0x38 || off / 0x38 >= (uintptr_t)pool->size ||
-        pool->byteMap[off / 0x38] < 0)
+    if (!stride || !d || !pool || (uintptr_t)d < (uintptr_t)pool->objects || off % stride || off / stride >= (uintptr_t)pool->size ||
+        pool->byteMap[off / stride] < 0)
         return nullptr;
     return d;
 }
@@ -100,26 +101,26 @@ CEntity* Dummy(CObject* o) {                                           // CObjec
 // what is the players' to break and move: not what the game moves itself or what explodes in the breaker's name
 bool Shared(CObject* o) {
     if (ObjectType(o) != 1 || !o->Matrix() || !Dummy(o)) return false;
-    if (Field<void*>(o, 0x138)) return false;  // m_pControlCodeList: garage doors, crossings, cranes, sam sites...
-    uint8_t special = Field<uint8_t>(o, 0x145);  // m_nSpecialColResponseCase
+    if (Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pControlListNode", 0x138))) return false;  // m_pControlCodeList: garage doors, crossings, cranes, sam sites...
+    uint8_t special = Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "m_nStoredCollisionDamageEffect", 0x145));  // m_nSpecialColResponseCase
     if (special >= 6 && special <= 9) return false;  // swinging and locked doors, hanging things, pool balls
     // pool tables (k_pooltablesm, k_pooltableb): POOL2 lowers its own by 10 cm for a game and raises it after, which no
     // record here follows (back where the map has it is no change): Pool.cpp moves the other game's
     if (o->ModelIndex() == 2964 || o->ModelIndex() == 3094) return false;
-    void* info = Field<void*>(o, 0x160);  // m_pObjectInfo
-    return !info || !Field<uint8_t>(info, 0x1F);  // m_bCausesExplosion: CObject::Explode names this game's player
+    void* info = Field<void*>(o, GAME_FIELD_OFFSET("CObject", "m_pObjectInfo", 0x160));  // m_pObjectInfo
+    return !info || !Field<uint8_t>(info, GAME_FIELD_OFFSET("CObjectInfo", "m_causesExplosion", 0x1F));  // m_bCausesExplosion: CObject::Explode names this game's player
 }
 
 uint8_t StageOf(CObject* o) {
     uint32_t f = o->Flags();
     if (!(f & 1) && !(f & 0x80)) return 2;  // no collision and not drawn: smashed, in pieces, shattered
-    if ((f & 0x200) || (Field<uint32_t>(o, 0x140) & 0x10)) return 1;  // m_bRenderDamaged, bHasBrokenGlass
+    if ((f & 0x200) || (Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x10)) return 1;  // m_bRenderDamaged, bHasBrokenGlass
     return 0;
 }
 bool Moving(CObject* o) { return !(o->Flags() & 4); }  // CEntity::m_bIsStatic off: knocked loose
 
 bool Turned(CObject* o, CEntity* d) {
-    if (Field<uint32_t>(o, 0x140) & 0x100) return false;  // bIsLampPost: poles and trees sway in the wind (their matrix)
+    if (Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) & 0x100) return false;  // bIsLampPost: poles and trees sway in the wind (their matrix)
     const CMatrix* m = o->Matrix();
     if (const CMatrix* dm = d->Matrix()) return m->up.Dot(dm->up) < 0.999f || m->forward.Dot(dm->forward) < 0.999f;
     float a = std::remainder(o->GetHeading() - d->GetHeading(), 6.2831853f);
@@ -166,8 +167,12 @@ void Place(CObject* o, const CVector& pos, const Quat& rot, bool loose, const CV
 void Break(CObject* o, uint8_t stage, uint8_t weapon) {
     CVector p = o->GetPosition();
     if (Call<0x46A760, bool>(o)) {  // CGlass::IsObjectGlass: windows break in CGlass, not in ObjectDamage
+#ifdef _WIN64
+        if (stage >= 2) Call<0x71BC40>((CEntity*)o, 1000.0f, CVector{0.0f, 0.0f, 0.0f}, p, false);  // WindowRespondsToCollision
+#else
         if (stage >= 2) Call<0x71BC40>((CEntity*)o, 1000.0f, 0.0f, 0.0f, 0.0f, p.x, p.y, p.z, false);  // WindowRespondsToCollision
-        else Field<uint32_t>(o, 0x140) |= 0x10;  // bHasBrokenGlass: cracked
+#endif
+        else Field<uint32_t>(o, GAME_FIELD_OFFSET("CObject", "m_nObjectFlags", 0x140)) |= 0x10;  // bHasBrokenGlass: cracked
         return;
     }
     CVector up{0, 0, 1};
@@ -264,7 +269,7 @@ void Scan() {
         CEntity* d = Dummy(o);
         CVector at = o->GetPosition(), origin = d->GetPosition();
         Thing* t = Find(o->ModelIndex(), origin);
-        if (auto out = g_partOutMs.find(Field<uint8_t>(o, 0x2E)); t && out != g_partOutMs.end() && t->updatedMs <= out->second) {
+        if (auto out = g_partOutMs.find(Field<uint8_t>(o, GAME_FIELD_OFFSET("CEntity", "m_iplIndex", 0x2E))); t && out != g_partOutMs.end() && t->updatedMs <= out->second) {
             LOGD("World object %d at %.1f,%.1f: its part of the map came anew, the record of before is dropped", t->model, origin.x, origin.y);
             g_things.erase(g_things.begin() + (t - g_things.data()));
             t = nullptr;
@@ -329,7 +334,7 @@ void Scan() {
         t->rot = rot;
         t->speed = ((CPhysical*)o)->MoveSpeed();
         t->turn = ((CPhysical*)o)->TurnSpeed();
-        t->weapon = Field<uint8_t>(o, 0x148);  // m_nLastWeaponDamage
+        t->weapon = Field<uint8_t>(o, GAME_FIELD_OFFSET("CObject", "LastDamagedWeaponType", 0x148));  // m_nLastWeaponDamage
         t->ref = ref;
         t->updatedMs = t->sentMs = now;
         Send(*t, changed);

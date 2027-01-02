@@ -671,6 +671,7 @@
 {"Enter the amount of ammo.", "Mermi sayısını gir."},
 {"You do not have that much ammo. You have %d.", "O kadar mermin yok. Mermin: %d."},
 {"You gave a weapon (%s) to %s.", "Verdiğin silah: %s. Alan: %s."},
+{"You gave %s to %s.", "Verdiğin: %s. Alan: %s."},
 {"%s starts a gang war for a territory.", "%s bir bölge için çete savaşı başlatıyor."},
 {"%s starts a gang war for %s.", "%s çete savaşı başlatıyor: %s."},
 {"%s takes over a territory.", "%s bir bölgeyi ele geçiriyor."},

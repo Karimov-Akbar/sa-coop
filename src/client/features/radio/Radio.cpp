@@ -34,7 +34,7 @@ constexpr uintptr_t kAudioEngine = 0xB6BC90;  // AudioEngine
 // the settings of the car this game's player rides in (tVehicleAudioSettings*): set by
 // CAEVehicleAudioEntity::TurnOnRadioForVehicle (0x4F5B20) for the driver and the passengers alike, cleared as they get out
 constexpr uintptr_t kRadioCarSettings = 0xB6B99C;
-constexpr uintptr_t kUserTracksCount = 0xB6B970 + 0x06;  // AEUserRadioTrackManager.m_nUserTracksCount
+uint16_t& UserTracksCount() { return Field<uint16_t>((const void*)game::ResolveKey(0xB6B970), GAME_FIELD_OFFSET("CAEUserRadioTrackManager", "m_nNumTracks", 0x06)); }  // AEUserRadioTrackManager.m_nNumTracks
 
 // CAERadioTrackManager
 constexpr int kMode = 0x68;             // m_nMode (eRadioTrackMode)
@@ -67,18 +67,18 @@ constexpr uint64_t kStaleMs = 10000;    // the driver's radio is not known any m
 constexpr int32_t kToleranceMs = 1000;  // a passenger this far from the driver's point starts the track again
 constexpr uint64_t kSettleMs = 5000;    // a retune of ours gets this long to start playing
 
-uint8_t* Radio() { return (uint8_t*)kRadio; }
+uint8_t* Radio() { return (uint8_t*)game::ResolveKey(kRadio); }
 template <typename T> T& Requested(int off) { return Field<T>(Radio(), kRequested + off); }
 template <typename T> T& Active(int off) { return Field<T>(Radio(), kActive + off); }
 
 // a civilian radio plays in the car this game's player rides in (an emergency one plays the police scanner)
 bool CarRadio() {
     auto* settings = Ref<uint8_t*>(kRadioCarSettings);
-    return settings && settings[0x1B] == RADIO_TYPE_CIVILIAN;  // tVehicleAudioSettings::RadioType
+    return settings && Field<uint8_t>(settings, GAME_FIELD_OFFSET("tVehicleAudioSettings", "RadioType", 0x1B)) == RADIO_TYPE_CIVILIAN;  // tVehicleAudioSettings::RadioType
 }
 
 void FrontendSound(int event) {
-    CallMethod<0x506EA0>((void*)kAudioEngine, event, 0.0f, 1.0f);  // CAudioEngine::ReportFrontendAudioEvent
+    CallMethod<0x506EA0>((void*)game::ResolveKey(kAudioEngine), event, 0.0f, 1.0f);  // CAudioEngine::ReportFrontendAudioEvent
 }
 
 // what a driver's radio plays
@@ -130,7 +130,7 @@ void DriverUpdate() {
     if (nv)
         for (auto& [id, rp] : Players::Instance().All())
             if (rp.ped && rp.ped->VehicleIfIn() == v) riders.push_back(id);
-    if (riders.empty()) {
+    if (!nv || riders.empty()) {
         g_sentTo.clear();
         return;
     }
@@ -204,7 +204,7 @@ void Tune(int8_t station, const RadioState* s) {
         FrontendSound(station == RADIO_OFF ? AE_FRONTEND_RADIO_CLICK_OFF
                       : was == RADIO_OFF   ? AE_FRONTEND_RADIO_CLICK_ON
                                            : AE_FRONTEND_RADIO_RETUNE_START);
-        Field<uint8_t>(Radio(), 0x01) = 1;  // m_bDisplayStationName
+        Field<uint8_t>(Radio(), GAME_FIELD_OFFSET("CAERadioTrackManager", "m_bDisplayNewStationName", 0x01)) = 1;  // m_bDisplayStationName
     }
     g_pending = true;
     g_pendingMs = NowMs();
@@ -292,7 +292,7 @@ void PassengerUpdate() {
         g_toldUserTracks = false;
     } else if (!g_toldUserTracks) {
         g_toldUserTracks = true;
-        ui::TheChat().AddSystem(Ref<uint16_t>(kUserTracksCount)
+        ui::TheChat().AddSystem(UserTracksCount()
                                     ? TR("Водитель слушает свою музыку, поэтому у вас играет ваша.",
                                          "The driver is listening to their own music, so you hear yours.")
                                     : TR("Водитель слушает свою музыку. У вас своей музыки нет, поэтому радио "
@@ -301,7 +301,7 @@ void PassengerUpdate() {
                                          "off."));
     }
     int8_t want = s.station;
-    if (want == RADIO_USER_TRACKS && !Ref<uint16_t>(kUserTracksCount)) want = RADIO_OFF;  // no tracks of our own
+    if (want == RADIO_USER_TRACKS && !UserTracksCount()) want = RADIO_OFF;  // no tracks of our own
     int8_t mine = Requested<int8_t>(kStation);
     if (g_pending && mine == want) return;
     if (want == RADIO_OFF || want == RADIO_USER_TRACKS || s.n == 0) {
@@ -384,13 +384,18 @@ using RetuneFn = void(__fastcall*)(void*, void*);
 RetuneFn g_origRetune = nullptr;
 void __fastcall HookCheckForStationRetune(void* radio, void* edx) {
     if (!RemoteDriver()) return g_origRetune(radio, edx);
-    if ((Field<int32_t>(radio, kStationsListed) || Field<int32_t>(radio, kStationsListDown)) && !g_toldButtons) {
+    // The original reads the pad here (NextStationJustUp/LastStationJustUp, on release) and fills the pending counts:
+    // skipped for a passenger, the press is read here for the one-time chat notice.
+    CPad* pad = GetPad(0);
+    bool pressed = pad && !pad->DisablePlayerControls &&
+                   ((pad->OldState.DPadUp && !pad->NewState.DPadUp) || (pad->OldState.DPadDown && !pad->NewState.DPadDown));
+    if ((pressed || Field<int32_t>(radio, kStationsListed) || Field<int32_t>(radio, kStationsListDown)) && !g_toldButtons) {
         g_toldButtons = true;
         ui::TheChat().AddSystem(TR("Радио переключает только водитель.", "Only the driver can change the station."));
     }
     Field<int32_t>(radio, kStationsListed) = Field<int32_t>(radio, kStationsListDown) = 0;
     Field<int32_t>(radio, kScriptRequest) = Field<int32_t>(radio, kMenuRequest) = -1;
-    Field<uint8_t>(radio, 0x06) = 0;  // m_bRetuneJustStarted
+    Field<uint8_t>(radio, GAME_FIELD_OFFSET("CAERadioTrackManager", "m_bRetuneStartedThisFrame", 0x06)) = 0;  // m_bRetuneJustStarted
 }
 
 // -> CheckForStationRetuneDuringPause: the menu's choice while the game is paused
@@ -424,7 +429,7 @@ using PrepareStreamFn = int(__fastcall*)(void*, void*, void*, int32_t, int32_t);
 PrepareStreamFn g_origPrepareStream = nullptr;
 int __fastcall HookPrepareStream(void* channel, void* edx, void* decoder, int32_t flags, int32_t bytes) {
     int r = g_origPrepareStream(channel, edx, decoder, flags, bytes);
-    Field<uint8_t>(channel, 0x67) = Field<uint8_t>(channel, 0x66);  // m_lastWrittenSlot, the half the cursor is in
+    Field<uint8_t>(channel, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_lastWrittenSlot", 0x67)) = Field<uint8_t>(channel, GAME_FIELD_OFFSET("CAEStreamingChannel", "m_lastSlot", 0x66));  // m_lastWrittenSlot, the half the cursor is in
     return r;
 }
 
@@ -433,10 +438,19 @@ public:
     const char* Name() const override { return "SharedRadio"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x4F23D0, &HookPrepareStream, &g_origPrepareStream, "CAEStreamingChannel::PrepareStream");
+        mem::HookFnShift<&HookPrepareStream>(0x4F23D0, &g_origPrepareStream, "CAEStreamingChannel::PrepareStream");
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookCheckForStationRetune>("?Service@CAERadioTrackManager@@QEAAXH@Z",
+                                                            "?CheckForStationRetune@CAERadioTrackManager@@AEAAXXZ", 0,
+                                                            &g_origRetune, "RadioTrackManager::Service -> CheckForStationRetune");
+        mem::RedirectCallInShift<&HookPlayTrack>("?Service@CAERadioTrackManager@@QEAAXH@Z",
+                                                "?PlayTrack@CAEAudioHardware@@QEAAXIHID_N0@Z", 0, &g_origPlayTrack,
+                                                "RadioTrackManager::Service -> CAEAudioHardware::PlayTrack");
+#else
         mem::RedirectCallFn(0x4EB9F4, &HookCheckForStationRetune, &g_origRetune);  // CAERadioTrackManager::Service
         mem::RedirectCallFn(0x4EB9FD, &HookCheckForStationRetuneDuringPause, &g_origRetunePaused);
         mem::RedirectCallFn(0x4EBB11, &HookPlayTrack, &g_origPlayTrack);
+#endif
         Net().SetHandler(proto::G_RADIO, [](uint8_t from, Reader& r) { Handle(from, r); });
     }
     void OnSessionStart() override { Reset(); }

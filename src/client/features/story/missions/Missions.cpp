@@ -57,7 +57,11 @@
 #include "shared/ui/input/Input.h"
 
 // the call of each script command's handler in CRunningScript::Process goes through here (see Missions::OnInstallHooks)
+#ifdef _WIN64
+extern "C" int8_t CoopScriptCommandStub(void* script, void* handler, int command);
+#else
 extern "C" void CoopScriptCommandStub();
+#endif
 
 namespace coop {
 
@@ -71,16 +75,30 @@ constexpr uintptr_t kMainScriptSize = 0xA444C4;
 constexpr uintptr_t kRadarTraces = 0xBA86F0;    // CRadar::ms_RadarTrace[175], 0x28 bytes
 constexpr int kNumTraces = 175;  // vec2DRadarOrigin follows at 0xBAA248, then the HUD
 constexpr uintptr_t kOnscreenTimer = 0xBA1788;  // CUserDisplay::OnscnTimer (COnscreenTimer, 0x154 bytes)
-constexpr size_t kOnscreenSize = 0x154;
+inline size_t OnscreenSize() { return (size_t)GAME_CLASS_SIZE("COnscreenTimer", 0x154); }
+inline uint8_t* OnscreenTimerBase() { return reinterpret_cast<uint8_t*>(game::ResolveKey(kOnscreenTimer)); }
 constexpr uintptr_t kCutsceneRunning = 0xB5F851, kCutsceneLoadStatus = 0xB5F84C, kCutsceneOffset = 0xBC4034;
 constexpr int BLIP_CAR = 1, BLIP_CHAR = 2, BLIP_OBJECT = 3, BLIP_COORD = 4;
 
 bool CutsceneRunning() { return Ref<uint8_t>(kCutsceneRunning) != 0; }
-uintptr_t Trace(int i) { return kRadarTraces + (uintptr_t)i * 0x28; }
+uintptr_t Trace(int i) { return game::ResolveKey(kRadarTraces) + (uintptr_t)i * GAME_CLASS_SIZE("sRadarTrace", 0x28); }
+#ifdef _WIN64
+// ClearActualBlip is inlined into CRadar::ClearBlip in sa_modern; apply the field changes the engine makes.
+void ClearActualBlipCompat(int idx) {
+    if (idx < 0 || idx >= 175) return;  // NUM_RADAR_TRACES
+    void* t = reinterpret_cast<void*>(Trace(idx));
+    Field<float>(t, GAME_FIELD_OFFSET("sRadarTrace", "fBlipMarkerScale", 0x18)) = 1.0f;
+    Field<int16_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) = 1;
+    Field<void*>(t, GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)) = nullptr;
+    Field<int8_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24)) = 0;
+    Field<uint8_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "bBright", 0x25)) = 1;  // bBright=1, others 0, appearance normal
+    Field<uint8_t>(t, GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) = 0;  // neither, BlipType unused
+}
+#endif
 // a blip handle is its trace's counter << 16 | index; the engine frees an entity's blip with the entity
 bool BlipAlive(int handle) {
     int i = handle & 0xFFFF;
-    return i < kNumTraces && (Ref<uint8_t>(Trace(i) + 0x25) & 2) && Ref<uint16_t>(Trace(i) + 0x14) == (uint16_t)(handle >> 16);
+    return i < kNumTraces && (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(handle >> 16);
 }
 
 // Beside a phone host our world is our own save (entities/session Overlay): CRadar::Save (from GenericSave, 0x5D1520)
@@ -90,7 +108,7 @@ bool BlipAlive(int handle) {
 std::set<int> g_madeHere;  // handles of blips made on a phone host's word
 struct OwnTrace {
     uint16_t counter;
-    uint8_t bytes[0x28];
+    std::vector<uint8_t> bytes;
 };
 std::map<int, OwnTrace> g_ownTraces;  // index: an own trace as it was before the session changed it
 void MadeHere(int handle) {
@@ -99,38 +117,43 @@ void MadeHere(int handle) {
 void KeepOwnTrace(int i) {
     if (!overlay::Active() || i < 0 || i >= kNumTraces) return;
     auto it = g_ownTraces.find(i);
-    if (it != g_ownTraces.end() && it->second.counter == Ref<uint16_t>(Trace(i) + 0x14)) return;
+    if (it != g_ownTraces.end() && it->second.counter == Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14))) return;
     OwnTrace& o = g_ownTraces[i];
-    o.counter = Ref<uint16_t>(Trace(i) + 0x14);
-    memcpy(o.bytes, (const void*)Trace(i), sizeof(o.bytes));
+    o.counter = Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14));
+    o.bytes.resize((size_t)GAME_CLASS_SIZE("sRadarTrace", 0x28));  // 0x28 bytes on 32-bit, 0x30 on x86-64
+    memcpy(o.bytes.data(), (const void*)Trace(i), o.bytes.size());
 }
-bool OwnTraceLives(int i, const OwnTrace& o) { return (Ref<uint8_t>(Trace(i) + 0x25) & 2) && Ref<uint16_t>(Trace(i) + 0x14) == o.counter; }
+bool OwnTraceLives(int i, const OwnTrace& o) { return (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) && Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == o.counter; }
 using RadarSaveFn = bool(__cdecl*)();
 RadarSaveFn g_origRadarSave = nullptr;
 bool __cdecl HookRadarSave() {
     std::vector<std::pair<uintptr_t, uint8_t>> out;
     for (int h : g_madeHere)
-        if (BlipAlive(h)) out.push_back({Trace(h & 0xFFFF), Ref<uint8_t>(Trace(h & 0xFFFF) + 0x25)}), Ref<uint8_t>(Trace(h & 0xFFFF) + 0x25) &= ~2;
+        if (BlipAlive(h)) out.push_back({Trace(h & 0xFFFF), Ref<uint8_t>(Trace(h & 0xFFFF) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25))}), Ref<uint8_t>(Trace(h & 0xFFFF) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) &= ~2;
     std::vector<std::pair<int, OwnTrace>> session;
     for (auto& [i, o] : g_ownTraces) {
         if (!OwnTraceLives(i, o)) continue;
-        OwnTrace now{o.counter, {}};
-        memcpy(now.bytes, (const void*)Trace(i), sizeof(now.bytes));
-        session.push_back({i, now});
-        memcpy((void*)Trace(i), o.bytes, sizeof(o.bytes));
+        OwnTrace now{o.counter, std::vector<uint8_t>(o.bytes.size())};
+        memcpy(now.bytes.data(), (const void*)Trace(i), now.bytes.size());
+        session.push_back({i, std::move(now)});
+        memcpy((void*)Trace(i), o.bytes.data(), o.bytes.size());
     }
     bool ok = g_origRadarSave();
-    for (auto& [i, now] : session) memcpy((void*)Trace(i), now.bytes, sizeof(now.bytes));
-    for (auto& [at, flags] : out) Ref<uint8_t>(at + 0x25) = flags;
+    for (auto& [i, now] : session) memcpy((void*)Trace(i), now.bytes.data(), now.bytes.size());
+    for (auto& [at, flags] : out) Ref<uint8_t>(at + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = flags;
     if (!out.empty() || !session.empty()) LOGI("A save: %zu blips of the phone host's left out, %zu own ones as they were", out.size(), session.size());
     return ok;
 }
 // the session's end beside a phone host: its blips here go, our own traces are ours again
 void PutBackOwnTraces() {
     for (int h : g_madeHere)
+#ifdef _WIN64
+        if (BlipAlive(h)) ClearActualBlipCompat(h & 0xFFFF);  // CRadar::ClearActualBlip
+#else
         if (BlipAlive(h)) Call<0x587C10>(h & 0xFFFF);  // CRadar::ClearActualBlip
+#endif
     for (auto& [i, o] : g_ownTraces)
-        if (OwnTraceLives(i, o)) memcpy((void*)Trace(i), o.bytes, sizeof(o.bytes));
+        if (OwnTraceLives(i, o)) memcpy((void*)Trace(i), o.bytes.data(), o.bytes.size());
     if (!g_madeHere.empty() || !g_ownTraces.empty())
         LOGI("The phone host's blips gone (%zu), %zu own traces as they were", g_madeHere.size(), g_ownTraces.size());
     g_madeHere.clear();
@@ -138,8 +161,8 @@ void PutBackOwnTraces() {
 }
 
 void* FindMissionScript() {
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (Field<uint8_t>(s, 0xDC)) return s;  // m_bIsMission
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
+        if (ScriptMissionFlag(s)) return s;  // m_bIsMission
     return nullptr;
 }
 
@@ -177,7 +200,7 @@ bool SideMission(void* script) {
                                         "shrange", "gymls", "gymsf", "gymlv", "truck", "quarry", "boat", "bskool",
                                         "taxiodd", "ambulan", "firetru", "copcar", "burgjb", "freight", "pimp", "blood",
                                         "kicksta", "tria", "bcour", "mtbiker", "stunt"};
-    const char* name = Field<char[8]>(script, 0x08);
+    const char* name = ScriptLabel(script);
     for (const char* side : kSide)
         if (!_strnicmp(name, side, 8)) return true;
     return false;
@@ -189,8 +212,8 @@ bool HostOnMission() {
         // its first frame, before its SCRIPT_NAME (CRunningScript::Init names it "noname"): a vehicle job or a BMX
         // challenge was the host's story for 13 ms, and the partner got "the host started a mission", its end and 5 s
         // of a host's mission refusing its own activities (the gym). The story's start comes a frame later.
-        if (!strncmp(Field<char[8]>(s, 0x08), "noname", 8)) return false;
-        return strncmp(Field<char[8]>(s, 0x08), "buypro1", 8) && !SideMission(s) && !SideThread(g_launcher);
+        if (!strncmp(ScriptLabel(s), "noname", 8)) return false;
+        return strncmp(ScriptLabel(s), "buypro1", 8) && !SideMission(s) && !SideThread(g_launcher);
     }
     return core::IsOnMission() && !SideFlag();
 }
@@ -211,16 +234,22 @@ void HealInheritedFlag() {
     }
 }
 
-void Fade(float seconds, int16_t dir) { CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, dir); }  // dir: 0 out, 1 in
-float FadeAlpha() { return Ref<float>(addr::TheCamera + 0xBFC); }
-bool Fading() { return Ref<uint8_t>(addr::TheCamera + 0x51) != 0; }
-int16_t FadeDirection() { return Ref<int16_t>(addr::TheCamera + 0xC30); }
+void Fade(float seconds, int16_t dir) {  // dir: 0 out, 1 in
+#ifdef _WIN64
+    CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, dir);  // sa_modern: Fade(float, Int16)
+#else
+    CallMethod<0x50AC20>((void*)addr::TheCamera, seconds, (float)dir);
+#endif
+}
+float FadeAlpha() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC)); }
+bool Fading() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bFading", 0x51)) != 0; }
+int16_t FadeDirection() { return Ref<int16_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_iFadingDirection", 0xC30)); }
 // Dark or going dark. A fade-out asked in this frame's messages has not moved the alpha yet (CCamera::ProcessFade runs
 // in CGame::Process, after them): the host's "out" and "in" handled together (a skipped scene: DO_FADE 0 0, and two
 // frames later the fade in) dropped the "in", the "out" went on, and the partner's screen stayed black for good.
 bool Darkening() { return FadeAlpha() > 1.0f || (Fading() && FadeDirection() == 0); }
-float FadeDuration() { return Ref<float>(addr::TheCamera + 0xC04); }
-bool TheCameraWide() { return Ref<uint8_t>(addr::TheCamera + 0x3D) != 0; }
+float FadeDuration() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fTimeToFadeOut", 0xC04)); }
+bool TheCameraWide() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_WideScreenOn", 0x3D)) != 0; }
 void SetWideScreen(bool on) {
     if (on) CallMethod<0x50C140>((void*)addr::TheCamera);
     else CallMethod<0x50C150>((void*)addr::TheCamera);
@@ -229,16 +258,16 @@ void SetWideScreen(bool on) {
 // ---------------------------------------------------------------- state
 // CEntryExitManager::mp_poolEntryExits: both games load the same entrances in the same order, so an index names one
 constexpr uintptr_t kEnexPool = 0x96A7D8;
-constexpr size_t kEnexSize = 0x3C;  // sizeof(CEntryExit)
+inline size_t EnexSize() { return (size_t)GAME_CLASS_SIZE("CEntryExit", 0x3C); }  // sizeof(CEntryExit): 0x3C on 32-bit, 0x40 on x86-64
 int16_t EnexIndex(void* enex) {
     auto* pool = Ref<CPoolHeader*>(kEnexPool);
     if (!enex || !pool || (uint8_t*)enex < pool->objects) return -1;
-    size_t i = (size_t)((uint8_t*)enex - pool->objects) / kEnexSize;
+    size_t i = (size_t)((uint8_t*)enex - pool->objects) / EnexSize();
     return i < (size_t)pool->size && pool->byteMap[i] >= 0 ? (int16_t)i : -1;
 }
 void* EnexAt(int16_t i) {
     auto* pool = Ref<CPoolHeader*>(kEnexPool);
-    return pool && i >= 0 && i < pool->size && pool->byteMap[i] >= 0 ? pool->objects + (size_t)i * kEnexSize : nullptr;
+    return pool && i >= 0 && i < pool->size && pool->byteMap[i] >= 0 ? pool->objects + (size_t)i * EnexSize() : nullptr;
 }
 // A phone host's entrance index for a blip at `at`, inside the interior it leads to. The phone numbers its entrances by
 // its own map files and ours by ours (and our mods): its index is ours when ours leads there too (the exit the radar
@@ -252,12 +281,12 @@ void* EnexOfHost(int16_t i, const CVector& at) {
     auto* pool = Ref<CPoolHeader*>(kEnexPool);
     if (i < 0 || !pool) return nullptr;
     auto leads = [&](uint8_t* e, float& d) {
-        uint8_t* link = Ref<uint8_t*>((uintptr_t)e + 0x38);
+        uint8_t* link = Ref<uint8_t*>((uintptr_t)e + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38));
         uint8_t* to = link ? link : e;
-        if (!Ref<int8_t>((uintptr_t)to + 0x32)) return false;
-        const float* r = (const float*)(e + 0x08);  // m_recEntrance, m_fEntranceZ +0x18
-        if ((CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)e + 0x18)} - at).Length() < 200.0f) return false;
-        d = (Ref<CVector>((uintptr_t)to + 0x20) - at).Length();
+        if (!Ref<int8_t>((uintptr_t)to + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32))) return false;
+        const float* r = (const float*)(e + GAME_FIELD_OFFSET("CEntryExit", "rect", 0x08));  // m_recEntrance, m_fEntranceZ +0x18
+        if ((CVector{(r[0] + r[2]) * 0.5f, (r[1] + r[3]) * 0.5f, Ref<float>((uintptr_t)e + GAME_FIELD_OFFSET("CEntryExit", "pz", 0x18))} - at).Length() < 200.0f) return false;
+        d = (Ref<CVector>((uintptr_t)to + GAME_FIELD_OFFSET("CEntryExit", "spawnx", 0x20)) - at).Length();
         return d < 200.0f;
     };
     float d = 0.0f;
@@ -265,7 +294,7 @@ void* EnexOfHost(int16_t i, const CVector& at) {
     void* best = nullptr;
     float bestD = 200.0f;
     for (int k = 0; k < pool->size; ++k)
-        if (pool->byteMap[k] >= 0 && leads(pool->objects + (size_t)k * kEnexSize, d) && d < bestD) best = pool->objects + (size_t)k * kEnexSize, bestD = d;
+        if (pool->byteMap[k] >= 0 && leads(pool->objects + (size_t)k * EnexSize(), d) && d < bestD) best = pool->objects + (size_t)k * EnexSize(), bestD = d;
     return best;
 }
 
@@ -580,7 +609,7 @@ bool JointValet(void* script) { return Net().Online() && SideOwning() && g_side.
 // A joint side activity's coronas (KICKSTA's 33, drawn each frame by DRAW_CORONA): to the other player as its markers, by
 // their place (the command's own id is its ip, the same for all of them)
 void NoteCorona() {
-    const auto* p = (const float*)0xA43C78;  // CTheScripts::ScriptParams: x y z size type flare r g b
+    const auto* p = (const float*)game::ScriptParams();  // CTheScripts::ScriptParams: x y z size type flare r g b
     const auto* n = (const int32_t*)p;
     uint32_t id = 0x20000000u | ((uint32_t)(int)(p[0] * 4.0f) & 0x3FFFu) << 14 | ((uint32_t)(int)(p[1] * 4.0f) & 0x3FFFu);
     g_areas[id] = {id, p[0], p[1], p[3], (float)((n[6] & 0xFF) << 16 | (n[7] & 0xFF) << 8 | (n[8] & 0xFF)), p[2], NowMs(), AREA_CORONA, true};
@@ -601,11 +630,11 @@ void SendSide(uint8_t op, uint8_t to, const std::string& name = "", int32_t mone
 
 // ---------------------------------------------------------------- partner: no mission triggers
 void* g_currentScript = nullptr;
-bool MissionScriptRuns() { return g_currentScript && Field<uint8_t>(g_currentScript, 0xDC); }  // m_bIsMission
+bool MissionScriptRuns() { return g_currentScript && ScriptMissionFlag(g_currentScript); }  // m_bIsMission
 // a streamed script's (clothes.scm, the barber's, the shops'): its code is neither main.scm's nor in the mission block
 bool StreamedScriptRuns() {
     if (!g_currentScript || MissionScriptRuns()) return false;
-    auto* ip = Field<uint8_t*>(g_currentScript, 0x14);  // m_pCurrentIP
+    auto* ip = Field<uint8_t*>(g_currentScript, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // m_pCurrentIP
     return ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + Ref<int32_t>(kMainScriptSize);
 }
 void ScriptFaded(int16_t dir, float seconds);
@@ -655,7 +684,7 @@ void SendWeaponChanges(const WeaponSlots& was, CPed* cj) {
     }
 }
 
-using ScriptProcessFn = void(__fastcall*)(void*, void*);
+using ScriptProcessFn = uint8_t(__fastcall*)(void*, void*);
 ScriptProcessFn g_origScriptProcess = nullptr;
 bool Replicating();
 // our player rides in the other player's car (a copy of it here)
@@ -680,19 +709,19 @@ bool g_movedOffVehicle = false;  // CJ rode a vehicle (ATTACH_CHAR_TO_CAR) befor
 CVector g_movedFrom;
 int8_t g_movedFromArea = 0;
 
-void __fastcall HookScriptProcess(void* script, void* edx) {
+uint8_t __fastcall HookScriptProcess(void* script, void* edx) {
     // a world load from inside the game: the old scripts would run frames without a player (null peds)
-    if (core::IsRestarting()) return;
-    if (flow::HoldsOwnStory(script)) return;  // our own story's threads under a phone host's story values
+    if (core::IsRestarting()) return 0;
+    if (flow::HoldsOwnStory(script)) return 0;  // our own story's threads under a phone host's story values
     // the mod shop's menu is the driver's: a passenger of the other player's car got one too (both paid, and the copy's
     // parts were the owner's again a moment later)
-    if (Net().Online() && !strncmp(Field<char[8]>(script, 0x08), "carmod", 6) && PassengerOfOther()) return;
+    if (Net().Online() && !strncmp(ScriptLabel(script), "carmod", 6) && PassengerOfOther()) return 0;
     void* prev = g_currentScript;
     g_currentScript = script;
     bool fading = Fading();
     int16_t dir = FadeDirection();
     float seconds = FadeDuration();
-    CPlayerPed* cj = Field<uint8_t>(script, 0xDC) && Net().IsHost() && Replicating() ? FindPlayerPed(0) : nullptr;  // m_bIsMission
+    CPlayerPed* cj = ScriptMissionFlag(script) && Net().IsHost() && Replicating() ? FindPlayerPed(0) : nullptr;  // m_bIsMission
     WeaponSlots weapons;
     if (cj) weapons.Take(cj);
     WeaponSlots* prevWeapons = g_tickWeapons;
@@ -705,9 +734,9 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     bool onVehicle = cj && cj->AttachedTo();
     CVehicle* ride = cj && cj->InVehicle() ? cj->Vehicle() : nullptr;
     CVector rideBefore = ride ? ride->GetPosition() : CVector{};
-    g_origScriptProcess(script, edx);
+    uint8_t result = g_origScriptProcess(script, edx);
     g_tickWeapons = prevWeapons;
-    if (!flag && core::IsOnMission()) memcpy(g_flagBy, Field<char[8]>(script, 0x08), 8);  // who raised it (SideFlag)
+    if (!flag && core::IsOnMission()) memcpy(g_flagBy, ScriptLabel(script), 8);  // who raised it (SideFlag)
     g_currentScript = prev;
     if (cj && FindPlayerPed(0) == cj) SendWeaponChanges(weapons, cj);
     if (cj && FindPlayerPed(0) == cj && !g_movedPending) {
@@ -729,8 +758,9 @@ void __fastcall HookScriptProcess(void* script, void* edx) {
     }
     // a fade that started during this script's commands is the script's (DO_FADE); a streamed script's (a shop's, the
     // gym's) stays with the host
-    if (Fading() && (!fading || FadeDirection() != dir || FadeDuration() != seconds) && !Field<uint8_t>(script, 0xC7))
+    if (Fading() && (!fading || FadeDirection() != dir || FadeDuration() != seconds) && !Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)))
         ScriptFaded(FadeDirection(), FadeDuration());
+    return result;
 }
 
 // The host's mission edits the map in its own game only: SET_USES_COLLISION_OF_CLOSEST_OBJECT_OF_TYPE opens the
@@ -752,7 +782,7 @@ struct PartnerEdit {
 std::vector<PartnerEdit> g_partnerEdits;
 
 int32_t ResolvedModel(int32_t m) {  // a script's object model below 0 is an index into CTheScripts::UsedObjectArray
-    return m < 0 && m > -395 ? Ref<int32_t>(0xA44B70 + (uintptr_t)(-m) * 0x1C + 0x18) : m;
+    return m < 0 && -m < game::UsedObjectCount() ? Ref<int32_t>(game::ResolveKey(0xA44B70) + (uintptr_t)(-m) * GAME_CLASS_SIZE("UsedObjects", 0x1C) + GAME_FIELD_OFFSET("UsedObjects", "Index", 0x18)) : m;
 }
 
 void SendMapEdit(const MapEdit& e) {
@@ -820,7 +850,7 @@ void HostSendPolicy(bool force, bool clearWanted = false, uint8_t stars = 0xFF);
 // FrontEndMenuManager.m_bShowSubtitles. Off, PRINT and PRINT_NOW drop a "~z~" line (the mission's dialogue) before
 // CMessages sees it, and the partner got no line of the host's mission at all. They run with it on, the lines go to the
 // partner and stay off the host's screen (HookMsg).
-uint8_t& ShowSubtitles() { return Ref<uint8_t>(0xBA678C); }
+uint8_t& ShowSubtitles() { return Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_PrefsShowSubtitles", 0x44)); }
 bool g_forwardOnly = false;
 // host: its story mission took the camera (POINT_CAMERA_AT_*, ATTACH_CAMERA_*, SET_CAMERA_BEHIND/IN_FRONT_OF_CHAR),
 // until the camera looks at the player again. Doors, stunt jumps and RC toys take it too, but not by a mission's command.
@@ -834,17 +864,17 @@ bool DialogueLine(const char* t) { return t && t[0] == '~' && t[1] == 'z' && t[2
 // "Home Invasion" the truck takes it from the partner (its LOCATE_CHAR_ON_FOOT_3D at the truck and the enter button that
 // follows). The command's own answer is replaced through the game's own way of setting it (CRunningScript::
 // UpdateCompareFlag, after its condition state was put back), so NOT and the AND/OR chains come out as for its own.
-int32_t MissionLocal(int n) { return Ref<int32_t>(0xA48960 + (uintptr_t)n * 4); }  // CTheScripts::LocalVariablesForCurrentMission
+int32_t MissionLocal(int n) { return Ref<int32_t>(game::ResolveKey(0xA48960) + (uintptr_t)n * 4); }  // CTheScripts::LocalVariablesForCurrentMission
 void* g_crateAtTruck = nullptr;  // the mission whose truck check just passed for the partner
 // GUNS1's LOCATE_CHAR_ON_FOOT_3D $PLAYER_ACTOR 154@ 155@ 24.0 1.5 1.5 2.0 0: the place to load a crate
 const uint8_t kGunsTruck[] = {0xFF, 0x00, 0x02, 0x0C, 0x00, 0x03, 0x9A, 0x00, 0x03, 0x9B, 0x00, 0x06, 0x00, 0x00, 0xC0, 0x41, 0x06,
                               0x00, 0x00, 0xC0, 0x3F, 0x06, 0x00, 0x00, 0xC0, 0x3F, 0x06, 0x00, 0x00, 0x00, 0x40, 0x04, 0x00};
 void SendHint(bool on, const char* key);  // below
 int CrateAnswer(void* script, uint16_t op, const uint8_t* ip) {
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams
     int32_t cj = Ref<int32_t>(addr::ScriptSpace + 12);  // $PLAYER_ACTOR
     if ((op == 0x0737 || op == 0x0475) && p[0] == cj && PartnerHolds(GetObject(p[1]))) return 1;
-    std::string name(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8));
+    std::string name(ScriptLabel(script), strnlen(ScriptLabel(script), 8));
     if (op == 0x00FF && p[0] == cj && name == "guns1" && !memcmp(ip, kGunsTruck, sizeof kGunsTruck)) {
         int crate = MissionLocal(36);  // 36@: the crate carried, 60@: one is
         void* holder = nullptr;
@@ -1075,7 +1105,10 @@ std::vector<PersonOnCar> g_personOnCar;  // waiting for their copies
 // On the ladder of the fire truck (model 544) the place is told 1000 m lower: below -900 CPed::PositionAttachedPed
 // (0x5DFDF0) takes the ladder's frame (+0x69C) and puts the 1000 back. "End of the Line" hangs Sweet and a cop so.
 bool OnLadder(const CVector& offset) { return offset.z < -900.0f; }
-bool HasLadder(CVehicle* v) { return v->ModelIndex() == 544 && Field<void*>(v, 0x69C); }
+bool HasLadder(CVehicle* v) {
+    // CAutomobile::m_aCarNodes[CAR_MISC_B] (the fire truck's ladder): 0x69C in the 32-bit build, 0x880 on x86-64
+    return v->ModelIndex() == 544 && Field<void*>(v, GAME_FIELD_OFFSET("CAutomobile", "m_aCarNodes", 0x648) + 21 * (int)sizeof(void*));
+}
 bool SendPersonOnCar(bool on, const int32_t* p, uint8_t flags = 0) {
     uint8_t kind;
     uint16_t id;
@@ -1289,7 +1322,7 @@ void GunnerOn(CPlayerPed* me, int car, bool ownCar) {
     g_gunner.stood = me->GetPosition();
     g_gunner.held = me->ActiveWeapon().type;
     void* info = Call<0x743C60, void*>(g_gunner.weapon, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo
-    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, 0x14), 0, NUM_WEAPON_SLOTS - 1) : 0];  // m_nSlot
+    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14)), 0, NUM_WEAPON_SLOTS - 1) : 0];  // m_nSlot
     g_gunner.slotType = had.type, g_gunner.slotAmmo = had.ammoTotal;  // one like the vehicle's too: its count back after
     if (me->AreaCode() != 0) Cmd(0x0860).I(h).I(0).Run(), Cmd(0x04BB).I(0).Run();  // SET_CHAR_AREA_VISIBLE, SET_AREA_VISIBLE
     Cmd(0x0464).I(h).I(car).F(o.x).F(o.y).F(o.z).I(side).F(g_gunner.range).I(g_gunner.weapon).Run();  // ATTACH_CHAR_TO_CAR
@@ -1458,11 +1491,11 @@ void SharedLifeUpdate() {
         bool was = std::exchange(g_deadBefore[id], dead);
         void* s = dead && !was && Net().SharedLife() && HostOnMission() ? FindMissionScript() : nullptr;
         if (!s || !StoryMission(s)) continue;
-        Field<uint8_t>(s, 0xD4) = 1;  // m_DoneDeathArrest
+        Field<uint8_t>(s, GAME_FIELD_OFFSET("CRunningScript", "DoneDeatharrest", 0xD4)) = 1;  // m_DoneDeathArrest
         Cmd(0x045C).Run();            // FAIL_CURRENT_MISSION
         ui::TheChat().AddSystem(Format(TR("Игрок %s погиб. Миссия провалена.",
                                           "%s died. Mission failed."), Net().PeerName(id).c_str()));
-        LOGI("Shared life: player %d died, %.8s fails", id, Field<char[8]>(s, 0x08));
+        LOGI("Shared life: player %d died, %.8s fails", id, ScriptLabel(s));
     }
 }
 
@@ -1504,7 +1537,7 @@ void __fastcall HookKillPlayer(void* info, void* edx) {
             g_down = {true, rp->id, NowMs(), 0};
             ui::TheChat().AddSystem(TR("Вы погибли. Сейчас вы появитесь рядом с напарником.",
                                        "You died. You will appear next to your partner in a moment."));
-            LOGI("Down in the mission (%.8s): getting up beside player %d", Field<char[8]>(s, 0x08), rp->id);
+            LOGI("Down in the mission (%.8s): getting up beside player %d", ScriptLabel(s), rp->id);
         }
         return;
     }
@@ -1540,12 +1573,12 @@ void Revive(CPlayerPed* me, const RemotePlayer& rp) {
         me->Vehicle() = nullptr;
         me->PedFlags() &= ~0x100u;  // bInVehicle
     }
-    me->Health() = (float)PlayerInfos()[0].maxHealth;
-    Field<int32_t>(me, 0x750) = 0;                   // CPed::m_nDeathTimeMS
+    me->Health() = (float)PlayerInfos()[0].MaxHealth();
+    Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nTimeOfDeath", 0x750)) = 0;                   // CPed::m_nDeathTimeMS
     me->Flags() = (me->Flags() | 0x80u) & ~0x800u;  // bIsVisible, not bRemoveFromWorld
     if (me->PedFlags() & 0x8000u) {                  // a katana took the head (as HookRestorePlayer)
         me->PedFlags() &= ~0x8000u;
-        Field<int8_t>(me, 0x754) = -1;
+        Field<int8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nLimbRemoveIndex", 0x754)) = -1;
     }
     CallMethod<0x60CD20>(me, false);  // CPlayerPed::SetInitialState: the death's tasks and state gone, on foot
     CallMethod<0x5DED50>(me);         // CPed::RestartNonPartialAnims
@@ -1576,8 +1609,8 @@ void NoteHunters(CPlayerPed* me) {
     for (int i = 0; pool && i < pool->size; ++i) {
         auto* p = (CPed*)(pool->objects + (size_t)i * kPedPoolElemSize);
         if (pool->byteMap[i] < 0 || p->IsPlayer() || p->CreatedBy() != 2 || !p->Intelligence()) continue;  // PED_MISSION
-        void* kill = CallMethod<0x681740, void*>((uint8_t*)p->Intelligence() + 4, 1000);  // FindActiveTaskByType
-        if (kill && Field<CPed*>(kill, 0x10) == (CPed*)me) g_hunters.push_back(GetPedRef(p));
+        void* kill = CallMethod<0x681740, void*>(game::TaskManagerOf(p->Intelligence()), 1000);  // FindActiveTaskByType
+        if (kill && Field<CPed*>(kill, GAME_FIELD_OFFSET("CTaskComplexKillPedOnFoot", "m_pTargetPed", 0x10)) == (CPed*)me) g_hunters.push_back(GetPedRef(p));
     }
 }
 void HuntAgain(CPlayerPed* me) {
@@ -1706,9 +1739,9 @@ void ApplyPersonsOnCars() {
         // takes degrees); a new attachment would give it its gun anew.
         RemotePlayer* rider = it->kind == 3 ? Players::Instance().Get((uint8_t)it->id) : nullptr;
         if (ready && it->on && (it->flags & ATTACH_ABOARD) && p->AttachedTo() == (CPhysical*)veh) {
-            Field<CVector>(p, 0x76C) = it->offset;
-            Field<uint16_t>(p, 0x778) = (uint16_t)std::clamp(it->heading, 0, 3);
-            Field<float>(p, 0x77C) = it->range * 0.017453292f;
+            Field<CVector>(p, GAME_FIELD_OFFSET("CPed", "m_vecAttachOffset", 0x76C)) = it->offset;
+            Field<uint16_t>(p, GAME_FIELD_OFFSET("CPed", "m_nAttachLookDirn", 0x778)) = (uint16_t)std::clamp(it->heading, 0, 3);
+            Field<float>(p, GAME_FIELD_OFFSET("CPed", "m_fAttachHeadingLimit", 0x77C)) = it->range * 0.017453292f;
             if (rider) rider->seatAboard = SeatPose(it->flags);
             it = g_personOnCar.erase(it);
             continue;
@@ -1717,7 +1750,7 @@ void ApplyPersonsOnCars() {
             // A player's copy goes on as a mission's person does. As a player it took the game's player branch
             // (CPed::AttachPedToEntity), which sets this game's camera to the gunner's (CCamera::SetNewPlayerWeaponMode): the
             // partner had the host's crosshair at the start marker of "The Da Nang Thang" ("Reuniting the Families" too, 28.10)
-            int32_t& type = Field<int32_t>(p, 0x598);  // CPed::m_nPedType: 0 and 1 are the players
+            int32_t& type = Field<int32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedType", 0x598));  // CPed::m_nPedType: 0 and 1 are the players
             int32_t was = type;
             if (it->kind == 3) type = 4;  // PED_TYPE_CIVMALE
             if (it->on)
@@ -1864,10 +1897,10 @@ uint64_t g_loudSentMs = 0, g_partnerLoudMs = 0;
 void ShowOwnNoise(bool on) { ShowOwnCounter(kNoiseVar, "GUNS1_5", on); }
 // our counter's entry as it is now (its display state), to put back over the host's block in the same slot
 bool TakeOwnEntry(uint32_t varOffset, uint8_t* entry, int& slot) {
-    auto* t = (uint8_t*)kOnscreenTimer;
+    auto* t = OnscreenTimerBase();
     for (int i = 0; i < 4; ++i)
-        if (*(uint32_t*)(t + 0x40 + i * 0x44) == varOffset) {
-            memcpy(entry, t + 0x40 + i * 0x44, 0x44);
+        if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == varOffset) {
+            memcpy(entry, t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), (size_t)GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
             slot = i;
             return true;
         }
@@ -1910,7 +1943,7 @@ void HandleHint(uint8_t from, Reader& r) {
     bool on = r.U8() != 0;
     std::string key = r.Str(8);
     if (!r.Ok() || from != Net().HostId() || Net().IsHost() || !core::IsPlayerReady() || key.empty()) return;
-    const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, key.c_str());  // CText::Get (TheText)
+    const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), key.c_str());  // CText::Get (TheText)
     if (on && text && *text) Cmd(0x03E5).S8(key.c_str()).Run();  // PRINT_HELP: sent again while it holds
     else if (!on) Cmd(0x03E6).Run();                    // CLEAR_HELP
 }
@@ -1923,7 +1956,7 @@ std::vector<std::pair<void*, const uint8_t*>> g_missionThreads;
 void NoteMissionThread() {
     void* s = Ref<void*>(0xA8B42C);  // CTheScripts::pActiveScripts: the new thread heads the list
     if (!s) return;
-    const uint8_t* base = Field<const uint8_t*>(s, 0x10);  // m_pBaseIP
+    const uint8_t* base = Field<const uint8_t*>(s, GAME_FIELD_OFFSET("CRunningScript", "BaseAddressOfThisScript", 0x10));  // m_pBaseIP
     for (auto& t : g_missionThreads)
         if (t.first == s) return void(t.second = base);  // a slot of the pool (96 threads) used again: one line each
     g_missionThreads.push_back({s, base});
@@ -1938,8 +1971,8 @@ void SendText(uint8_t kind, const char* text, uint32_t time, uint16_t flag, cons
 // shortcut: only where APCHECK serves the gate in this game (our player within 65 m of it); counting the other player there
 // too would tie APCHECK to one site while the two are at two airports
 int AirportGateAnswer(void* script, uint16_t op) {
-    if ((op != 0x0471 && op != 0x00FE) || _strnicmp(Field<char[8]>(script, 0x08), "apgate", 8)) return -1;
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    if ((op != 0x0471 && op != 0x00FE) || _strnicmp(ScriptLabel(script), "apgate", 8)) return -1;
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     const auto* f = (const float*)p;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || p[0] != GetPedRef(me) || (op == 0x00FE && f[4] != 4.5f)) return -1;
@@ -1965,7 +1998,7 @@ constexpr uint64_t kGoalMaxMs = 45000;
 int ObjectiveAnswer(void* script, uint16_t op) {
     bool d3 = op >= 0x00FE && op <= 0x0103, d2 = op >= 0x00EC && op <= 0x00F1;
     if ((!d2 && !d3) || !Net().IsHost() || !Replicating() || !StoryMission(script)) return -1;
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     const auto* f = (const float*)p;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || p[0] != GetPedRef(me) || !p[d3 ? 7 : 5] || Ref<uint32_t>(kOnscreenTimer)) return -1;  // the clock's variable
@@ -1991,7 +2024,7 @@ int ObjectiveAnswer(void* script, uint16_t op) {
     g_goalWait.seenMs = now;
     g_goalWait.who = coming;
     if (coming.empty() || g_goalWait.skipped || now - g_goalWait.since > kGoalMaxMs) return -1;
-    if (!g_goalWait.heldMs) LOGI("At the mission's marker %.0f,%.0f: waiting for the partner (%.8s)", at.x, at.y, Field<char[8]>(script, 0x08));
+    if (!g_goalWait.heldMs) LOGI("At the mission's marker %.0f,%.0f: waiting for the partner (%.8s)", at.x, at.y, ScriptLabel(script));
     g_goalWait.heldMs = now;
     return 0;  // not there yet
 }
@@ -2023,10 +2056,10 @@ bool LocateOfNobody(void* script, uint16_t op) {
     for (const Kind& k : kKinds)
         if (op >= k.first && op <= k.last) kind = &k;
     if (!kind) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);  // CRunningScript::m_pCurrentIP: at the parameters
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // CRunningScript::m_pCurrentIP: at the parameters
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)(kind->other ? 2 : 1));  // CRunningScript::CollectParameters: the handles
-    int handle = Ref<int32_t>(0xA43C78), other = Ref<int32_t>(0xA43C7C);  // CTheScripts::ScriptParams
+    int handle = Ref<int32_t>(0xA43C78), other = game::ScriptParams()[1];  // CTheScripts::ScriptParams
     ip = at;
     bool person = GetPed(handle) != nullptr;
     bool against = kind->other == NONE || (kind->other == PERSON ? GetPed(other) != nullptr
@@ -2036,7 +2069,7 @@ bool LocateOfNobody(void* script, uint16_t op) {
     CallMethod<0x4859D0>(script, false);  // CRunningScript::UpdateCompareFlag
     static int told = 0;
     if (told++ < 5)
-        LOGW("%.8s: %04X of %s that is not there (handles %d, %d): not there", Field<char[8]>(script, 0x08), op,
+        LOGW("%.8s: %04X of %s that is not there (handles %d, %d): not there", ScriptLabel(script), op,
              !person ? "a person" : kind->other == PERSON ? "another person" : kind->other == CAR ? "a car" : "an object", handle,
              kind->other ? other : -1);
     return true;
@@ -2047,7 +2080,7 @@ bool LocateOfNobody(void* script, uint16_t op) {
 // object left in the pool (Patches). Its parameters taken as it takes them, nothing played.
 bool AnimOfNoObject(void* script, uint16_t op) {
     if (op != 0x075A) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)1);  // the object's handle
     int handle = Ref<int32_t>(0xA43C78);
@@ -2060,7 +2093,7 @@ bool AnimOfNoObject(void* script, uint16_t op) {
     CallMethod<0x463D50>(script, block, (uint8_t)sizeof block);
     CallMethod<0x464080>(script, (int16_t)3);
     static int told = 0;
-    if (told++ < 5) LOGW("%.8s: %04X of an object that is not there (handle %d): not played", Field<char[8]>(script, 0x08), op, handle);
+    if (told++ < 5) LOGW("%.8s: %04X of an object that is not there (handle %d): not played", ScriptLabel(script), op, handle);
     return true;
 }
 
@@ -2070,10 +2103,10 @@ bool AnimOfNoObject(void* script, uint16_t op) {
 // GET_DRIVER_OF_CAR's for a car with nobody at the wheel.
 bool PassengerOfEmptySeat(void* script, uint16_t op) {
     if (op != 0x0432) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)2);  // the car's handle and the seat
-    int car = Ref<int32_t>(0xA43C78), seat = Ref<int32_t>(0xA43C7C);
+    int car = Ref<int32_t>(0xA43C78), seat = game::ScriptParams()[1];
     CVehicle* v = GetVehicle(car);
     if (v && seat >= 0 && seat < 8 && v->Passengers()[seat]) {
         ip = at;
@@ -2082,14 +2115,14 @@ bool PassengerOfEmptySeat(void* script, uint16_t op) {
     Ref<int32_t>(0xA43C78) = -1;
     CallMethod<0x464370>(script, (int16_t)1);  // CRunningScript::StoreParameters: into the answer's variable
     static int told = 0;
-    if (told++ < 5) LOGW("%.8s: %04X of seat %d of car %d with nobody in it: -1", Field<char[8]>(script, 0x08), op, seat, car);
+    if (told++ < 5) LOGW("%.8s: %04X of seat %d of car %d with nobody in it: -1", ScriptLabel(script), op, seat, car);
     return true;
 }
 
 // Where a script's place in the log counts from: its own code (a mission, a streamed script), or main.scm for a thread of
 // main.scm, whose m_pBaseIP CTheScripts::StartNewScript leaves null (16.11: the log gave the address twice)
 int ScriptOffset(void* script, const uint8_t* ip) {
-    const uint8_t* base = Field<const uint8_t*>(script, 0x10);
+    const uint8_t* base = Field<const uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "BaseAddressOfThisScript", 0x10));
     return (int)(ip - (base ? base : (const uint8_t*)addr::ScriptSpace));
 }
 
@@ -2100,7 +2133,7 @@ int ScriptOffset(void* script, const uint8_t* ip) {
 // A parameter of another type than a number (a string of a newer CLEO) leaves the command to CLEO.
 bool MemoryOfNothing(void* script, uint16_t op) {
     if (op != 0x0A8D && op != 0x0A8C) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     uint8_t* at = ip;
     int32_t p[4] = {};
     int count = op == 0x0A8D ? 3 : 4;
@@ -2123,7 +2156,7 @@ bool MemoryOfNothing(void* script, uint16_t op) {
     }
     static int told = 0;
     if (told++ < 5)
-        LOGW("Script %.8s (%+d from its start) %s memory at %08X (%d bytes), where nothing is: %s", Field<char[8]>(script, 0x08),
+        LOGW("Script %.8s (%+d from its start) %s memory at %08X (%d bytes), where nothing is: %s", ScriptLabel(script),
              ScriptOffset(script, at - 2), answer ? "reads" : "writes", (unsigned)p[0], p[1], answer ? "0 read" : "not written");
     return true;
 }
@@ -2134,10 +2167,10 @@ bool MemoryOfNothing(void* script, uint16_t op) {
 // walked off on his own, his controls gone (a player's comment, 02.11). In the single game the player never rides beside
 // anyone and a job starts at the wheel: riding beside the other player, R3 sees this one out of any car.
 bool PassengerJobButton(void* script, uint16_t op) {
-    if (op != 0x00DF || !Net().Online() || _strnicmp(Field<char[8]>(script, 0x08), "r3", 8)) return false;
+    if (op != 0x00DF || !Net().Online() || _strnicmp(ScriptLabel(script), "r3", 8)) return false;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me || !me->InVehicle() || !me->Vehicle() || me->Vehicle()->Driver() == me) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)1);  // the person's handle
     if (Ref<int32_t>(0xA43C78) != GetPedRef(me)) {
@@ -2155,7 +2188,7 @@ bool PassengerJobButton(void* script, uint16_t op) {
 // report, 08.11; the user's choice: as any killed driver). Without it the car brakes, the driver falls out after 2 s and
 // the passengers stay seated, as with the other mission people. Its parameters taken, the flag not set.
 bool CriminalsDieSeated(void* script, uint16_t op) {
-    if (op != 0x0982 || !Net().Online() || _strnicmp(Field<char[8]>(script, 0x08), "copcar", 8)) return false;
+    if (op != 0x0982 || !Net().Online() || _strnicmp(ScriptLabel(script), "copcar", 8)) return false;
     CallMethod<0x464080>(script, (int16_t)2);  // CRunningScript::CollectParameters: the criminal, the flag
     return true;
 }
@@ -2169,7 +2202,7 @@ bool CriminalsDieSeated(void* script, uint16_t op) {
 constexpr uint16_t kGymMenuFrames = 34856;
 void GymMenuFrames(void* script, uint16_t op, const uint8_t* ip) {
     if ((op != 0x0004 && op != 0x0008) || ip[2] != 0x02 || *(const uint16_t*)(ip + 3) != kGymMenuFrames ||
-        _strnicmp(Field<char[8]>(script, 0x08), "gym", 3))
+        _strnicmp(ScriptLabel(script), "gym", 3))
         return;
     static uint32_t since = 0;
     if (op == 0x0004) {  // SET_VAR_INT $34856 0: the menu comes up
@@ -2187,8 +2220,8 @@ void GymMenuFrames(void* script, uint16_t op, const uint8_t* ip) {
 // after it find no stars and give it.
 constexpr uint32_t kTorenoStars = 0x1A3C89 - 0x1A07D6;
 void TorenoStars(void* script, uint16_t op, const uint8_t* ip) {
-    uint8_t& yes = Field<uint8_t>(script, 0xC5);  // m_bCondResult, of an IF with this one condition
-    if (op != 0x010F || (uintptr_t)ip != 0xA7A6A0 + kTorenoStars || _strnicmp(Field<char[8]>(script, 0x08), "driv3", 8) ||
+    uint8_t& yes = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5));  // m_bCondResult, of an IF with this one condition
+    if (op != 0x010F || (uintptr_t)ip != (uintptr_t)(addr::ScriptSpace + (0xA7A6A0 - 0xA49960) + kTorenoStars) || _strnicmp(ScriptLabel(script), "driv3", 8) ||
         yes || MissionLocal(108))
         return;
     yes = 1;
@@ -2201,7 +2234,7 @@ void TorenoStars(void* script, uint16_t op, const uint8_t* ip) {
 // Players are nobody's to let go, and a copy's seat is its owner's game's to say.
 bool ReleasesPlayer(void* script, uint16_t op) {
     if ((op != 0x01C2 && op != 0x0622) || !Net().Online()) return false;
-    uint8_t*& ip = Field<uint8_t*>(script, 0x14);
+    uint8_t*& ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     uint8_t* at = ip;
     CallMethod<0x464080>(script, (int16_t)1);  // the person's handle
     CPed* ped = GetPed(Ref<int32_t>(0xA43C78));
@@ -2211,7 +2244,7 @@ bool ReleasesPlayer(void* script, uint16_t op) {
     CallMethod<0x464080>(script, (int16_t)(op == 0x0622 ? 2 : 1));
     static int told = 0;
     if (told++ < 5)
-        LOGW("%.8s: %04X of %s: not done", Field<char[8]>(script, 0x08), op, copy ? "the other player's copy" : "our player");
+        LOGW("%.8s: %04X of %s: not done", ScriptLabel(script), op, copy ? "the other player's copy" : "our player");
     return true;
 }
 
@@ -2238,12 +2271,12 @@ void NoteModelWait(void* script) {
     if (now - w.last > 1000) w = {now, now, false, false};  // asked for anew
     w.last = now;
     void* mi = ModelInfoOf(model);
-    int txd = mi ? ModelCount() + Field<int16_t>(mi, 0x0A) : -1;  // CBaseModelInfo::m_nTxdIndex
+    int txd = mi ? ModelCount() + Field<int16_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_txdIndex", 0x0A)) : -1;  // CBaseModelInfo::m_nTxdIndex
     if (!w.again && now - w.since >= 10000) {
         w.again = true;
         if (txd >= ModelCount()) RequestModel(txd, 0x4 | 0x10);
         RequestModel(model, 0x4 | 0x10);
-        LOGW("%.8s has waited 10 s for model %d (state %d, its txd %d state %d): asked for again, first", Field<char[8]>(script, 0x08),
+        LOGW("%.8s has waited 10 s for model %d (state %d, its txd %d state %d): asked for again, first", ScriptLabel(script),
              model, ModelLoadState(model), txd, ModelLoadState(txd));
     }
     if (w.told || now - w.since < 15000) return;
@@ -2252,9 +2285,11 @@ void NoteModelWait(void* script) {
     // states, ms_disableStreaming
     LOGW("%.8s has waited 15 s for model %d (state %d, its txd %d state %d): streaming %u of %u KB, %d asked for (%u first), "
          "channels %d %d%s",
-         Field<char[8]>(script, 0x08), model, ModelLoadState(model), txd, ModelLoadState(txd), Ref<uint32_t>(0x8E4CB4) / 1024,
-         Ref<uint32_t>(0x8A5A80) / 1024, Ref<int32_t>(0x8E4CB8), Ref<uint32_t>(0x8E4BA0), Ref<int32_t>(0x8E4A60 + 0x80),
-         Ref<int32_t>(0x8E4A60 + 0x98 + 0x80), Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
+         ScriptLabel(script), model, ModelLoadState(model), txd, ModelLoadState(txd), Ref<uint32_t>(0x8E4CB4) / 1024,
+         Ref<uint32_t>(0x8A5A80) / 1024, Ref<int32_t>(0x8E4CB8), Ref<uint32_t>(0x8E4BA0),
+         Ref<int32_t>(game::ResolveKey(0x8E4A60) + GAME_FIELD_OFFSET("CStreaming::StreamChannel", "status", 0x80)),
+         Ref<int32_t>(game::ResolveKey(0x8E4A60) + GAME_CLASS_SIZE("CStreaming::StreamChannel", 0x98) + GAME_FIELD_OFFSET("CStreaming::StreamChannel", "status", 0x80)),
+         Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
 }
 
 // A command's handler that is not code: the opcode read took it past the end of the table (opcode / 100), so the
@@ -2279,7 +2314,85 @@ alignas(4) uint8_t g_noVariable[64];
 void* g_noVariableOf = nullptr;  // the script whose command asked for one
 using ScriptVariableFn = void*(__fastcall*)(void*, void*, int);
 ScriptVariableFn g_origScriptVariable = nullptr;
+#ifdef _WIN64
+// The legacy game's CRunningScript::ReadArrayInformation guard (Patches.cpp) cannot hook the function on x86-64
+// because sa_modern inlines it into GetPointerToScriptVariable. Every array write goes through
+// GetPointerToScriptVariable, so do the same check here before the game reads/writes the indexed location:
+// arguments of array types carry a base address, the index variable's slot and a flag saying whether the index
+// variable is a global one. An index outside the global script space (bytes) or the script's locals (missions 1024,
+// others 34) is taken as 0. Only scripts in CTheScripts::ScriptsArray are guarded, as in the legacy hook; a script
+// from another source (e.g. CLEO) keeps the game's behaviour.
+constexpr uintptr_t kScriptsArray = 0xA8B430;   // CTheScripts::ScriptsArray
+constexpr uintptr_t kMissionLocals = 0xA48960;  // CTheScripts::LocalVariablesForCurrentMission
+bool GuardScriptArrayArg(void* script, const uint8_t* pc, uint8_t argType, void*& result) {
+    const bool global = argType == 0x07 || argType == 0x0C || argType == 0x12;
+    const bool local = argType == 0x08 || argType == 0x0D || argType == 0x13;
+    if (!global && !local) return false;
+    const uintptr_t scriptsArray = game::ResolveKey(kScriptsArray);
+    const uintptr_t clsSize = GAME_CLASS_SIZE("CRunningScript", 0xE0);
+    if (!scriptsArray || (uintptr_t)script < scriptsArray || (uintptr_t)script >= scriptsArray + 96 * clsSize)
+        return false;
+    if (!pc || !mem::IsReadable(pc, 7)) return false;  // argument type byte + three 16-bit words
+    uint16_t base = 0, varIndex = 0, info = 0;
+    memcpy(&base, pc + 1, 2), memcpy(&varIndex, pc + 3, 2), memcpy(&info, pc + 5, 2);
+    const bool mission = game::ScriptMissionFlag(script) != 0;
+    const uintptr_t scriptSpace = game::addr::ScriptSpace;
+    const uintptr_t missionLocals = game::ResolveKey(kMissionLocals);
+    int32_t index = 0;
+    if (info & 0x8000) {  // ARRAY_INDEX_IS_GLOBAL
+        if (!scriptSpace) return false;
+        memcpy(&index, (const void*)(scriptSpace + varIndex), 4);
+    } else {
+        const uintptr_t locals = mission ? missionLocals
+                                         : (uintptr_t)script + GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C);
+        if (!locals) return false;
+        memcpy(&index, (const void*)(locals + (uintptr_t)varIndex * 4), 4);
+    }
+    int element = 0, units = 0, room = 0;
+    switch (argType) {
+        case 0x07: element = 4, units = 4; break;
+        case 0x0C: element = 8, units = 8; break;
+        case 0x12: element = 16, units = 16; break;
+        case 0x08: element = 1, units = 1; break;
+        case 0x0D: element = 2, units = 2; break;
+        case 0x13: element = 4, units = 4; break;
+    }
+    const int32_t rawIndex = index;
+    if (global) {
+        room = (int)game::ScriptVariables();
+        if (!scriptSpace || !room) return false;
+        if (index < 0 || (int64_t)base + ((int64_t)index + 1) * element > room) index = 0;
+        result = (void*)(scriptSpace + base + (uintptr_t)index * units);
+    } else {
+        room = mission ? 1024 : 34;
+        uintptr_t locals = mission ? missionLocals
+                                   : (uintptr_t)script + GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C);
+        if (!locals) return false;
+        if (index < 0 || (int64_t)base + ((int64_t)index + 1) * element > room) index = 0;
+        result = (void*)(locals + ((uintptr_t)base + (uintptr_t)index * units) * 4);
+    }
+    if (index == 0 && rawIndex != 0) {
+        static int told = 0;
+        if (told++ < 10)
+            LOGW("Script %.8s at %u: array index %d past its memory, taken as 0", game::ScriptLabel(script),
+                 (unsigned)((uintptr_t)pc - scriptSpace), rawIndex);
+    }
+    return true;
+}
+#endif
 void* __fastcall HookScriptVariable(void* script, void* edx, int type) {
+#ifdef _WIN64
+    if (script && type >= 0) {
+        uint8_t* pc = game::Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
+        if (pc && mem::IsReadable(pc, 1)) {
+            void* result = nullptr;
+            if (GuardScriptArrayArg(script, pc, *pc, result)) {
+                game::Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = pc + 7;
+                return result;
+            }
+        }
+    }
+#endif
     if (void* v = g_origScriptVariable(script, edx, type)) return v;
     g_noVariableOf = script;
     memset(g_noVariable, 0, sizeof g_noVariable);
@@ -2290,15 +2403,20 @@ void* __fastcall HookScriptVariable(void* script, void* edx, int type) {
 // as Process calls it: the opcode read, the instruction pointer past it, the NOT flag set.
 using CommandHandlerFn = int8_t(__thiscall*)(void*, int);
 bool StartOfOwnStory(void* script, uint16_t op);  // below, with the start points
+int8_t RunProcessCommands0To99(void* script);  // below, after the x64 handler table wrappers
 
 int8_t ScriptCommand(void* script, void* handler, int command) {
     if (!HandlerIsCode(handler)) {  // the game would crash: the script ends as its own TERMINATE_THIS_SCRIPT ends it
-        const uint8_t* ip = Field<uint8_t*>(script, 0x14);
+        const uint8_t* ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
         LOGW("Script %.8s (%s%s) reads command %04X at %08X (%+d from its start), whose handler %08X is not code: ended",
-             Field<char[8]>(script, 0x08), Field<uint8_t>(script, 0xC7) ? "streamed" : "main.scm",
-             Field<uint8_t>(script, 0xDC) ? ", a mission" : "", command & 0xFFFF, (unsigned)(uintptr_t)ip,
+             ScriptLabel(script), Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) ? "streamed" : "main.scm",
+             ScriptMissionFlag(script) ? ", a mission" : "", command & 0xFFFF, (unsigned)(uintptr_t)ip,
              ScriptOffset(script, ip), (unsigned)(uintptr_t)handler);
+#ifdef _WIN64
+        return RunProcessCommands0To99(script);
+#else
         return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);  // the table's first: ProcessCommands0To99
+#endif
     }
     if (LocateOfNobody(script, (uint16_t)command) || PassengerOfEmptySeat(script, (uint16_t)command) ||
         AnimOfNoObject(script, (uint16_t)command) || PassengerJobButton(script, (uint16_t)command) ||
@@ -2306,25 +2424,25 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         MemoryOfNothing(script, (uint16_t)command) || StartOfOwnStory(script, (uint16_t)command) ||
         rules::SkipCommand(script, (uint16_t)command))
         return 0;
-    const uint8_t* ip = Field<uint8_t*>(script, 0x14) - 2;  // CRunningScript::m_pCurrentIP: past the command's opcode
+    const uint8_t* ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) - 2;  // CRunningScript::m_pCurrentIP: past the command's opcode
     uint16_t op = (uint16_t)command;
     // the partner's camera came back to the player in the middle of the host's cutscene ("Fender Ketchup", 30.10): who
     // switches it here is still unknown (SWITCH_WIDESCREEN, RESTORE_CAMERA, RESTORE_CAMERA_JUMPCUT, MISSION_HAS_FINISHED)
     if (g_csState == 2 && (op == 0x02A3 || op == 0x015A || op == 0x02EB || op == 0x00D8) && Net().Online() && !Net().IsHost())
-        LOGI("During the host's cutscene a script here runs %04X (%.8s)", op, Field<char[8]>(script, 0x08));
+        LOGI("During the host's cutscene a script here runs %04X (%.8s)", op, ScriptLabel(script));
     bool forwardOnly = (op == 0x00BB || op == 0x00BC) && !ShowSubtitles() && Net().Online() && Net().IsHost() && Replicating();
     if (forwardOnly) ShowSubtitles() = 1, g_forwardOnly = true;
     bool dressing = (op == 0x087B || op == 0x0784 || op == 0x070D) && Net().Online() && Net().IsHost() && Replicating() &&
                     StoryMission(script);  // GIVE_PLAYER_CLOTHES_OUTSIDE_SHOP, GIVE_PLAYER_CLOTHES, BUILD_PLAYER_MODEL
     if (dressing && op != 0x070D && !g_lookBaseSet)
         memcpy(g_lookBase, FindPlayerPed(0)->ClothesDesc(), sizeof g_lookBase), g_lookBaseSet = true;
-    uint8_t cond = Field<uint8_t>(script, 0xC5);     // CRunningScript::m_bCondResult
-    uint16_t andOr = Field<uint16_t>(script, 0xD0);  // m_nLogicalOp
+    uint8_t cond = Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5));     // CRunningScript::m_bCondResult
+    uint16_t andOr = Field<uint16_t>(script, GAME_FIELD_OFFSET("CRunningScript", "AndOrState", 0xD0));  // m_nLogicalOp
     // TRUCK's ADD_BLIP_FOR_COORD of the drop into 76@: with the trailer off the cab as its player got in, its second
     // stage starts with the trailer lost and hooking it up adds the blip once more. The first one stayed on both maps for
     // good (27.10: two players knock the trailer loose, the other's truck copy stands at the same spot). Taken first.
-    if (op == 0x018A && Field<uint8_t>(script, 0xDC) && !_strnicmp(Field<char[8]>(script, 0x08), "truck", 8))
-        if (int old = MissionLocal(76); BlipAlive(old) && ((Ref<uint8_t>(Trace(old & 0xFFFF) + 0x26) >> 2) & 0xF) == BLIP_COORD) {
+    if (op == 0x018A && ScriptMissionFlag(script) && !_strnicmp(ScriptLabel(script), "truck", 8))
+        if (int old = MissionLocal(76); BlipAlive(old) && ((Ref<uint8_t>(Trace(old & 0xFFFF) + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF) == BLIP_COORD) {
             Call<0x587CE0>(old);  // CRadar::ClearBlip
             LOGI("Trucking: its drop's blip was set again over a live one: the old one removed");
         }
@@ -2339,7 +2457,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         AnnounceScmObject(Ref<int32_t>(addr::ScriptSpace + *(const uint16_t*)(ip + 3)));
     // a joint job of ours: the other player's ambulance or the other player itself for this one command (Jobs.cpp)
     int32_t jobWas = 0;
-    int32_t* jobVar = Net().Online() && Field<uint8_t>(script, 0xDC) ? jobs::BeforeCommand(script, op, ip, jobWas) : nullptr;
+    int32_t* jobVar = Net().Online() && ScriptMissionFlag(script) ? jobs::BeforeCommand(script, op, ip, jobWas) : nullptr;
     bool story = Net().Online() && Net().IsHost() && Replicating() && StoryMission(script);
     if (story && !jobVar) jobVar = rules::BeforeCommand(script, ip, jobWas);  // a stretch of the mission that goes for another player
     g_noVariableOf = nullptr;
@@ -2349,9 +2467,13 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if (jobVar) *jobVar = jobWas;
     if (std::exchange(g_noVariableOf, nullptr) == script) {
         LOGW("Script %.8s (%s%s) reads command %04X at %08X (%+d from its start) with no variable where it needs one: ended",
-             Field<char[8]>(script, 0x08), Field<uint8_t>(script, 0xC7) ? "streamed" : "main.scm",
-             Field<uint8_t>(script, 0xDC) ? ", a mission" : "", op, (unsigned)(uintptr_t)ip, ScriptOffset(script, ip));
+             ScriptLabel(script), Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) ? "streamed" : "main.scm",
+             ScriptMissionFlag(script) ? ", a mission" : "", op, (unsigned)(uintptr_t)ip, ScriptOffset(script, ip));
+#ifdef _WIN64
+        return RunProcessCommands0To99(script);
+#else
         return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);  // TERMINATE_THIS_SCRIPT, as for a handler that is not code
+#endif
     }
     if (story) rules::AfterCommand(op, ip);
     // DONT_REMOVE_OBJECT takes the object off the mission's list, the same frame it was made: the cabins of "Deconstruction",
@@ -2365,10 +2487,10 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // SET_OBJECT_COORDINATES_AND_VELOCITY: the object stored first), the partner's own then follow them (Objects.cpp).
     // After the command: a part only turned or moved a step stands within the 15 m its twin is looked for in.
     if ((op == 0x0177 || op == 0x0453 || op == 0x01BC || op == 0x0815) && Ref<int32_t>(0xB76898) != 0 && Net().Online() &&
-        Net().IsHost() && !_strnicmp(Field<char[8]>(script, 0x08), "crane", 5) && Field<char[8]>(script, 0x08)[5] >= '1' &&
-        Field<char[8]>(script, 0x08)[5] <= '3')
+        Net().IsHost() && !_strnicmp(ScriptLabel(script), "crane", 5) && ScriptLabel(script)[5] >= '1' &&
+        ScriptLabel(script)[5] <= '3')
         AnnounceScmObject(Ref<int32_t>(0xA43C78));
-    if (op == 0x0248 && Field<uint8_t>(script, 0xDC)) NoteModelWait(script);  // HAS_MODEL_LOADED in a mission
+    if (op == 0x0248 && ScriptMissionFlag(script)) NoteModelWait(script);  // HAS_MODEL_LOADED in a mission
     if (op == 0x004F && Net().Online() && Net().IsHost() && MissionThread(script)) NoteMissionThread();  // START_NEW_SCRIPT
     // PLAY_MISSION_PASSED_TUNE: the passed mission's jingle played in the host's game only, the partner saw the text in
     // silence
@@ -2376,14 +2498,14 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if ((op == 0x0737 || op == 0x0475 || op == 0x00FF || op == 0x00E1) && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script))
         if (int answer = CrateAnswer(script, op, ip); answer >= 0) {
-            Field<uint8_t>(script, 0xC5) = cond;
-            Field<uint16_t>(script, 0xD0) = andOr;
+            Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5)) = cond;
+            Field<uint16_t>(script, GAME_FIELD_OFFSET("CRunningScript", "AndOrState", 0xD0)) = andOr;
             CallMethod<0x4859D0>(script, (uint8_t)answer);  // CRunningScript::UpdateCompareFlag
         }
     if (forwardOnly) ShowSubtitles() = 0, g_forwardOnly = false;
     if (dressing && op == 0x070D && g_lookBaseSet) SendMissionLook();
     if (CarDoorCommand(op) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
-        SendCarDoor(op, (const int32_t*)0xA43C78);  // CTheScripts::ScriptParams
+        SendCarDoor(op, game::ScriptParams());  // CTheScripts::ScriptParams
     // CSET_VAR_INT_TO_LVAR_FLOAT $26820 167@: "Home Invasion" just set its noise meter; the partner's full one counts
     if (op == 0x0090 && ip[2] == 0x02 && *(const uint16_t*)(ip + 3) == kNoiseVar && NowMs() - g_partnerLoudMs < 1500 &&
         Net().Online() && Net().IsHost() && StoryMission(script))
@@ -2393,16 +2515,16 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // the host's mission made dive dived again with the wrong parameters
     if ((op == 0x04ED || op == 0x04EF || op == 0x0967 || op == 0x0968) && Net().Online() && Net().IsHost() && Replicating() &&
         MissionThread(script)) {
-        const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams
+        const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams
         if (op == 0x04ED || op == 0x04EF) SendMissionIfp(op == 0x04ED, ScriptText(ip + 2));  // REQUEST_ANIMATION, REMOVE_ANIMATION
         else SendFace(op == 0x0967, p[0], p[1]);
     }
     if (op == 0x05BF && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
-        SendLookAt((const int32_t*)0xA43C78);  // TASK_LOOK_AT_CHAR, as the command read it
+        SendLookAt(game::ScriptParams());  // TASK_LOOK_AT_CHAR, as the command read it
     if (op == 0x0985 && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
-        SendNoCollide((const int32_t*)0xA43C78);  // SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE
+        SendNoCollide(game::ScriptParams());  // SET_CHAR_USES_COLLISION_CLOSEST_OBJECT_OF_TYPE
     if ((op == 0x0464 || op == 0x0465) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script)) {
-        const auto* p = (const int32_t*)0xA43C78;  // ATTACH_CHAR_TO_CAR, DETACH_CHAR_FROM_CAR, as the command read them
+        const auto* p = game::ScriptParams();  // ATTACH_CHAR_TO_CAR, DETACH_CHAR_FROM_CAR, as the command read them
         TrackPersonOnCar(op == 0x0464, p, SendPersonOnCar(op == 0x0464, p));
     }
     // CJ made a vehicle's gunner and back: the gun is the vehicle's (CPed::AttachPedToEntity gives it, the detach takes it
@@ -2410,14 +2532,14 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // object (ATTACH_CHAR_TO_OBJECT, ZERO1's roof) or a bike (ATTACH_CHAR_TO_BIKE) too: after "Air Raid" the partner kept
     // a minigun with no end of ammo (#102). ZERO1 adds 200000 rounds to it right after the attach (ADD_AMMO_TO_CHAR), and
     // that went as a gift: the partner still kept the minigun (15.11). Ammo for CJ while he is on a turret is the turret's.
-    if (op == 0x048F && g_tickWeapons && *(const int32_t*)0xA43C78 == GetPedRef(FindPlayerPed(0)) && StoryMission(script))
+    if (op == 0x048F && g_tickWeapons && *game::ScriptParams() == GetPedRef(FindPlayerPed(0)) && StoryMission(script))
         SendTakeAll(g_tickFrom);
-    if (g_tickWeapons && *(const int32_t*)0xA43C78 == GetPedRef(FindPlayerPed(0)) &&
+    if (g_tickWeapons && *game::ScriptParams() == GetPedRef(FindPlayerPed(0)) &&
         (op == 0x0464 || op == 0x0465 || op == 0x04F4 || op == 0x06A7 || (op == 0x0114 && FindPlayerPed(0)->AttachedTo())))
         g_tickWeapons->Take(FindPlayerPed(0));
     if ((op == 0x00AB || op == 0x0175 || op == 0x0519 || op == 0x0683) && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script))
-        SendCarCommand(op, (const int32_t*)0xA43C78);  // CTheScripts::ScriptParams
+        SendCarCommand(op, game::ScriptParams());  // CTheScripts::ScriptParams
     if (CameraTake(op) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script)) g_scriptCam = true;
     if ((op == 0x0434 || op == 0x0435) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script))
         SendCredits(op == 0x0434);  // START_CREDITS, STOP_CREDITS
@@ -2425,12 +2547,12 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     if (Net().Online()) contest::AfterCommand(script, op, ip);
     if (Net().Online() && Net().IsHost()) courier::AfterCommand(script, op);
     if (JointValet(script)) jobs::ValetAfter(op, ip);
-    if (op == 0x024F && Net().Online() && SideOwning() && Field<uint8_t>(script, 0xDC)) NoteCorona();  // DRAW_CORONA
+    if (op == 0x024F && Net().Online() && SideOwning() && ScriptMissionFlag(script)) NoteCorona();  // DRAW_CORONA
     // POOL2 at a table for two: the second pad's answers are the other player's, and the second player's own table (its
     // attractor, no mission) offers it no game (Pool.cpp); a joint job of ours: the other player counts as its second
     // player (Jobs.cpp)
     if (Net().Online()) {
-        bool mission = Field<uint8_t>(script, 0xDC);
+        bool mission = ScriptMissionFlag(script);
         int answer = pool::Answer(script, op);
         if (answer < 0 && mission) answer = jobs::Answer(script, op);
         if (answer < 0 && !mission) answer = courier::Answer(script, op);
@@ -2440,11 +2562,11 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
         if (answer < 0 && story) answer = rules::Answer(script, handler, command, ip);
         if (answer < 0 && JointValet(script)) answer = jobs::ValetAnswer(op);
         // in the other's valet shift ours stays off: VALET_L and VALET take our player for out of the hotel's grounds
-        if (answer < 0 && op == 0x00A3 && SideJoined() && g_side.joined == "valet" && !_strnicmp(Field<char[8]>(script, 0x08), "valet", 5))
+        if (answer < 0 && op == 0x00A3 && SideJoined() && g_side.joined == "valet" && !_strnicmp(ScriptLabel(script), "valet", 5))
             answer = 0;
         if (answer >= 0) {
-            Field<uint8_t>(script, 0xC5) = cond;
-            Field<uint16_t>(script, 0xD0) = andOr;
+            Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "CmpFlag", 0xC5)) = cond;
+            Field<uint16_t>(script, GAME_FIELD_OFFSET("CRunningScript", "AndOrState", 0xD0)) = andOr;
             CallMethod<0x4859D0>(script, (uint8_t)answer);  // CRunningScript::UpdateCompareFlag
         } else if (mission) {
             pool::AfterCommand(script, op, ip);
@@ -2453,7 +2575,7 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // CLEAR_WANTED_LEVEL of the mission's player, SET_INT_STAT of the city (the end of "The Green Sabre")
     // "Are You Going To San Fierro?" clears the wanted level every frame while the weed burns: a reliable message to each
     // partner and a line in its log every frame (the bots' run of 18.11: 110 a second). Once a second, as the stars below.
-    if ((op == 0x0110 || (op == 0x0629 && *(const int32_t*)0xA43C78 == 181)) && Net().Online() && Net().IsHost() && Replicating() &&
+    if ((op == 0x0110 || (op == 0x0629 && *game::ScriptParams() == 181)) && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script)) {
         static uint64_t lastClearMs = 0;
         if (op != 0x0110 || NowMs() - lastClearMs >= 1000) {
@@ -2464,18 +2586,18 @@ int8_t ScriptCommand(void* script, void* handler, int command) {
     // ALTER_WANTED_LEVEL(_NO_DROP) of the mission's player: the partner by the host gets the stars too. The stars of a
     // mission came to the host alone (#100).
     // "The Da Nang Thang" repeats it every frame from its start to its end: 190 reliable messages a second (04.11).
-    if ((op == 0x010D || op == 0x010E) && *(const int32_t*)0xA43C78 == 0 && Net().Online() && Net().IsHost() && Replicating() &&
+    if ((op == 0x010D || op == 0x010E) && *game::ScriptParams() == 0 && Net().Online() && Net().IsHost() && Replicating() &&
         StoryMission(script)) {
         static uint8_t lastStars = 0xFF;
         static uint64_t lastStarsMs = 0;
-        uint8_t stars = (uint8_t)(std::clamp(((const int32_t*)0xA43C78)[1], 0, 6) | (op == 0x010E ? 0x80 : 0));
+        uint8_t stars = (uint8_t)(std::clamp((game::ScriptParams())[1], 0, 6) | (op == 0x010E ? 0x80 : 0));
         if (stars != lastStars || NowMs() - lastStarsMs >= 1000) {
             lastStars = stars, lastStarsMs = NowMs();
             HostSendPolicy(true, false, stars);
         }
     }
     if ((op == 0x0363 || op == 0x088D || op == 0x03B6) && Net().Online() && Net().IsHost() && Replicating() && StoryMission(script)) {
-        const auto* p = (const float*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+        const auto* p = (const float*)game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
         MapEdit e{op, {p[0], p[1], p[2]}, p[3], ResolvedModel(((const int32_t*)p)[4]), ((const int32_t*)p)[5]};
         if (op == 0x03B6) e.b = ResolvedModel(e.b);
         g_mapEdits.push_back(e);
@@ -2509,7 +2631,9 @@ void HandleMapEdit(uint8_t from, Reader& r) {
 // SET_USES_COLLISION_OF_CLOSEST_OBJECT_OF_TYPE leaves none at all: those are undone at the session's end by the command
 // the other way. The parts of the map keep their flags (IplDef +0x2D loaded, +0x2F held by a script, +0x30 out when far).
 constexpr uintptr_t kBuildingSwaps = 0xA44A30, kHiddenEntities = 0xA449E0;
-constexpr int kNumSwaps = 25, kSwapSize = 12, kNumHidden = 20;
+constexpr int kNumSwaps = 25, kNumHidden = 20;
+inline int SwapSize() { return GAME_CLASS_SIZE("building_swap_struct", 0x0C); }         // 0x0C on 32-bit, 0x10 on x86-64
+inline int HiddenSize() { return GAME_CLASS_SIZE("invisibility_setting_struct", 0x04); }  // 4 on 32-bit, 8 on x86-64
 std::set<int> g_ourSwaps, g_ourHidden, g_ourIpls;
 std::vector<MapEdit> g_undoEdits;
 
@@ -2518,21 +2642,26 @@ void RunPartnerEdit(const MapEdit& e) {
         Cmd(e.op).F(e.at.x).F(e.at.y).F(e.at.z).F(e.radius).I(e.a).I(e.b).Run();
         return;
     }
-    uint8_t swaps[kNumSwaps * kSwapSize], hidden[kNumHidden * 4];
-    memcpy(swaps, (const void*)kBuildingSwaps, sizeof(swaps));
-    memcpy(hidden, (const void*)kHiddenEntities, sizeof(hidden));
+    const int swapSize = SwapSize(), hiddenSize = HiddenSize();
+    std::vector<uint8_t> swaps((size_t)kNumSwaps * swapSize), hidden((size_t)kNumHidden * hiddenSize);
+    memcpy(swaps.data(), (const void*)game::ResolveKey(kBuildingSwaps), swaps.size());
+    memcpy(hidden.data(), (const void*)game::ResolveKey(kHiddenEntities), hidden.size());
     Cmd(e.op).F(e.at.x).F(e.at.y).F(e.at.z).F(e.radius).I(e.a).I(e.b).Run();
     bool entry = false;
-    for (int i = 0; i < kNumSwaps; ++i)
-        if (memcmp((const void*)(kBuildingSwaps + i * kSwapSize), swaps + i * kSwapSize, kSwapSize)) {
-            overlay::KeepAs((void*)(kBuildingSwaps + i * kSwapSize), swaps + i * kSwapSize, kSwapSize);
+    for (int i = 0; i < kNumSwaps; ++i) {
+        uint8_t* at = (uint8_t*)(game::ResolveKey(kBuildingSwaps) + (uintptr_t)i * swapSize);
+        if (memcmp(at, swaps.data() + (size_t)i * swapSize, swapSize)) {
+            overlay::KeepAs(at, swaps.data() + (size_t)i * swapSize, swapSize);
             g_ourSwaps.insert(i), entry = true;
         }
-    for (int i = 0; i < kNumHidden; ++i)
-        if (memcmp((const void*)(kHiddenEntities + i * 4), hidden + i * 4, 4)) {
-            overlay::KeepAs((void*)(kHiddenEntities + i * 4), hidden + i * 4, 4);
+    }
+    for (int i = 0; i < kNumHidden; ++i) {
+        uint8_t* at = (uint8_t*)(game::ResolveKey(kHiddenEntities) + (uintptr_t)i * hiddenSize);
+        if (memcmp(at, hidden.data() + (size_t)i * hiddenSize, hiddenSize)) {
+            overlay::KeepAs(at, hidden.data() + (size_t)i * hiddenSize, hiddenSize);
             g_ourHidden.insert(i), entry = true;
         }
+    }
     if (entry) return;
     for (const MapEdit& u : g_undoEdits)
         if (u.op == e.op && u.a == e.a && u.b == e.b && (u.at - e.at).Length() < 1.0f) return;
@@ -2541,13 +2670,13 @@ void RunPartnerEdit(const MapEdit& e) {
 
 uint8_t* IplDefAt(int slot) {
     uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);  // CIplStore::ms_pPool
-    if (!pool || slot <= 0 || slot >= Ref<int32_t>(pool + 0x08) || Ref<int8_t*>(pool + 0x04)[slot] < 0) return nullptr;
-    return Ref<uint8_t*>(pool) + (size_t)slot * 0x34;
+    if (!pool || slot <= 0 || slot >= Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08)) || Ref<int8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04))[slot] < 0) return nullptr;
+    return Ref<uint8_t*>(pool) + (size_t)slot * GAME_CLASS_SIZE("IplDef", 0x34);
 }
 
 void KeepOwnIpl(int slot) {
     if (!overlay::Active()) return;
-    if (uint8_t* def = IplDefAt(slot)) overlay::Keep(def + 0x2D, 4), g_ourIpls.insert(slot);
+    if (uint8_t* def = IplDefAt(slot)) overlay::Keep(def + GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D), 4), g_ourIpls.insert(slot);
 }
 
 // the session's end beside a phone host: its edits undone here, ours alone, as the game undoes all of them
@@ -2555,25 +2684,30 @@ void KeepOwnIpl(int slot) {
 // CEntity's flags +0x1C bits 7 and 0), and the parts of the map as CIplStore::Load would set them from our own save
 void UndoPhoneHostMap() {
     int swaps = 0, hidden = 0, other = 0, parts = 0;
+    const int swapSize = SwapSize(), hiddenSize = HiddenSize();
+    const int oldModelOff = GAME_FIELD_OFFSET("building_swap_struct", "OldModelIndex", 0x08);
+    const int newModelOff = GAME_FIELD_OFFSET("building_swap_struct", "NewModelIndex", 0x04);
+    const int buildingOff = GAME_FIELD_OFFSET("building_swap_struct", "pBuilding", 0x00);
     for (int i : g_ourSwaps) {
-        uintptr_t e = kBuildingSwaps + i * kSwapSize;
+        uintptr_t e = game::ResolveKey(kBuildingSwaps) + (uintptr_t)i * swapSize;
         const uint8_t* own = overlay::Own((const void*)e);
         if (!own) continue;  // our game restarted since: its own entries
-        void* now = Ref<void*>(e);
-        void* was = *(void* const*)own;
-        if (now && now != was) CallMethod<0x403EC0>(now, Ref<int32_t>(e + 8));  // CBuilding::ReplaceWithNewModel: the map's
-        if (was) CallMethod<0x403EC0>(was, *(const int32_t*)(own + 4));         // our own swap again
+        void* now = Field<void*>((const void*)e, buildingOff);
+        void* was = *(void* const*)(own + buildingOff);
+        if (now && now != was) CallMethod<0x403EC0>(now, Field<int32_t>((const void*)e, oldModelOff));  // CBuilding::ReplaceWithNewModel: the map's
+        if (was) CallMethod<0x403EC0>(was, *(const int32_t*)(own + newModelOff));         // our own swap again
         overlay::PutBack((void*)e);
         ++swaps;
     }
+    const int entityOff = GAME_FIELD_OFFSET("invisibility_setting_struct", "pEntity", 0x00);
     for (int i : g_ourHidden) {
-        uintptr_t e = kHiddenEntities + i * 4;
+        uintptr_t e = game::ResolveKey(kHiddenEntities) + (uintptr_t)i * hiddenSize;
         const uint8_t* own = overlay::Own((const void*)e);
         if (!own) continue;
-        void* now = Ref<void*>(e);
-        void* was = *(void* const*)own;
-        if (now && now != was) Field<uint32_t>(now, 0x1C) |= 0x81;      // visible and solid again
-        if (was && was != now) Field<uint32_t>(was, 0x1C) &= ~0x81u;   // our own hidden one hidden again
+        void* now = Field<void*>((const void*)e, entityOff);
+        void* was = *(void* const*)(own + entityOff);
+        if (now && now != was) Field<uint32_t>(now, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) |= 0x81;      // visible and solid again
+        if (was && was != now) Field<uint32_t>(was, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)) &= ~0x81u;   // our own hidden one hidden again
         overlay::PutBack((void*)e);
         ++hidden;
     }
@@ -2584,18 +2718,18 @@ void UndoPhoneHostMap() {
     }
     for (int slot : g_ourIpls) {
         uint8_t* def = IplDefAt(slot);
-        const uint8_t* own = def ? overlay::Own(def + 0x2D) : nullptr;
+        const uint8_t* own = def ? overlay::Own(def + GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D)) : nullptr;
         if (!own) continue;
         bool loaded = own[0] == 1, held = own[2] == 1;
         uint8_t far = own[3];
-        overlay::Drop(def + 0x2D);
+        overlay::Drop(def + GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D));
         if (held && loaded) {
             Call<0x405850>(slot);  // CIplStore::RequestIplAndIgnore
         } else if (held) {
             Call<0x405890>(slot);  // CIplStore::RemoveIplAndIgnore
         } else {
-            def[0x2F] = 0;
-            def[0x30] = far;
+            Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignore", 0x2F)) = 0;
+            Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignoreWhenDeleted", 0x30)) = far;
         }
         ++parts;
     }
@@ -2649,6 +2783,21 @@ std::vector<IplEdit> g_iplEdits;  // host: this mission's, for a partner that jo
 using IplFn = void(__cdecl*)(int);
 IplFn g_origIpl[3] = {};
 
+#ifdef _WIN64
+// CIplStore::GetIplName is inlined in sa_modern; read the pool slot's IplDef::name through the layouts.
+const char* GetIplNameCompat(int slot) {
+    uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);
+    if (!pool) return nullptr;
+    int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08));
+    if (slot < 0 || slot >= size) return nullptr;
+    uint8_t* flags = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04));
+    uint8_t* defs = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aStorage", 0x00));
+    if (!flags || !defs || (flags[slot] & 0x80)) return nullptr;
+    return reinterpret_cast<const char*>(defs + (size_t)slot * GAME_CLASS_SIZE("IplDef", 0x34) +
+                                        GAME_FIELD_OFFSET("IplDef", "name", 0x10));
+}
+#endif
+
 void SendIpl(const IplEdit& e) {
     Writer w(proto::G_IPL);
     w.U8(e.op);
@@ -2660,7 +2809,11 @@ template <int Op>
 void __cdecl HookScriptIpl(int slot) {
     g_origIpl[Op](slot);
     if (!Net().Online() || !Net().IsHost() || !Replicating() || !StoryMission(g_currentScript)) return;
+#ifdef _WIN64
+    const char* name = GetIplNameCompat(slot);
+#else
     const char* name = Call<0x404A60, const char*>(slot);  // CIplStore::GetIplName
+#endif
     if (!name || !*name) return;
     g_iplEdits.push_back({(uint8_t)Op, name});
     SendIpl(g_iplEdits.back());
@@ -2681,21 +2834,23 @@ template <class F>
 void ForEachIpl(F f) {  // CIplStore::ms_pPool: slot, name, IplDef (0x34 bytes: name +0x10, loaded +0x2D, kept +0x2F)
     uintptr_t pool = Ref<uintptr_t>(0x8E3FB0);
     if (!pool) return;
-    auto* defs = Ref<uint8_t*>(pool + 0x00);
-    auto* used = Ref<int8_t*>(pool + 0x04);  // the pool's byte map: free when negative
-    int size = Ref<int32_t>(pool + 0x08);
+    auto* defs = Ref<uint8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aStorage", 0x00));
+    auto* used = Ref<int8_t*>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_aFlags", 0x04));  // the pool's byte map: free when negative
+    int size = Ref<int32_t>(pool + GAME_FIELD_OFFSET("CPool<IplDef,IplDef>", "m_nSize", 0x08));
     for (int i = 1; defs && used && i < size && i < 4096; ++i) {  // the first is "generic", left out of a save as well
         if (used[i] < 0) continue;
-        uint8_t* def = defs + (size_t)i * 0x34;
+        uint8_t* def = defs + (size_t)i * GAME_CLASS_SIZE("IplDef", 0x34);
         char name[19] = {};
-        memcpy(name, def + 0x10, 18);
+        memcpy(name, def + GAME_FIELD_OFFSET("IplDef", "name", 0x10), 18);
         if (name[0]) f(i, std::string(name), def);
     }
 }
 
 void SendIplState() {
     std::vector<std::pair<std::string, bool>> parts;
-    ForEachIpl([&](int, const std::string& name, uint8_t* def) { parts.push_back({name, def[0x2D] && def[0x2F]}); });
+    ForEachIpl([&](int, const std::string& name, uint8_t* def) {
+        parts.push_back({name, Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D)) && Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignore", 0x2F))});
+    });
     if (parts.empty()) return;
     Writer w(proto::G_IPL);
     w.U8(IPL_STATE);
@@ -2712,7 +2867,7 @@ void ApplyIplState() {
     ForEachIpl([&](int slot, const std::string& name, uint8_t* def) {
         auto it = host.find(ToLower(name));
         if (it == host.end()) return;  // a part this game alone has: its own
-        bool held = def[0x2D] && def[0x2F];
+        bool held = Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "loaded", 0x2D)) && Field<uint8_t>(def, GAME_FIELD_OFFSET("IplDef", "ignore", 0x2F));
         if (it->second && !held) {
             KeepOwnIpl(slot);
             Call<0x405850>(slot);  // CIplStore::RequestIplAndIgnore
@@ -2762,7 +2917,7 @@ using ClearAreaFn = void(__cdecl*)(CVector*, float, uint8_t);
 ClearAreaFn g_origClearArea = nullptr;
 void __cdecl HookScriptClearArea(CVector* at, float radius, uint8_t flag) {  // CWorld::ClearExcitingStuffFromArea
     g_origClearArea(at, radius, flag);
-    if (!g_currentScript || !Field<uint8_t>(g_currentScript, 0xDC) || !Net().IsHost() || !Replicating()) return;
+    if (!g_currentScript || !ScriptMissionFlag(g_currentScript) || !Net().IsHost() || !Replicating()) return;
     std::vector<uint16_t> ids = Vehicles::Instance().ClearMirrors(*at, radius);
     if (ids.empty()) return;
     if (ids.size() > 255) ids.resize(255);
@@ -2779,7 +2934,7 @@ void __cdecl HookScriptClearArea(CVector* at, float radius, uint8_t flag) {  // 
 void* PlayerWanted() { return Call<0x56E230, void*>(-1); }  // FindPlayerWanted
 // STAT_CITY_UNLOCKED (CStats::StatTypesInt[181 - 120]): the cities of the story so far. The forbidden territories give 4
 // stars past it (CGameLogic::SetPlayerWantedLevelForForbiddenTerritories), and "The Green Sabre" raises it at its end
-int32_t& CityStat() { return Ref<int32_t>(0xB79000 + (181 - 120) * 4); }
+int32_t& CityStat() { return game::StatsInt()[181 - 120]; }
 uint8_t g_sentMax = 0xFF, g_sentBackOff = 0xFF, g_sentCity = 0xFF, g_sentMilitary = 0xFF;
 float g_sentMult = -1.0f;
 // CCullZones::bMilitaryZonesDisabled (SET_DISABLE_MILITARY_ZONES): off, CCullZones::Update gives 5 stars inside Area 69.
@@ -2805,8 +2960,8 @@ bool g_ownWanted = false;   // partner: its own wanted rules stand, far from the
 void HostSendPolicy(bool force, bool clearWanted, uint8_t stars) {
     void* wanted = PlayerWanted();
     if (!wanted) return;
-    uint8_t max = (uint8_t)Ref<int32_t>(0x8CDEE4), backOff = Field<uint8_t>(wanted, 0x1E) & 5;  // MaximumWantedLevel; police, everybody
-    float mult = Field<float>(wanted, 0x14);                                                      // CWanted::m_Multiplier
+    uint8_t max = (uint8_t)Ref<int32_t>(0x8CDEE4), backOff = Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & 5;  // MaximumWantedLevel; police, everybody
+    float mult = Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14));                                                      // CWanted::m_Multiplier
     uint8_t city = (uint8_t)std::clamp(CityStat(), 0, 255);
     float peds = PedDensity(), cars = CarDensity();
     uint8_t military = MilitaryZonesOff() ? 1 : 0;
@@ -2832,8 +2987,8 @@ void ApplyPolicy(const Policy& p) {
     void* wanted = PlayerWanted();
     if (!wanted) return;
     Call<0x561E70>((int)p.max);  // CWanted::SetMaximumWantedLevel (the chaos cap with it)
-    Field<float>(wanted, 0x14) = p.mult;
-    Field<uint8_t>(wanted, 0x1E) = (uint8_t)((Field<uint8_t>(wanted, 0x1E) & ~5) | (p.backOff & 5));
+    Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)) = p.mult;
+    Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) = (uint8_t)((Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & ~5) | (p.backOff & 5));
     PedDensity() = p.peds;
     CarDensity() = p.cars;
     MilitaryZonesOff() = p.noMilitary;
@@ -2887,7 +3042,7 @@ void HandlePolicy(uint8_t from, Reader& r) {
     bool scene = Ref<int32_t>(kCutsceneLoadStatus) != 0;
     if (!g_policyApplied)
         if (void* wanted = PlayerWanted())
-            g_ownPolicy = {(uint8_t)Ref<int32_t>(0x8CDEE4), (uint8_t)(Field<uint8_t>(wanted, 0x1E) & 5), Field<float>(wanted, 0x14),
+            g_ownPolicy = {(uint8_t)Ref<int32_t>(0x8CDEE4), (uint8_t)(Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & 5), Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)),
                            scene ? Ref<float>(0xBC1D6C) : PedDensity(), scene ? Ref<float>(0xBC1D68) : CarDensity(),
                            (uint8_t)(MilitaryZonesOff() ? 1 : 0)};
     g_hostPolicy = {max, backOff, mult, peds, cars, noMilitary};
@@ -2900,7 +3055,7 @@ void HandlePolicy(uint8_t from, Reader& r) {
     TakeHostCity(city);
     if (clearWanted && !g_ownWanted) {
         void* wanted = PlayerWanted();
-        bool had = wanted && Field<int32_t>(wanted, 0x2C) > 0;  // CWanted::m_nWantedLevel
+        bool had = wanted && Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) > 0;  // CWanted::m_nWantedLevel
         Cmd(0x0110).I(0).Run();  // CLEAR_WANTED_LEVEL
         if (had) LOGI("The host's mission cleared the wanted level: ours too");
     }
@@ -2926,8 +3081,8 @@ void KeepOwnRulesFar() {
         g_ownWanted = far;
         const Policy& p = far ? g_ownPolicy : g_hostPolicy;
         Call<0x561E70>((int)p.max);  // CWanted::SetMaximumWantedLevel
-        Field<float>(wanted, 0x14) = p.mult;
-        Field<uint8_t>(wanted, 0x1E) = (uint8_t)((Field<uint8_t>(wanted, 0x1E) & ~5) | (p.backOff & 5));
+        Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)) = p.mult;
+        Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) = (uint8_t)((Field<uint8_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_PoliceBackOff", 0x1E)) & ~5) | (p.backOff & 5));
         LOGI("Wanted rules: max %u, multiplier %.2f: %s", p.max, p.mult, far ? "far from the host, our own" : "by the host, its mission's");
     }
     // a scene here holds both at 0 and puts back what it found: looked at again after it
@@ -3012,8 +3167,8 @@ bool InArea(const Area& a, const CVector& p, float slack) {
 // A story mission's start point: a contact point of the radar in use (BLIP_CONTACT_POINT). A save house's or a
 // property's marker is one too, but no mission waits there.
 bool MissionContact(uintptr_t t) {
-    if (!(Ref<uint8_t>(t + 0x25) & 2) || ((Ref<uint8_t>(t + 0x26) >> 2) & 0xF) != 5) return false;
-    uint8_t sprite = Ref<uint8_t>(t + 0x24);
+    if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) || ((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF) != 5) return false;
+    uint8_t sprite = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
     // RADAR_SPRITE_PROPERTYG, PROPERTYR, SAVEGAME, and the gyms' (main.scm's three at their doors: "waiting for the host"
     // at every gym door, #34)
     return sprite != 31 && sprite != 32 && sprite != 35 && sprite != 54;
@@ -3025,7 +3180,7 @@ bool ContactMarkerAt(const CVector& p, float range, Area& out) {
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
         if (!MissionContact(t)) continue;
-        CVector c = Ref<CVector>(t + 0x08);
+        CVector c = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
         if ((c - p).Length2D() < range && std::fabs(c.z - p.z) < 3.0f) {
             out = {0x40000002u, c.x - 1.5f, c.y - 1.5f, c.x + 1.5f, c.y + 1.5f, c.z, NowMs()};
             return true;
@@ -3065,22 +3220,22 @@ bool g_haveHostContacts = false;
 
 Contact ContactAt(uintptr_t t) {
     Contact c;
-    c.pos = Ref<CVector>(t + 0x08);
-    c.sprite = Ref<uint8_t>(t + 0x24);
-    c.flags25 = Ref<uint8_t>(t + 0x25);
-    c.display = Ref<uint8_t>(t + 0x26) & 3;
-    c.colour = Ref<uint32_t>(t + 0x00);
-    c.size = Ref<uint16_t>(t + 0x1C);
-    c.enex = EnexIndex(Ref<void*>(t + 0x20));  // tRadarTrace::m_pEntryExit
+    c.pos = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
+    c.sprite = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
+    c.flags25 = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25));
+    c.display = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & 3;
+    c.colour = Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00));
+    c.size = Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C));
+    c.enex = EnexIndex(Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)));  // tRadarTrace::m_pEntryExit
     return c;
 }
 
 void SetContactLook(uintptr_t t, const Contact& c) {
-    Ref<uint32_t>(t + 0x00) = c.colour;
-    Ref<uint16_t>(t + 0x1C) = c.size;
-    Ref<void*>(t + 0x20) = EnexOfHost(c.enex, c.pos);
-    Ref<uint8_t>(t + 0x25) = (uint8_t)(c.flags25 | 2);  // keep m_bInUse
-    Ref<uint8_t>(t + 0x26) = (uint8_t)((Ref<uint8_t>(t + 0x26) & ~3) | c.display);
+    Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00)) = c.colour;
+    Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) = c.size;
+    Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)) = EnexOfHost(c.enex, c.pos);
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = (uint8_t)(c.flags25 | 2);  // keep m_bInUse
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) = (uint8_t)((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & ~3) | c.display);
 }
 
 // host: on a change, and every 5 s for a partner who came meanwhile
@@ -3123,12 +3278,12 @@ void LogHostContacts() {
         return;
     }
     void* m = FindMissionScript();
-    std::string mission = m ? std::string(Field<char[8]>(m, 0x08), strnlen(Field<char[8]>(m, 0x08), 8)) : "none";
+    std::string mission = m ? std::string(ScriptLabel(m), strnlen(ScriptLabel(m), 8)) : "none";
     if (!listed) {
         listed = true;
         bool flow = false;
-        for (void* s = Ref<void*>(kActiveScripts); s && !flow; s = Field<void*>(s, 0x00))
-            flow = !_strnicmp(Field<char[8]>(s, 0x08), "flow", 8);
+        for (void* s = Ref<void*>(kActiveScripts); s && !flow; s = ScriptNext(s))
+            flow = !_strnicmp(ScriptLabel(s), "flow", 8);
         std::string all;
         for (const Contact& c : now) all += " " + std::to_string(c.sprite) + "@" + std::to_string((int)c.pos.x) + "," + std::to_string((int)c.pos.y);
         LOGI("Mission start points: %zu (main.scm's FLOW %s):%s", now.size(), flow ? "runs" : "does not run", all.c_str());
@@ -3178,15 +3333,19 @@ void TakeHostContacts() {
         Contact mine = ContactAt(t);
         size_t k = 0;
         while (k < g_hostContacts.size() && (found[k] || !g_hostContacts[k].Same(mine))) ++k;
-        bool own = overlay::Active() && !g_madeHere.count((int)((uint32_t)i | (uint32_t)Ref<uint16_t>(t + 0x14) << 16));
+        bool own = overlay::Active() && !g_madeHere.count((int)((uint32_t)i | (uint32_t)Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 16));
         if (k == g_hostContacts.size()) {
             if (own) {  // beside a phone host our world is our own: our story's point hidden for the session, not taken
                 KeepOwnTrace(i);
-                if (Ref<uint8_t>(t + 0x26) & 3) LOGI("Mission start point (sprite %d) at %.0f,%.0f hidden: the host's game has it not", mine.sprite, mine.pos.x, mine.pos.y);
-                Ref<uint8_t>(t + 0x26) &= ~3;  // no blip, no yellow cylinder (CRadar::DrawCoordBlip, Draw3dMarkers)
+                if (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & 3) LOGI("Mission start point (sprite %d) at %.0f,%.0f hidden: the host's game has it not", mine.sprite, mine.pos.x, mine.pos.y);
+                Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) &= ~3;  // no blip, no yellow cylinder (CRadar::DrawCoordBlip, Draw3dMarkers)
                 continue;
             }
+#ifdef _WIN64
+            ClearActualBlipCompat(i);  // CRadar::ClearActualBlip
+#else
             Call<0x587C10>(i);  // CRadar::ClearActualBlip
+#endif
             LOGI("Mission start point (sprite %d) at %.0f,%.0f gone: the host's game has it no more", mine.sprite, mine.pos.x, mine.pos.y);
             continue;
         }
@@ -3349,7 +3508,7 @@ bool PartnersAtMarker(CPed* host) {
     g_waitMs = NowMs();
     g_waitArea = marker;
     g_waitFor = std::move(waitFor), g_waitAway = std::move(away);
-    if (g_currentScript) memcpy(g_waitBy, Field<char[8]>(g_currentScript, 0x08), 8);
+    if (g_currentScript) memcpy(g_waitBy, ScriptLabel(g_currentScript), 8);
     return false;
 }
 
@@ -3391,12 +3550,13 @@ bool StartNow() {
 // it, a guess) by the thread itself, one of the game's own (CTheScripts::ScriptsArray, 96 of 0xE0).
 constexpr uint32_t kScriptSpaceSize = 200000 + 69000;  // main.scm's main part and the mission block
 bool StoryThread(void* script) {
-    if (Field<uint8_t>(script, 0xDC) || Field<uint8_t>(script, 0xC7)) return false;  // m_bIsMission, m_IsExternal
-    auto* ip = Field<uint8_t*>(script, 0x14);
+    if (ScriptMissionFlag(script) || Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7))) return false;  // m_bIsMission, m_IsExternal
+    auto* ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
     auto* space = (uint8_t*)addr::ScriptSpace;
     if (ip >= space && ip < space + kScriptSpaceSize) return ip < space + Ref<int32_t>(kMainScriptSize);
     uintptr_t s = (uintptr_t)script;
-    return s >= 0xA8B430 && s < 0xA8B430 + 96 * 0xE0;
+    const uintptr_t arr = game::ResolveKey(0xA8B430);
+    return arr && s >= arr && s < arr + 96 * GAME_CLASS_SIZE("CRunningScript", 0xE0);
 }
 
 using CanStartFn = bool(__fastcall*)(CPlayerPed*, void*);
@@ -3410,20 +3570,20 @@ CanStartFn g_origCanStart = nullptr;
 // space, or another hook on CanPlayerStartMission: the log tells the first two. The host: its wait for the partners
 // (PartnersAtMarker), the game's own answer otherwise. A partner: the host starts the story, never its own game.
 bool StartOfOwnStory(void* script, uint16_t op) {
-    if (op != 0x03EE || !Net().Online() || SideThread(Field<char[8]>(script, 0x08)) || !StoryThread(script)) return false;
+    if (op != 0x03EE || !Net().Online() || SideThread(ScriptLabel(script)) || !StoryThread(script)) return false;
     CPlayerPed* me = FindPlayerPed(0);
     if (!me) return false;
     static bool hookTold = false, spaceTold = false;
     if (g_currentScript != script && !hookTold) {
         hookTold = true;
         LOGW("Start point: thread %.8s runs past the mod's script hook (another plugin runs the scripts): its trigger is "
-             "decided by the command", Field<char[8]>(script, 0x08));
+             "decided by the command", ScriptLabel(script));
     }
-    if (auto* ip = Field<uint8_t*>(script, 0x14);
+    if (auto* ip = Field<uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));
         !spaceTold && (ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + kScriptSpaceSize)) {
         spaceTold = true;
         LOGW("Start point: thread %.8s runs at %08X, outside the game's script space (moved by a limit adjuster?)",
-             Field<char[8]>(script, 0x08), (unsigned)(uintptr_t)ip);
+             ScriptLabel(script), (unsigned)(uintptr_t)ip);
     }
     if (Net().IsHost()) {
         // the game's own no stays its own (the handler asks it), as does a yes with every partner there
@@ -3431,7 +3591,7 @@ bool StartOfOwnStory(void* script, uint16_t op) {
     } else {
         static std::string toldName;
         static uint64_t toldMs = 0;
-        std::string name(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8));
+        std::string name(ScriptLabel(script), strnlen(ScriptLabel(script), 8));
         if (name != toldName || NowMs() - toldMs > 60000) {
             toldName = name, toldMs = NowMs();
             LOGI("Start point: our own trigger (%s) does not start the mission, the host's game does", name.c_str());
@@ -3446,7 +3606,7 @@ bool __fastcall HookCanPlayerStartMission(CPlayerPed* player, void* edx) {
     if (!player) return false;
     bool ok = g_origCanStart(player, edx);
     if (!ok || !Net().Online() || !g_currentScript) return ok;
-    if (const char* name = Field<char[8]>(g_currentScript, 0x08); SideThread(name)) {
+    if (const char* name = ScriptLabel(g_currentScript); SideThread(name)) {
         // In the other player's side activity our own one at its marker does not begin: its trigger takes the control and
         // fades out before the launch, which then ends at once (HookStartNewScript), and the screen stayed black with the
         // player frozen (the quarry; trucking 01.12: the one who joined stood in RS Haul's marker, relaunched every 0.27 s).
@@ -3477,8 +3637,8 @@ void TellIdleStartPoint() {
     if (told || NowMs() - since < 3000) return;
     told = true;
     std::string threads;
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00))
-        if (StoryThread(s)) threads += " " + std::string(Field<char[8]>(s, 0x08), strnlen(Field<char[8]>(s, 0x08), 8));
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s))
+        if (StoryThread(s)) threads += " " + std::string(ScriptLabel(s), strnlen(ScriptLabel(s), 8));
     CVector p = me->GetPosition();
     LOGI("Stood 3 s in a mission's start point and nothing started: at %.1f,%.1f,%.1f, the marker %.1f,%.1f,%.1f, the clock "
          "%02d:%02d, the game allows a mission: %d (state %d, task %d), threads:%s",
@@ -3494,9 +3654,9 @@ StartScriptFn g_origStartScript = nullptr;
 void StartParallel();  // below
 void* __cdecl HookStartNewScript(uint8_t* ip) {
     // LOAD_AND_LAUNCH_MISSION_INTERNAL starts the mission at CTheScripts' mission block (0x4899FA, 0x489A7A): its launcher
-    if (ip == (uint8_t*)0xA7A6A0) {
+    if (ip == (uint8_t*)(addr::ScriptSpace + (0xA7A6A0 - 0xA49960))) {
         g_launcher[0] = 0;
-        if (g_currentScript) memcpy(g_launcher, Field<char[8]>(g_currentScript, 0x08), 8);
+        if (g_currentScript) memcpy(g_launcher, ScriptLabel(g_currentScript), 8);
         // a taxi job of our own in the other's: each drives its own fares (Side::parallel), before its first command
         static const uint8_t kTaxi[] = {0xA4, 0x03, 0x09, 'T', 'A', 'X', 'I', 'O', 'D', 'D', 0};  // SCRIPT_NAME 'TAXIODD'
         bool ownTaxi = SideJoined() && !_stricmp(g_side.joined.c_str(), "taxiodd") && !memcmp(ip, kTaxi, sizeof kTaxi);
@@ -3576,11 +3736,14 @@ struct GxtKeys {
     uint32_t size;
 };
 
-std::string MissionTable() { return std::string((const char*)kTheText + 0x24, strnlen((const char*)kTheText + 0x24, 8)); }
+std::string MissionTable() { return std::string((const char*)game::ResolveKey(kTheText) + GAME_FIELD_OFFSET("CText", "LoadedMissionTextName", 0x24), strnlen((const char*)game::ResolveKey(kTheText) + GAME_FIELD_OFFSET("CText", "LoadedMissionTextName", 0x24), 8)); }
 
+uintptr_t GxtKeysAt(bool mission) {
+    return game::ResolveKey(kTheText) + (mission ? GAME_FIELD_OFFSET("CText", "MissionTextKeyArray", 0x10) : GAME_FIELD_OFFSET("CText", "KeyArray", 0x00));
+}
 uint32_t GxtHashOf(const char* text, bool& mission) {
     for (int m = 0; m < 2; ++m) {
-        const GxtKeys& keys = Ref<GxtKeys>(kTheText + m * 0x10);
+        const GxtKeys& keys = Ref<GxtKeys>(GxtKeysAt(m != 0));
         for (uint32_t i = 0; i < keys.size; ++i)
             if (keys.data[i].text == text) {
                 mission = m == 1;
@@ -3599,7 +3762,7 @@ void UseMissionTable(const std::string& table) {
     if (table.empty() || table == MissionTable() || table == missing) return;
     char name[9] = {};
     memcpy(name, table.data(), std::min<size_t>(table.size(), 8));
-    CallMethod<0x69FBF0>((void*)kTheText, (const char*)name);  // CText::LoadMissionText
+    CallMethod<0x69FBF0>((void*)game::ResolveKey(kTheText), (const char*)name);  // CText::LoadMissionText
     missing = MissionTable() == table ? std::string() : table;
     LOGD("The host's mission text table %s %s", name, missing.empty() ? "loaded" : "is not in this game");
 }
@@ -3607,7 +3770,7 @@ void UseMissionTable(const std::string& table) {
 const char* GxtLocal(uint32_t hash, const std::string& table) {
     if (!hash) return nullptr;
     UseMissionTable(table);
-    const GxtKeys& keys = Ref<GxtKeys>(kTheText + (table.empty() ? 0 : 0x10));
+    const GxtKeys& keys = Ref<GxtKeys>(GxtKeysAt(!table.empty()));
     uint32_t lo = 0, hi = keys.size;  // sorted by hash, as CKeyArray::BinarySearch expects
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2, h = keys.data[mid].hash;
@@ -3629,7 +3792,11 @@ AddMsgFn g_origMsg, g_origMsgQ;
 AddMsgNumFn g_origMsgNum, g_origMsgQNum;
 AddBigFn g_origBig, g_origBigQ;
 AddBigNumFn g_origBigNum, g_origBigQNum;
+#ifdef _WIN64
+HelpFn g_origHelp = nullptr;  // set when HookHelpNow installs the hook
+#else
 HelpFn g_origHelp = (HelpFn)0x588BE0;  // CHud::SetHelpMessage, the game's own until HookHelpNow
+#endif
 ClearFn g_origClear;
 VoidFn g_origClearSmall;
 
@@ -3685,10 +3852,10 @@ void SendText(uint8_t kind, const char* text, uint32_t time, uint16_t flag, cons
     courier = courier || JointValet(CurrentScript());  // the valet's shift the other player joined: a streamed script too
     if (!Replicating() && !SideOwning() && !pool::Owning() && !courier) return;
     // a streamed script's (a shop, the gym, a casino table, a vending machine the host uses during its mission): its own
-    if (void* sc = CurrentScript(); sc && Field<uint8_t>(sc, 0xC7) && !courier) return;  // CRunningScript::m_bIsExternal
+    if (void* sc = CurrentScript(); sc && Field<uint8_t>(sc, GAME_FIELD_OFFSET("CRunningScript", "bIsThisAStreamedScript", 0xC7)) && !courier) return;  // CRunningScript::m_bIsExternal
     // another mod's script (a CLEO trainer's menu and hints, #36): its code is outside main.scm and the mission block
     if (void* sc = CurrentScript(); sc && !courier) {
-        auto* ip = Field<uint8_t*>(sc, 0x14);  // m_pCurrentIP
+        auto* ip = Field<uint8_t*>(sc, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14));  // m_pCurrentIP
         if (ip < (uint8_t*)addr::ScriptSpace || ip >= (uint8_t*)addr::ScriptSpace + 200000 + 69000) return;
     }
     if (minigames::PartnerShowsOwn(CurrentScript())) return;  // the lowrider judge's texts: the partner judges its own
@@ -3749,8 +3916,8 @@ void __cdecl HookMsgQNum(const char* t, uint32_t time, uint16_t flag, int a, int
 // The host's own WASTED and BUSTED (CPlayerInfo::KillPlayer, CGameLogic) are not the mission's: the partner's HUD keeps
 // that style's text until its own player respawns (CHud::ResetWastedText), so it stayed on the partner's screen.
 bool HostDeathText(const char* t) {
-    return t && (t == CallMethod<0x6A0050, const char*>((void*)kTheText, "DEAD") ||  // CText::Get
-                 t == CallMethod<0x6A0050, const char*>((void*)kTheText, "BUSTED"));
+    return t && (t == CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(kTheText), "DEAD") ||  // CText::Get
+                 t == CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(kTheText), "BUSTED"));
 }
 // The story mission's title as its big text at the start showed it, by its key (save::MissionTitleOfHash): what the
 // player's status in Discord names (09.12)
@@ -3883,17 +4050,21 @@ void __cdecl HookHighlight(uint32_t id, float x1, float y1, float x2, float y2, 
 
 // DRAW_SPHERE: a red circle a script draws in the frames it wants it (OG Loc's at Freddy's door), C3dMarkers::
 // PlaceMarkerSet(id, type 1, position, radius, 255, 0, 0, 228, pulse 2048, 0.1, no rotation) from its command
-using PlaceMarkerSetFn = void(__cdecl*)(uint32_t, uint16_t, CVector*, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t,
-                                        float, int16_t);
+using PlaceMarkerSetFn = void*(__cdecl*)(uint32_t, uint16_t, CVector*, float, uint8_t, uint8_t, uint8_t, uint8_t, uint16_t,
+                                         float, int16_t);
 // the game's own until redirected: a site another mod changed is left alone, and this is still called
+#ifdef _WIN64
+PlaceMarkerSetFn g_origDrawSphere = nullptr;  // set by RedirectCallIn below
+#else
 PlaceMarkerSetFn g_origDrawSphere = (PlaceMarkerSetFn)0x725BA0;
-void __cdecl HookDrawSphere(uint32_t id, uint16_t type, CVector* pos, float radius, uint8_t r, uint8_t g, uint8_t b,
-                            uint8_t a, uint16_t pulse, float pulseFraction, int16_t rotate) {
+#endif
+void* __cdecl HookDrawSphere(uint32_t id, uint16_t type, CVector* pos, float radius, uint8_t r, uint8_t g, uint8_t b,
+                             uint8_t a, uint16_t pulse, float pulseFraction, int16_t rotate) {
     if (Net().Online() && (Net().IsHost() || SideOwning()) && pos) {
         if (!g_areas.count(id)) LOGD("Script sphere %08X at %.1f,%.1f,%.1f", id, pos->x, pos->y, pos->z);
         g_areas[id] = {id, pos->x, pos->y, radius, 0.0f, pos->z, NowMs(), AREA_SPHERE, MissionScriptRuns()};
     }
-    g_origDrawSphere(id, type, pos, radius, r, g, b, a, pulse, pulseFraction, rotate);
+    return g_origDrawSphere(id, type, pos, radius, r, g, b, a, pulse, pulseFraction, rotate);
 }
 
 void DrawSphere(uint32_t id, const Area& a) {
@@ -3974,25 +4145,25 @@ void TurnMarked() {
 std::vector<Marked> HostMarked() {
     std::vector<Marked> out;
     for (int i = 0; i < 20; ++i) {
-        uintptr_t e = kScriptCheckpoints + (uintptr_t)i * 8;
-        auto cp = Ref<uintptr_t>(e + 4);  // CCheckpoint*
-        if (!Ref<uint8_t>(e) || !cp) continue;
+        uintptr_t e = game::ResolveKey(kScriptCheckpoints) + (uintptr_t)i * GAME_CLASS_SIZE("script_checkpoint_struct", 8);
+        auto cp = Ref<uintptr_t>(e + GAME_FIELD_OFFSET("script_checkpoint_struct", "pCheckpoint", 4));  // CCheckpoint*
+        if (!Ref<uint8_t>(e + GAME_FIELD_OFFSET("script_checkpoint_struct", "bUsed", 0)) || !cp) continue;
         Marked m;
         m.slot = (uint8_t)i;
         m.type = Ref<uint16_t>(cp);  // the type it was made with, unless the player is in it right now (no matter here)
         if (m.type > 8) continue;
-        m.pos = Ref<CVector>(cp + 0x10);
-        m.dir = Ref<CVector>(cp + 0x1C);
-        m.size = Ref<float>(cp + 0x2C);
+        m.pos = Ref<CVector>(cp + GAME_FIELD_OFFSET("CCheckpoint", "m_pos", 0x10));
+        m.dir = Ref<CVector>(cp + GAME_FIELD_OFFSET("CCheckpoint", "m_pointDir", 0x1C));
+        m.size = Ref<float>(cp + GAME_FIELD_OFFSET("CCheckpoint", "m_fSize", 0x2C));
         out.push_back(m);
     }
     for (int i = 0; i < 16; ++i) {
-        uintptr_t s = kScriptSpheres + (uintptr_t)i * 0x18;
-        if (!Ref<uint8_t>(s)) continue;
+        uintptr_t s = game::ResolveKey(kScriptSpheres) + (uintptr_t)i * GAME_CLASS_SIZE("script_sphere_struct", 0x18);
+        if (!Ref<uint8_t>(s + GAME_FIELD_OFFSET("script_sphere_struct", "bUsed", 0x0))) continue;
         Marked m;
         m.slot = (uint8_t)(32 + i);
-        m.pos = Ref<CVector>(s + 8);
-        m.size = Ref<float>(s + 0x14);
+        m.pos = Ref<CVector>(s + GAME_FIELD_OFFSET("script_sphere_struct", "Centre", 0x8));
+        m.size = Ref<float>(s + GAME_FIELD_OFFSET("script_sphere_struct", "Radius", 0x14));
         out.push_back(m);
     }
     return out;
@@ -4063,7 +4234,7 @@ void HandleMarked(uint8_t from, Reader& r) {
         // the engine writes past its arrays when they are full (CTheScripts::AddScriptCheckpoint): a free slot first
         bool sphere = m.slot >= 32, room = false;
         for (int i = 0; i < (sphere ? 16 : 20) && !room; ++i)
-            room = !Ref<uint8_t>((sphere ? kScriptSpheres : kScriptCheckpoints) + (uintptr_t)i * (sphere ? 0x18 : 8));
+            room = !Ref<uint8_t>((sphere ? game::ResolveKey(kScriptSpheres) + (uintptr_t)i * GAME_CLASS_SIZE("script_sphere_struct", 0x18) : game::ResolveKey(kScriptCheckpoints) + (uintptr_t)i * GAME_CLASS_SIZE("script_checkpoint_struct", 8)));
         if (!room) continue;
         int h = -1;
         // the checkpoint keeps the direction to the point it was made to face (CCheckpoints::PlaceMarker normalises
@@ -4115,7 +4286,7 @@ void SendSpot(const scene::Spot& s, float at) {
 // built for the story's CJ (the host) from that ped's clothes, with no ped rebuilt.
 void DressCutsceneCj(CPlayerPed* cj) {
     auto* clothes = cj->ClothesDesc();
-    auto* built = (CPedClothesDesc*)0xBC1C78;  // PlayerClothes: what model 0 was built with last
+    auto* built = &game::Ref<CPedClothesDesc>(0xBC1C78);  // PlayerClothes: what model 0 was built with last
     MuscleFrom muscle(cj != FindPlayerPed(0) ? clothes : nullptr);  // the host's body on the partner's screen
     Call<0x5A81E0>(0u, clothes, built, false);  // CClothes::ConstructPedModel
     memcpy(built, clothes, sizeof(CPedClothesDesc));
@@ -4131,7 +4302,7 @@ void __cdecl HookRebuildCutscenePlayer(CPlayerPed* ped, int model) {
     // LoadCutsceneData has just rebuilt our own player if its body had changed (RebuildPlayerIfNeeded, 0x4D5E8B), with
     // our clothes' textures: the host's chain, watch, glasses or hat then had none and its mesh crashed the game (#72).
     // Model 0 is dressed for the host right before.
-    if (memcmp((const void*)0xBC1C78, g_cutsceneCj->ClothesDesc(), sizeof(CPedClothesDesc)) != 0) {  // PlayerClothes
+    if (memcmp(&game::Ref<CPedClothesDesc>(0xBC1C78), g_cutsceneCj->ClothesDesc(), sizeof(CPedClothesDesc)) != 0) {  // PlayerClothes
         static bool told = false;
         if (!told) LOGI("Cutscene CJ: the player's textures were of another look, dressed for the host again");
         told = true;
@@ -4480,7 +4651,7 @@ CVector BesideVehicle(CVehicle* v, float apart) {
     if (place == 1) return m->right * -apart;
     if (place >= 2) {
         void* col = CallMethod<0x535300, void*>(v);  // CEntity::GetColModel: its box's least y is its back
-        return m->forward * ((col ? Field<float>(col, 0x04) : -2.5f) - 1.5f);
+        return m->forward * ((col ? Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_boxBound", 0x00) + GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00) + game::kVecY) : -2.5f) - 1.5f);
     }
     return m->right * apart;
 }
@@ -4745,24 +4916,24 @@ void HostScanBlips(bool force) {
     std::set<uint8_t> present;
     // The map's own target, set during the mission (FrontEndMenuManager.m_nTargetBlipIndex): no mark of the mission. It
     // went to the partners as one, beside the same waypoint they have as this player's (Waypoint.cpp).
-    int target = Ref<int32_t>(addr::MenuManager + 0x2C);
+    int target = Ref<int32_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "waypoint_blip", 0x2C));
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
-        if (!(Ref<uint8_t>(t + 0x25) & 2)) continue;  // m_bInUse
-        if (target && (target & 0xFFFF) == i && Ref<uint16_t>(t + 0x14) == (uint16_t)(target >> 16)) continue;
-        uint32_t key = ((uint32_t)Ref<uint16_t>(t + 0x14) << 8) | (uint32_t)i;
+        if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2)) continue;  // m_bInUse
+        if (target && (target & 0xFFFF) == i && Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) == (uint16_t)(target >> 16)) continue;
+        uint32_t key = ((uint32_t)Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i;
         if (g_baseline.count(key)) continue;
         BlipRecord b;
         b.index = (uint8_t)i;
-        b.type = (Ref<uint8_t>(t + 0x26) >> 2) & 0xF;
-        b.display = Ref<uint8_t>(t + 0x26) & 3;
-        b.colour = Ref<uint32_t>(t + 0x00);
-        b.size = Ref<uint16_t>(t + 0x1C);
-        b.sprite = Ref<uint8_t>(t + 0x24);
-        b.flags25 = Ref<uint8_t>(t + 0x25);
-        b.pos = Ref<CVector>(t + 0x08);
-        b.enex = EnexIndex(Ref<void*>(t + 0x20));  // tRadarTrace::m_pEntryExit
-        int handle = Ref<int32_t>(t + 0x04);
+        b.type = (Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF;
+        b.display = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & 3;
+        b.colour = Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00));
+        b.size = Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C));
+        b.sprite = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24));
+        b.flags25 = Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25));
+        b.pos = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
+        b.enex = EnexIndex(Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)));  // tRadarTrace::m_pEntryExit
+        int handle = Ref<int32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "PoolIndex", 0x04));
         if (b.type == BLIP_CAR) {
             CVehicle* v = GetVehicle(handle);
             if (!v) continue;
@@ -4855,14 +5026,14 @@ void ApplyBlip(const BlipRecord& b) {
     }
     // the rest of the look is copied field by field
     uintptr_t t = Trace(pb.handle & 0xFFFF);
-    Ref<uint32_t>(t + 0x00) = b.colour;
-    Ref<uint16_t>(t + 0x1C) = b.size;
-    Ref<uint8_t>(t + 0x24) = b.sprite;
-    Ref<uint8_t>(t + 0x25) = (uint8_t)(b.flags25 | 2);  // keep m_bInUse
-    Ref<uint8_t>(t + 0x26) = (uint8_t)((Ref<uint8_t>(t + 0x26) & ~3) | (b.display & 3));
-    if (kind == 0) Ref<CVector>(t + 0x08) = b.pos;
+    Ref<uint32_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nColour", 0x00)) = b.colour;
+    Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) = b.size;
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24)) = b.sprite;
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) = (uint8_t)(b.flags25 | 2);  // keep m_bInUse
+    Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) = (uint8_t)((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) & ~3) | (b.display & 3));
+    if (kind == 0) Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08)) = b.pos;
     void* enex = EnexOfHost(b.enex, b.pos);
-    Ref<void*>(t + 0x20) = enex;  // the radar puts it at that entrance's door while this player is outside
+    Ref<void*>(t + GAME_FIELD_OFFSET("sRadarTrace", "pEntryExit", 0x20)) = enex;  // the radar puts it at that entrance's door while this player is outside
     // where the radar draws one bound to an entrance (CEntryExit::GetPositionRelativeToOutsideWorld 0x43EA00), said once a
     // change: "Ryder"'s barber still not at its door on 30.11.2026 with nothing in the log to tell why
     static std::map<uint8_t, std::pair<int16_t, void*>> told;
@@ -4873,7 +5044,7 @@ void ApplyBlip(const BlipRecord& b) {
             CVector at = b.pos;
             if (enex) CallMethod<0x43EA00>(enex, &at);
             int ours = -1;
-            if (auto* pool = Ref<CPoolHeader*>(kEnexPool); pool && enex) ours = (int)(((uint8_t*)enex - pool->objects) / kEnexSize);
+            if (auto* pool = Ref<CPoolHeader*>(kEnexPool); pool && enex) ours = (int)(((uint8_t*)enex - pool->objects) / EnexSize());
             LOGI("Host blip %d at %.1f,%.1f,%.1f: the host's entrance %d, ours %d (%.8s): on the radar at %.1f,%.1f", b.index,
                  b.pos.x, b.pos.y, b.pos.z, b.enex, ours, enex ? (const char*)enex : "-", at.x, at.y);
         }
@@ -4927,14 +5098,18 @@ void ClearTruckLeftovers() {
     if (FindMissionScript()) return;
     for (int i = 0; i < kNumTraces; ++i) {
         uintptr_t t = Trace(i);
-        if (!(Ref<uint8_t>(t + 0x25) & 2) || ((Ref<uint8_t>(t + 0x26) >> 2) & 0xF) != BLIP_COORD || Ref<uint8_t>(t + 0x24) ||
-            Ref<uint16_t>(t + 0x1C) != 4)
+        if (!(Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) || ((Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipDisplayFlag", 0x26)) >> 2) & 0xF) != BLIP_COORD || Ref<uint8_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipSprite", 0x24)) ||
+            Ref<uint16_t>(t + GAME_FIELD_OFFSET("sRadarTrace", "nBlipScale", 0x1C)) != 4)
             continue;  // in use, coordinates, no sprite, TRUCK's CHANGE_BLIP_SCALE 4
-        const CVector& p = Ref<CVector>(t + 0x08);
+        const CVector& p = Ref<CVector>(t + GAME_FIELD_OFFSET("sRadarTrace", "position", 0x08));
         for (const auto& d : kTruckDrops)
             if (std::fabs(p.x - d[0]) < 1.0f && std::fabs(p.y - d[1]) < 1.0f) {
                 LOGI("A trucking drop's blip left in the loaded world at %.0f,%.0f: removed", p.x, p.y);
+#ifdef _WIN64
+                ClearActualBlipCompat(i);  // CRadar::ClearActualBlip
+#else
                 Call<0x587C10>(i);  // CRadar::ClearActualBlip
+#endif
                 break;
             }
     }
@@ -5009,7 +5184,7 @@ uint8_t g_hostSceneId = 0;
 
 bool HostScene() {
     uintptr_t c = addr::TheCamera;
-    if (Ref<uint8_t>(c + 0x2B) || CutsceneRunning() || !HostOnMission()) g_scriptCam = false;  // m_bLookingAtPlayer again
+    if (Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_bLookingAtPlayer", 0x2B)) || CutsceneRunning() || !HostOnMission()) g_scriptCam = false;  // m_bLookingAtPlayer again
     if (!Replicating() || !HostOnMission() || CutsceneRunning() || cam::Mode() == 17 /* MODE_FLYBY */) return false;
     bool wide = TheCameraWide();
     bool off = (GetPad(0)->DisablePlayerControls & 0x20) != 0;  // bPlayerSafe: SET_PLAYER_CONTROL off (not a door or a call)
@@ -5047,12 +5222,12 @@ void HostSceneUpdate() {
     uintptr_t c = addr::TheCamera;
     CVector src, front;
     float fov;
-    if (Ref<uint8_t>(c + 0x58)) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
-        src = Ref<CVector>(c + 0x9A4), front = Ref<CVector>(c + 0x984), fov = Ref<float>(c + 0xEC);  // matrix pos, forward
+    if (Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_uiTransitionState", 0x58))) {  // m_bTransitionState: the drawn pose is interpolated in CCamera, not in the cam
+        src = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "tx", 0x30)), front = Ref<CVector>(c + GAME_FIELD_OFFSET("CCamera", "m_cameraMatrix", 0x974) + GAME_FIELD_OFFSET("CMatrix", "xy", 0x10)), fov = Ref<float>(c + GAME_FIELD_OFFSET("CCamera", "FOVDuringInter", 0xEC));  // matrix pos, forward
     } else {
         src = cam::Source(), front = cam::Front(), fov = cam::Fov();  // before the plugins' SetFOV (widescreen fixes)
     }
-    bool cut = !g_hostScene || Ref<uint8_t>(c + 0x2A) || (src - lastSrc).Length() > 3.0f;  // m_bJust_Switched, a jump
+    bool cut = !g_hostScene || Ref<uint8_t>(c + GAME_FIELD_OFFSET("CCamera", "m_bJust_Switched", 0x2A)) || (src - lastSrc).Length() > 3.0f;  // m_bJust_Switched, a jump
     if (!g_hostScene) {
         ++g_hostSceneId, shot = 0;
         LOGI("Scene %u on the engine: the partners see it", g_hostSceneId);
@@ -5117,7 +5292,7 @@ void EndCredits() {
     int h = GetPedRef(me);
     Cmd(0x04D7).I(h).I(0).Run();  // FREEZE_CHAR_POSITION off
     LOGI("The credits are over here");
-    if (me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0) return;  // the hospital takes it from here
+    if (me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0) return;  // the hospital takes it from here
     Cmd(0x0792).I(h).Run();        // CLEAR_CHAR_TASKS_IMMEDIATELY, as the script: one of the places is the bay
     Cmd(0x03CB).F(kAfterCredits.x).F(kAfterCredits.y).F(kAfterCredits.z).Run();  // LOAD_SCENE
     float heading = kAfterCreditsHeading / 57.29578f;
@@ -5134,7 +5309,7 @@ void CreditsUpdate() {
     if (!g_credits.on) {
         // after our copy of the last cutscene, and as any scene of the host's: not in a shop, in the air, on a vehicle's back
         if (!host || !host->hasState || !flow::InHostWorld() || g_csState != 0 || g_inScene || OwnActivity() || InAirOrWater() ||
-            me->AttachedTo() || CurrentArea() != 0 || me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0)
+            me->AttachedTo() || CurrentArea() != 0 || me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0)
             return;
         g_credits.on = g_credits.music = true;
         Call<0x7170E0>();                                                     // CCredits::Start
@@ -5147,7 +5322,7 @@ void CreditsUpdate() {
         }
         LOGI("The host's credits roll here (%d ms after its own)", (int)(NowMs() - g_credits.toldMs));
     }
-    if (!host || !host->hasState || me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0) return EndCredits();
+    if (!host || !host->hasState || me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0) return EndCredits();
     if (g_credits.music) {
         int status = 0;
         Cmd(0x0953).Out(&status).Run();  // GET_BEAT_TRACK_STATUS: 2 loaded
@@ -5197,7 +5372,7 @@ bool SceneWatchable(bool keep) {
     CPlayerPed* me = FindPlayerPed(0);
     const RemotePlayer* host = Players::Instance().Get(Net().HostId());
     if (!flow::InHostWorld() || OwnActivity() || g_csState != 0 || g_inScene || !host || !host->hasState) return false;
-    if (me->Health() <= 0.0f || PlayerInfos()[0].playerState != 0) return false;  // dead, busted
+    if (me->Health() <= 0.0f || PlayerInfos()[0].PlayerState() != 0) return false;  // dead, busted
     if (g_sceneLast.area != CurrentArea()) return false;
     if (g_credits.on) return true;  // our CJ is up there with the host's, or at the next place already
     if (InAirOrWater()) return false;
@@ -5205,7 +5380,7 @@ bool SceneWatchable(bool keep) {
     float toHost = (host->state.pos - me->GetPosition()).Length(), toCamera = (g_sceneLast.src - me->GetPosition()).Length();
     if (toHost > (keep ? 150.0f : 100.0f) || toCamera > (keep ? 200.0f : 150.0f)) return false;
     // our own camera free: no shop, door or stunt camera of our own (m_bLookingAtPlayer, m_bPlayerIsInGarage)
-    return keep || (Ref<uint8_t>(addr::TheCamera + 0x2B) && !Ref<uint8_t>(addr::TheCamera + 0x26));
+    return keep || (Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bLookingAtPlayer", 0x2B)) && !Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bPlayerIsInGarage", 0x26)));
 }
 
 void StartWatching() {
@@ -5267,13 +5442,13 @@ void OutOfShutGarage() {
         CVector p = me->GetPosition();
         int n = std::min(Ref<int32_t>(0x96C024), 50);  // CGarages::NumGarages
         for (int i = 0; i < n && !shut; ++i) {
-            void* g = (void*)(0x96C048 + (uintptr_t)i * 0xD8);  // CGarages::aGarages
-            uint8_t t = Field<uint8_t>(g, 0x4C);              // CGarage::m_nType: a script's door (ScriptDoor in Garages.cpp)
+            void* g = (void*)(game::ResolveKey(0x96C048) + (uintptr_t)i * GAME_CLASS_SIZE("CGarage", 0xD8));  // CGarages::aGarages
+            uint8_t t = Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "Type", 0x4C));              // CGarage::m_nType: a script's door (ScriptDoor in Garages.cpp)
             bool script = t == 1 || t == 14 || t == 15 || (t >= 19 && t <= 21) || t == 23;
-            if (script && Field<uint8_t>(g, 0x4D) == 0 &&  // CGarage::m_nDoorState: closed
-                CallMethod<0x448740, bool>(g, p) &&           // CGarage::IsPointInsideGarage
-                (host->state.area != 0 || !CallMethod<0x448740, bool>(g, host->state.pos)))
-                shut = Field<char[8]>(g, 0x44);
+            if (script && Field<uint8_t>(g, GAME_FIELD_OFFSET("CGarage", "State", 0x4D)) == 0 &&  // CGarage::m_nDoorState: closed
+                game::GarageIsPointInside(g, p) &&           // CGarage::IsPointInsideGarage
+                (host->state.area != 0 || !game::GarageIsPointInside(g, host->state.pos)))
+                shut = Field<char[8]>(g, GAME_FIELD_OFFSET("CGarage", "Name", 0x44));
         }
     }
     if (!shut) {
@@ -5320,9 +5495,9 @@ void ApplySceneCamera() {
         g_shownFov += (wantFov - g_shownFov) * k;
     }
     g_shownFront = g_shownFront.Normalized();
-    Ref<CVector>(addr::TheCamera + 0xCE0) = g_shownSrc;                          // m_vecMoveLinear: the cam's source
-    Ref<CVector>(addr::TheCamera + 0xC80) = g_shownSrc + g_shownFront * 10.0f;  // m_vecTrackLinear: where it looks
-    Ref<float>(addr::TheCamera + 0xCB8) = std::clamp(g_shownFov, 5.0f, 170.0f);  // m_fFOVNew
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorMoveScript", 0xCE0)) = g_shownSrc;                          // m_vecMoveLinear: the cam's source
+    Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_VectorTrackScript", 0xC80)) = g_shownSrc + g_shownFront * 10.0f;  // m_vecTrackLinear: where it looks
+    Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_MyFOV", 0xCB8)) = std::clamp(g_shownFov, 5.0f, 170.0f);  // m_fFOVNew
 }
 
 // every frame before the game's (the camera's processing takes the three values at its end)
@@ -5377,18 +5552,18 @@ void HandleScreen(uint8_t from, Reader& r) {
 
 void HostSendOnscreen() {
     // the timer block refers to script variables: their values travel with it
-    std::vector<uint8_t> block((uint8_t*)kOnscreenTimer, (uint8_t*)kOnscreenTimer + kOnscreenSize);
-    bool any = Ref<uint8_t>(kOnscreenTimer + 0x38) != 0;  // clock enabled
-    for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>(kOnscreenTimer + 0x40 + i * 0x44 + 0x3E) != 0;
+    std::vector<uint8_t> block(OnscreenTimerBase(), OnscreenTimerBase() + OnscreenSize());
+    bool any = Ref<uint8_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "Clock", 0x38)) != 0;  // clock enabled
+    for (int i = 0; i < 4; ++i) any |= Ref<uint8_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "Counter", 0x3E)) != 0;
     if (!any && block == g_lastOnscreen) return;  // nothing shown and nothing changed
     Writer w(proto::G_ONSCREEN);
     w.Bytes(block.data(), block.size());
     auto var = [&](uint32_t off) { w.I32(off && off + 4 <= (uint32_t)Ref<int32_t>(kMainScriptSize) ? Ref<int32_t>(addr::ScriptSpace + off) : 0); };
-    var(Ref<uint32_t>(kOnscreenTimer + 0x00));  // clock
+    var(Ref<uint32_t>((uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "ClockIndex", 0x00)));  // clock
     for (int i = 0; i < 4; ++i) {
-        uintptr_t c = kOnscreenTimer + 0x40 + (uintptr_t)i * 0x44;
-        var(Ref<uint32_t>(c + 0x00));
-        var(Ref<uint32_t>(c + 0x04));
+        uintptr_t c = (uintptr_t)OnscreenTimerBase() + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + (uintptr_t)i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44);
+        var(Ref<uint32_t>(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex", 0x00)));
+        var(Ref<uint32_t>(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)));
     }
     w.Str(MissionTable(), 8);  // the labels are GXT keys, usually of the mission's table
     // nothing shown any more goes once, so reliably: lost, the partner kept the last timer until the mission's end
@@ -5397,11 +5572,11 @@ void HostSendOnscreen() {
 }
 
 void HandleOnscreen(uint8_t from, Reader& r) {
-    std::vector<uint8_t> block = r.Bytes(kOnscreenSize);
+    std::vector<uint8_t> block = r.Bytes(OnscreenSize());
     int32_t values[9];
     for (int32_t& v : values) v = r.I32();
     std::string table = r.Str(8);
-    if (!r.Ok() || block.size() != kOnscreenSize || !MissionSource(from) || !core::IsPlayerReady() || !flow::InHostWorld() ||
+    if (!r.Ok() || block.size() != OnscreenSize() || !MissionSource(from) || !core::IsPlayerReady() || !flow::InHostWorld() ||
         OwnActivity() || minigames::OwnDance())  // our own dance counts its own score
         return;
     UseMissionTable(table);
@@ -5415,38 +5590,39 @@ void HandleOnscreen(uint8_t from, Reader& r) {
         if (inVars(off)) Ref<int32_t>(addr::ScriptSpace + off) = v;
     };
     uint8_t* b = block.data();
-    if (*(uint32_t*)b && !inVars(*(uint32_t*)b)) memset(b, 0, 0x40);  // COnscreenTimerEntry, the clock
-    set(*(uint32_t*)(b + 0x00), values[0]);
+    uint32_t clockOff = GAME_FIELD_OFFSET("COnscreenTimer", "TimerEntry", 0x00) + GAME_FIELD_OFFSET("COnscreenTimerEntry", "ClockIndex", 0x00);
+    if (*(uint32_t*)(b + clockOff) && !inVars(*(uint32_t*)(b + clockOff))) memset(b, 0, GAME_CLASS_SIZE("COnscreenTimerEntry", 0x40));  // COnscreenTimerEntry, the clock
+    set(*(uint32_t*)(b + clockOff), values[0]);
     for (int i = 0; i < 4; ++i) {
-        uint8_t* c = b + 0x40 + i * 0x44;  // COnscreenCounterEntry: variable, max variable, its text key
-        if ((*(uint32_t*)c && !inVars(*(uint32_t*)c)) || (*(uint32_t*)(c + 0x04) && !inVars(*(uint32_t*)(c + 0x04))))
-            memset(c, 0, 0x44);
+        uint8_t* c = b + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44);  // COnscreenCounterEntry: variable, max variable, its text key
+        if ((*(uint32_t*)c && !inVars(*(uint32_t*)c)) || (*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)) && !inVars(*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)))))
+            memset(c, 0, GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
         uint32_t var = *(uint32_t*)c;
-        if (var == kNoiseVar && !memcmp(c + 0x08, "GUNS1_5", 8)) {  // the noise meter: ours (UpdateOwnNoise)
+        if (var == kNoiseVar && !memcmp(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterTextKey", 0x08), "GUNS1_5", 8)) {  // the noise meter: ours (UpdateOwnNoise)
             g_noiseMission = true;
-            memset(c, 0, 0x44);  // shown here while our player is in the house, not while the host is
+            memset(c, 0, GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));  // shown here while our player is in the house, not while the host is
             continue;
         }
         if (var && var == jobs::NoiseVar()) {  // a joint burglary's noise meter: our player's (Jobs.cpp), not the owner's
-            memset(c, 0, 0x44);
+            memset(c, 0, GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
             continue;
         }
         set(var, values[1 + i * 2]);
-        set(*(uint32_t*)(c + 0x04), values[2 + i * 2]);
+        set(*(uint32_t*)(c + GAME_FIELD_OFFSET("COnscreenCounterEntry", "CounterIndex2", 0x04)), values[2 + i * 2]);
     }
     // Our noise meter goes back into the slot it had, as it was: added anew each time it flashed as a new counter
-    uint8_t own[0x44];
+    std::vector<uint8_t> own((size_t)GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), 0);
     int ownSlot = -1;
     uint32_t ownVar = g_noiseMission ? kNoiseVar : jobs::NoiseVar();
-    bool had = ownVar && TakeOwnEntry(ownVar, own, ownSlot);
-    memcpy((void*)kOnscreenTimer, b, kOnscreenSize);
+    bool had = ownVar && TakeOwnEntry(ownVar, own.data(), ownSlot);
+    memcpy(OnscreenTimerBase(), b, OnscreenSize());
     g_onscreenSet = true;
     if (had && FindPlayerPed(0)->AreaCode() != 0) {
-        auto* t = (uint8_t*)kOnscreenTimer;
-        int slot = *(uint32_t*)(t + 0x40 + ownSlot * 0x44) == 0 ? ownSlot : -1;
+        auto* t = OnscreenTimerBase();
+        int slot = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + ownSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0 ? ownSlot : -1;
         for (int i = 0; slot < 0 && i < 4; ++i)
-            if (*(uint32_t*)(t + 0x40 + i * 0x44) == 0) slot = i;
-        if (slot >= 0) memcpy(t + 0x40 + slot * 0x44, own, 0x44);
+            if (*(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44)) == 0) slot = i;
+        if (slot >= 0) memcpy(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + slot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44), own.data(), (size_t)GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));
     }
     if (g_noiseMission) ShowOwnNoise(FindPlayerPed(0)->AreaCode() != 0);
 }
@@ -5455,7 +5631,7 @@ void ClearPartnerOnscreen() {
     if (!g_onscreenSet) return;
     // the display flags come back every frame while a variable is set (COnscreenTimer::ProcessForDisplay), and the
     // host's mission clears its counters in its last frame, which never reached us
-    CallMethod<0x44CBC0>((void*)kOnscreenTimer);  // COnscreenTimer::Init
+    CallMethod<0x44CBC0>(OnscreenTimerBase());  // COnscreenTimer::Init
     g_onscreenSet = false;
 }
 
@@ -5523,8 +5699,8 @@ void HandleMissionEnd(uint8_t from, Reader& r) {
     // 0.3.6 and the phone say no name
     std::string passed = r.Remaining() ? r.Str(8) : "";
     if (r.Ok() && !passed.empty() && std::all_of(passed.begin(), passed.end(), [](unsigned char c) { return isalnum(c) || c == '_'; })) {
-        if (overlay::Active()) overlay::Keep((void*)0xB78A00, 8);  // beside a phone host: ours stays in our saves
-        strncpy((char*)0xB78A00, passed.c_str(), 8);               // CStats::LastMissionPassedName
+        if (overlay::Active()) overlay::Keep((void*)game::ResolveKey(0xB78A00), 8);  // beside a phone host: ours stays in our saves
+        strncpy((char*)game::ResolveKey(0xB78A00), passed.c_str(), 8);               // CStats::LastMissionPassedName
     }
     if (g_partnerMission) ui::TheChat().AddSystem(TR("Миссия закончилась.", "The mission is over."));
     g_partnerMission = false;
@@ -5536,7 +5712,7 @@ void HandleMissionEnd(uint8_t from, Reader& r) {
 void HandleReward(uint8_t from, Reader& r) {
     int32_t money = r.I32();
     if (!r.Ok() || from != Net().HostId() || Net().IsHost() || !core::IsPlayerReady() || !flow::InHostWorld() || money <= 0 || money > 10000000) return;
-    PlayerInfos()[0].money += money;
+    PlayerInfos()[0].Money() += money;
     ui::TheChat().AddSystem(Format(TR("Награда за миссию: $%d.", "Mission reward: $%d."), money));
 }
 
@@ -5590,7 +5766,7 @@ void PlaceMissionMarkers() {
                 uint32_t c = (uint32_t)a.y2;
                 Call<0x6FC580>(a.id ^ 0x40000000u, (CEntity*)nullptr, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c, (uint8_t)255, &at,
                                a.x2, 450.0f, (uint8_t)0, (uint8_t)0, (uint8_t)1, (uint8_t)0, (uint8_t)0, 0.0f, false, 1.5f, false, 15.0f,
-                               false, false);  // CCoronas::RegisterCorona, as DRAW_CORONA
+                               false, false, false);  // CCoronas::RegisterCorona, as DRAW_CORONA (last bFogDims default)
             } else {
                 g_origHighlight(a.id ^ 0x40000000u, a.x1, a.y1, a.x2, a.y2, a.z);
             }
@@ -5679,7 +5855,7 @@ void StartParallel() {
 }
 // the money our own job brought since its start, less what the other's paid us meanwhile: the other player gets it too
 void PayOther(uint8_t to) {
-    if (int32_t earned = PlayerInfos()[0].money - g_side.moneyAtStart - g_side.received; earned > g_side.paid) {
+    if (int32_t earned = PlayerInfos()[0].Money() - g_side.moneyAtStart - g_side.received; earned > g_side.paid) {
         SendSide(SIDE_PAY, to, g_side.name, earned - g_side.paid);
         g_side.paid = earned;
     }
@@ -5820,29 +5996,29 @@ void SideUpdate() {
     void* script = FindMissionScript();
     // Our own one its launcher started as we joined the other's ends at its first command (HookStartNewScript); taken for
     // an activity of ours meanwhile, it made us leave the joint one in the same frame (the BMX rings, 28.10)
-    if (const uint8_t* ip = script ? Field<const uint8_t*>(script, 0x14) : nullptr; ip && ip[0] == 0x4E && ip[1] == 0x00)
+    if (const uint8_t* ip = script ? Field<const uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) : nullptr; ip && ip[0] == 0x4E && ip[1] == 0x00)
         script = nullptr;  // TERMINATE_THIS_SCRIPT
     if (jobs::RangeWaits(script)) script = nullptr;  // the range runs from the room's door on: its round is the activity
     if (!script) script = jobs::ValetShift();  // the valet's shift: a streamed script, no mission
-    std::string name = script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : "";
+    std::string name = script ? std::string(ScriptLabel(script), strnlen(ScriptLabel(script), 8)) : "";
     bool shareable = SideJob(name) && !(Net().IsHost() && HostOnMission());
     if (script && SideJoined() && !g_side.parallel) LeaveSide();
     if (shareable && name != g_side.name) {  // ours started: who joins sees its marks from its start
         g_side.name = name;
         g_side.offerUntil = NowMs() + 20000;
         g_side.offered = false;
-        g_side.moneyAtStart = PlayerInfos()[0].money;
+        g_side.moneyAtStart = PlayerInfos()[0].Money();
         g_side.paid = 0;
         g_side.received = 0;
         g_baseline.clear();
         for (int i = 0; i < kNumTraces; ++i)
-            if (Ref<uint8_t>(Trace(i) + 0x25) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + 0x14) << 8) | (uint32_t)i);
+            if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
         ForgetSent();
         LOGI("Own side activity started (%s): the other player may be called in", name.c_str());
     } else if (!shareable && !g_side.name.empty()) {  // ours is over
         if (SideOwning()) {
             // the rest of it
-            int32_t earned = std::max(0, PlayerInfos()[0].money - g_side.moneyAtStart - g_side.received - g_side.paid);
+            int32_t earned = std::max(0, PlayerInfos()[0].Money() - g_side.moneyAtStart - g_side.received - g_side.paid);
             Writer w(proto::G_BLIP);
             w.U8(BLIP_CLEAR);
             Net().Send(proto::CH_RELIABLE, w);
@@ -5987,10 +6163,10 @@ void CourierUpdate() {
 // leader: the other's package went into one of our rings
 void CourierDelivery(const CVector& ring) {
     void* script = FindMissionScript();
-    if (!script || _strnicmp(Field<char[8]>(script, 0x08), "bcour", 8)) return;
+    if (!script || _strnicmp(ScriptLabel(script), "bcour", 8)) return;
     int last = MissionLocal(793);  // the script's last package: 763@(793@), 30 of them
     if (last < 0 || last >= 30) return;
-    int32_t& handle = Ref<int32_t>(0xA48960 + (uintptr_t)(763 + last) * 4);  // CTheScripts::LocalVariablesForCurrentMission
+    int32_t& handle = Ref<int32_t>(game::ResolveKey(0xA48960) + (uintptr_t)(763 + last) * 4);  // CTheScripts::LocalVariablesForCurrentMission
     CObject* o = GetObject(handle);
     int model = ResolvedModel(-228);
     if (!o) {
@@ -6054,7 +6230,7 @@ void HandleSide(uint8_t from, Reader& r) {
         DropJoined();
         ui::TheChat().AddSystem(Format(TR("Конец %s.", "This is the end of %s."), JobOf(name).c_str()));
         if (money > 0 && money <= 10000000) {
-            PlayerInfos()[0].money += money;
+            PlayerInfos()[0].Money() += money;
             g_side.received += money;  // our own taxi job goes on: not its money
             ui::TheChat().AddSystem(Format(TR("Награда за задание: $%d.", "Reward for the job: $%d."), money));
         }
@@ -6066,7 +6242,7 @@ void HandleSide(uint8_t from, Reader& r) {
         // the owner's job's money, or the fares of the taxi job of its own who joined our taxi job drives (Side::parallel)
         bool owner = SideJoined() && from == g_side.owner, helper = SideHelps(from);
         if ((!owner && !helper) || money <= 0 || money > 10000000) return;
-        PlayerInfos()[0].money += money;
+        PlayerInfos()[0].Money() += money;
         g_side.received += money;
         ui::TheChat().AddSystem(owner ? Format(TR("За задание: +$%d.", "For the job: +$%d."), money)
                                       : Format(TR("За пассажиров игрока %s: +$%d.",
@@ -6108,6 +6284,43 @@ void HandleSide(uint8_t from, Reader& r) {
         LOGI("%s left our side activity (%s)", who.c_str(), name.c_str());
     }
 }
+
+// ---------------------------------------------------------------- command table wrappers (x64)
+#ifdef _WIN64
+using ScriptCommandHandler = int8_t(__fastcall*)(void*, int);
+ScriptCommandHandler g_origScriptCommandHandlers[27] = {};
+int8_t RunProcessCommands0To99(void* script) {
+    if (!g_origScriptCommandHandlers[0]) return 0;
+    return g_origScriptCommandHandlers[0](script, 0x004E);
+}
+template <int N>
+int8_t __fastcall ScriptCommandHook(void* script, int command) {
+    return ScriptCommand(script, (void*)g_origScriptCommandHandlers[N], command);
+}
+ScriptCommandHandler const kScriptCommandHooks[27] = {
+    &ScriptCommandHook<0>,  &ScriptCommandHook<1>,  &ScriptCommandHook<2>,  &ScriptCommandHook<3>,
+    &ScriptCommandHook<4>,  &ScriptCommandHook<5>,  &ScriptCommandHook<6>,  &ScriptCommandHook<7>,
+    &ScriptCommandHook<8>,  &ScriptCommandHook<9>,  &ScriptCommandHook<10>, &ScriptCommandHook<11>,
+    &ScriptCommandHook<12>, &ScriptCommandHook<13>, &ScriptCommandHook<14>, &ScriptCommandHook<15>,
+    &ScriptCommandHook<16>, &ScriptCommandHook<17>, &ScriptCommandHook<18>, &ScriptCommandHook<19>,
+    &ScriptCommandHook<20>, &ScriptCommandHook<21>, &ScriptCommandHook<22>, &ScriptCommandHook<23>,
+    &ScriptCommandHook<24>, &ScriptCommandHook<25>, &ScriptCommandHook<26>};
+void InstallScriptCommandTable() {
+    uintptr_t table = game::binding::Symbol("?processCommandFuncs@?1??ProcessOneCommand@CRunningScript@@QEAACXZ@4PAP82@EAACH@ZA");
+    if (!table) return LOGW("Script commands: processCommandFuncs is missing from this build");
+    auto** entries = (void**)table;
+    for (int i = 0; i < 27; ++i) {
+        g_origScriptCommandHandlers[i] = (ScriptCommandHandler)entries[i];
+        entries[i] = (void*)kScriptCommandHooks[i];
+    }
+    LOGI("Script commands: 27 handler table entries wrapped");
+}
+#endif
+#ifndef _WIN64
+int8_t RunProcessCommands0To99(void* script) {
+    return ((CommandHandlerFn)Ref<void*>(0x8A6168))(script, 0x004E);
+}
+#endif
 
 // ---------------------------------------------------------------- module
 void SendWait(bool waiting, bool goal = false) {
@@ -6158,11 +6371,21 @@ public:
     void OnInstallHooks() override {
         // CTheScripts::Process -> CRunningScript::Process, its only call. Not its entry: our jump there ended on 0x469F04,
         // where another plugin puts a call of its own, and the game jumped to E8xxxxxx on the first script (issue #52)
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookScriptProcess>("?Process@CTheScripts@@SAXXZ", "?Process@CRunningScript@@QEAAEXZ", 0,
+                                                     &g_origScriptProcess, "CTheScripts::Process -> CRunningScript::Process");
+        mem::RedirectCallIn("?ProcessCommands900To999@CRunningScript@@QEAACH@Z",
+                            "?ClearExcitingStuffFromArea@CWorld@@SAXAEBVCVector@@ME@Z", 0, &HookScriptClearArea,
+                            &g_origClearArea, "CLEAR_AREA -> CWorld::ClearExcitingStuffFromArea");
+        mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?Save@CRadar@@SA_NXZ", 0, &HookRadarSave,
+                            &g_origRadarSave, "GenericSave -> CRadar::Save");
+#else
         mem::RedirectCallFn(0x46A21B, &HookScriptProcess, &g_origScriptProcess);
         mem::RedirectCallFn(0x484361, &HookScriptClearArea, &g_origClearArea);  // CLEAR_AREA (opcode 0395)
         mem::RedirectCallFn(0x5D1520, &HookRadarSave, &g_origRadarSave);  // CGenericGameStorage::GenericSave -> CRadar::Save
-        mem::HookFn(0x609590, &HookCanPlayerStartMission, &g_origCanStart, "CPlayerPed::CanPlayerStartMission");
-        mem::HookFn(0x56E580, &HookKillPlayer, &g_origKillPlayer, "CPlayerInfo::KillPlayer");
+#endif
+        mem::HookFnShift<&HookCanPlayerStartMission>(0x609590, &g_origCanStart, "CPlayerPed::CanPlayerStartMission");
+        mem::HookFnShift<&HookKillPlayer>(0x56E580, &g_origKillPlayer, "CPlayerInfo::KillPlayer");
         mem::HookFn(0x464C20, &HookStartNewScript, &g_origStartScript, "CTheScripts::StartNewScript");
         mem::HookFn(0x69F0B0, &HookMsg, &g_origMsg, "CMessages::AddMessage");
         mem::HookFn(0x69F1E0, &HookMsgQ, &g_origMsgQ, "CMessages::AddMessageJumpQ");
@@ -6171,17 +6394,45 @@ public:
         mem::HookFn(0x69F2B0, &HookBig, &g_origBig, "CMessages::AddBigMessage");
         mem::HookFn(0x69F370, &HookBigQ, &g_origBigQ, "CMessages::AddBigMessageQ");
         mem::HookFn(0x69E5F0, &HookBigNum, &g_origBigNum, "CMessages::AddBigMessageWithNumber");
+#ifdef _WIN64
+        LOGI("CMessages::AddBigMessageWithNumberQ is not emitted in sa_modern (no callers)");
+#else
         mem::HookFn(0x69E6E0, &HookBigQNum, &g_origBigQNum, "CMessages::AddBigMessageWithNumberQ");
+#endif
         mem::HookFn(0x69DCD0, &HookClear, &g_origClear, "CMessages::ClearMessages");
         mem::HookFn(0x69DD30, &HookClearSmall, &g_origClearSmall, "CMessages::ClearSmallMessagesOnly");
         mem::HookFn(0x485E00, &HookHighlight, &g_origHighlight, "CTheScripts::HighlightImportantArea");
+#ifdef _WIN64
+        mem::RedirectCallIn("?ProcessCommands900To999@CRunningScript@@QEAACH@Z",
+                            "?PlaceMarkerSet@C3dMarkers@@SAPEAVC3dMarker@@_KGAEAVCVector@@MEEEEGMF@Z", 0,
+                            &HookDrawSphere, &g_origDrawSphere, "DRAW_SPHERE -> C3dMarkers::PlaceMarkerSet");
+#else
         mem::RedirectCallFn(0x4845F8, &HookDrawSphere, &g_origDrawSphere);  // DRAW_SPHERE -> C3dMarkers::PlaceMarkerSet
+#endif
+#ifdef _WIN64
+        mem::RedirectCallIn("?DrawCoordBlip@CRadar@@SAXHE@Z", "?IsPlayerOnAMission@CTheScripts@@SAEXZ", 0,
+                            &RadarOnMission, &g_origRadarOnMission, "CRadar::DrawCoordBlip -> IsPlayerOnAMission");
+        mem::RedirectCallIn("?Draw3dMarkers@CRadar@@SAXXZ", "?IsPlayerOnAMission@CTheScripts@@SAEXZ", 0,
+                            &RadarOnMission, &g_origRadarOnMission, "CRadar::Draw3dMarkers -> IsPlayerOnAMission");
+#else
         mem::RedirectCallFn(0x586D81, &RadarOnMission, &g_origRadarOnMission);  // CRadar::DrawCoordBlip
         mem::RedirectCallFn(0x585C4E, &RadarOnMission, &g_origRadarOnMission);  // CRadar::Draw3dMarkers
+#endif
         mem::HookFn(0x4D5E80, &HookLoadCutscene, &g_origLoadCutscene, "CCutsceneMgr::LoadCutsceneData");
         mem::HookFn(0x5B1460, &HookStartCutscene, &g_origStartCutscene, "CCutsceneMgr::StartCutscene");
+#ifdef _WIN64
+        mem::RedirectCallIn("?LoadCutsceneData@CCutsceneMgr@@SAXPEBD@Z", "?RebuildCutscenePlayer@CClothes@@SAXPEAVCPlayerPed@@H@Z", 0,
+                            &HookRebuildCutscenePlayer, &g_origCutscenePlayer,
+                            "LoadCutsceneData -> CClothes::RebuildCutscenePlayer");
+#else
         mem::RedirectCallFn(0x4D5EA3, &HookRebuildCutscenePlayer, &g_origCutscenePlayer);  // in LoadCutsceneData
+#endif
+#ifdef _WIN64
+        mem::RedirectCallIn("?Update_overlay@CCutsceneMgr@@CAXXZ", "?IsCutsceneSkipButtonBeingPressed@CCutsceneMgr@@SA_NXZ", 0,
+                            &HookSkipButton, &g_origSkipButton, "Update_overlay -> IsCutsceneSkipButtonBeingPressed");
+#else
         mem::RedirectCallFn(0x5B1947, &HookSkipButton, &g_origSkipButton);  // the skip check of CCutsceneMgr::Update_overlay
+#endif
         Net().SetHandler(proto::G_TEXT, &HandleText);
         Net().SetHandler(proto::G_BLIP, &HandleBlip);
         Net().SetHandler(proto::G_MARKER, &HandleMarkers);
@@ -6190,15 +6441,37 @@ public:
         Net().SetHandler(proto::G_MISSION_POLICY, &HandlePolicy);
         Net().SetHandler(proto::G_MAP_EDIT, &HandleMapEdit);
         Net().SetHandler(proto::G_IPL, &HandleIpl);
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookSpottedChar>("?ProcessCommands800To899@CRunningScript@@QEAACH@Z",
+                                                  "?OurPedCanSeeThisEntity@CPed@@QEAA_NPEAVCEntity@@_N@Z", 0,
+                                                  &g_origCanSee, "HAS_CHAR_SPOTTED_CHAR -> OurPedCanSeeThisEntity");
+        mem::RedirectCallInShift<&HookSpottedChar>("?ProcessCommands2500To2599@CRunningScript@@QEAACH@Z",
+                                                  "?OurPedCanSeeThisEntity@CPed@@QEAA_NPEAVCEntity@@_N@Z", 0,
+                                                  &g_origCanSee, "HAS_CHAR_SPOTTED_CHAR_IN_FRONT -> OurPedCanSeeThisEntity");
+        mem::RedirectCallIn("?ProcessCommands1900To1999@CRunningScript@@QEAACH@Z",
+                            "?RequestIplAndIgnore@CIplStore@@SAXH@Z", 0, &HookScriptIpl<0>, &g_origIpl[0],
+                            "REQUEST_IPL -> CIplStore::RequestIplAndIgnore");
+        mem::RedirectCallIn("?ProcessCommands1900To1999@CRunningScript@@QEAACH@Z",
+                            "?RemoveIplAndIgnore@CIplStore@@SAXH@Z", 0, &HookScriptIpl<1>, &g_origIpl[1],
+                            "REMOVE_IPL -> CIplStore::RemoveIplAndIgnore");
+        mem::RedirectCallIn("?ProcessCommands1900To1999@CRunningScript@@QEAACH@Z",
+                            "?RemoveIplWhenFarAway@CIplStore@@SAXH@Z", 0, &HookScriptIpl<2>, &g_origIpl[2],
+                            "REMOVE_IPL_DISCREETLY -> CIplStore::RemoveIplWhenFarAway");
+#else
         mem::RedirectCallFn(0x4831D9, &HookSpottedChar, &g_origCanSee);  // HAS_CHAR_SPOTTED_CHAR
         mem::RedirectCallFn(0x47B2A0, &HookSpottedChar, &g_origCanSee);  // HAS_CHAR_SPOTTED_CHAR_IN_FRONT
         mem::RedirectCallFn(0x46B6ED, &HookScriptIpl<0>, &g_origIpl[0]);  // REQUEST_IPL
         mem::RedirectCallFn(0x46B715, &HookScriptIpl<1>, &g_origIpl[1]);  // REMOVE_IPL
         mem::RedirectCallFn(0x46B73D, &HookScriptIpl<2>, &g_origIpl[2]);  // REMOVE_IPL_DISCREETLY
+#endif
         Net().SetHandler(proto::G_VEH_SCRIPT, &HandleCarCommand);
         // The scripts' commands: CRunningScript::Process reads each one and calls its handler itself (ProcessOneCommand,
         // 0x469EB0, has no caller in 1.0 US: a hook on it saw only this mod's own commands, never a mission's). Its call
         // (push ecx; mov ecx, esi; call edx; test al, al) goes through the stub; CLEO changes only the table's address.
+#ifdef _WIN64
+        InstallScriptCommandTable();
+        mem::HookFnShift<&HookScriptVariable>(0x464790, &g_origScriptVariable, "CRunningScript::GetPointerToScriptVariable");
+#else
         static const uint8_t kHandlerCall[] = {0x51, 0x8B, 0xCE, 0xFF, 0xD2, 0x84, 0xC0};
         if (mem::Check(0x469FF2, kHandlerCall, sizeof kHandlerCall)) {
             uint8_t call[sizeof kHandlerCall] = {0xE8, 0, 0, 0, 0, 0x90, 0x90};
@@ -6206,10 +6479,11 @@ public:
             memcpy(call + 1, &rel, 4);
             mem::Write(0x469FF2, call, sizeof call);
             // only with the stub: ScriptCommand ends the script that got the place of no use
-            mem::HookFn(0x464790, &HookScriptVariable, &g_origScriptVariable, "CRunningScript::GetPointerToScriptVariable");
+            mem::HookFnShift<&HookScriptVariable>(0x464790, &g_origScriptVariable, "CRunningScript::GetPointerToScriptVariable");
         } else {
             LOGW("Script commands: unexpected bytes at 0x469FF2 (another mod?), the mission's commands are not watched");
         }
+#endif
         Net().SetHandler(proto::G_FADE, &HandleScreen);
         Net().SetHandler(proto::G_ONSCREEN, &HandleOnscreen);
         Net().SetHandler(proto::G_MISSION_START, &HandleMissionStart);
@@ -6337,7 +6611,7 @@ public:
         g_courierPackage = -1;
         g_missionWeapons = std::move(given);
         g_inheritedFlagMs = core::IsOnMission() ? NowMs() : 0;
-        g_lastPassed.assign((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));  // what the loaded game had
+        g_lastPassed.assign((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));  // what the loaded game had
         g_progressAt = 0;
         ClearTruckLeftovers();
         jobs::WorldLoaded();
@@ -6415,7 +6689,7 @@ private:
         if (!active) g_lookBaseSet = false, g_carDoors.clear(), g_missionThreads.clear();
         static uint64_t doorsMs = 0;
         if (active && !g_carDoors.empty() && NowMs() - doorsMs >= 1000) doorsMs = NowMs(), ResendCarDoors();
-        std::string name = script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : "";
+        std::string name = script ? std::string(ScriptLabel(script), strnlen(ScriptLabel(script), 8)) : "";
         // the flag up with no mission script for long (a modded build had it so for a whole session): the story's markers
         // stay hidden and the partners count the host as on a mission. Said once in the log.
         static uint64_t flagOnlySince = 0;
@@ -6438,7 +6712,7 @@ private:
             g_baseline.clear();
             if (courier) {
                 for (int i = 0; i < kNumTraces; ++i)
-                    if (Ref<uint8_t>(Trace(i) + 0x25) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + 0x14) << 8) | (uint32_t)i);
+                    if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
                 LOGI("Big Smoke's courier runs: its blips go to the partners");
             } else {
                 Writer w(proto::G_BLIP);
@@ -6452,10 +6726,10 @@ private:
             // blips that exist now are not the mission's
             g_baseline.clear();
             for (int i = 0; i < kNumTraces; ++i)
-                if (Ref<uint8_t>(Trace(i) + 0x25) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + 0x14) << 8) | (uint32_t)i);
+                if (Ref<uint8_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "bBlipRemain", 0x25)) & 2) g_baseline.insert(((uint32_t)Ref<uint16_t>(Trace(i) + GAME_FIELD_OFFSET("sRadarTrace", "ReferenceIndex", 0x14)) << 8) | (uint32_t)i);
             g_sentBlips.clear();
             g_missionName.clear();
-            g_moneyAtStart = PlayerInfos()[0].money;
+            g_moneyAtStart = PlayerInfos()[0].Money();
             LOGI("Mission started (%s)", name.c_str());
         }
         if (active && name != g_missionName && !name.empty()) {
@@ -6476,11 +6750,11 @@ private:
             Net().Send(proto::CH_RELIABLE, w);
             // the story moved on: a mission passed (CStats::LastMissionPassedName). A failed attempt pays the partner
             // nothing: the money the host picked up from the dead in it was no reward
-            std::string passed((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));
+            std::string passed((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));
             Writer end(proto::G_MISSION_END);
             if (passed != g_lastPassed) end.Str(passed, 8);
             Net().Send(proto::CH_RELIABLE, end);
-            if (int32_t earned = PlayerInfos()[0].money - g_moneyAtStart; earned > 0 && passed != g_lastPassed) {
+            if (int32_t earned = PlayerInfos()[0].Money() - g_moneyAtStart; earned > 0 && passed != g_lastPassed) {
                 Writer rw(proto::G_MISSION_REWARD);
                 rw.I32(earned);
                 Net().Send(proto::CH_RELIABLE, rw);
@@ -6508,7 +6782,7 @@ private:
         // a side activity's mission that passes a story step (the flight school is DESERT5, the driving school DSKOOL)
         // ends no host mission here: the partners still get the world it unlocked
         if (!active) {
-            std::string passed((const char*)0xB78A00, strnlen((const char*)0xB78A00, 8));  // CStats::LastMissionPassedName
+            std::string passed((const char*)game::ResolveKey(0xB78A00), strnlen((const char*)game::ResolveKey(0xB78A00), 8));  // CStats::LastMissionPassedName
             if (passed != g_lastPassed) {
                 g_lastPassed = passed;
                 if (!g_progressAt) g_progressAt = NowMs() + 30000;
@@ -6651,7 +6925,7 @@ private:
         // our own missions (a mini-game, a side job), for the log: reports of a partner stuck in one had nothing on it
         static std::string own;
         void* script = FindMissionScript();
-        std::string name = script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : "";
+        std::string name = script ? std::string(ScriptLabel(script), strnlen(ScriptLabel(script), 8)) : "";
         if (name != own) {
             if (name.empty()) LOGI("Own mission ended (%s)", own.c_str());
             else LOGI("Own mission started (%s)", name.c_str());
@@ -6811,20 +7085,20 @@ bool SideCallOpen() { return Net().Online() && CanCall(); }
 void SideCallWithdraw() { g_side.offerUntil = 0; }
 
 void ShowOwnCounter(uint32_t varOffset, const char* label, bool on) {
-    auto* t = (uint8_t*)kOnscreenTimer;
+    auto* t = OnscreenTimerBase();
     int slot = -1, freeSlot = -1;
     for (int i = 0; i < 4; ++i) {
-        uint32_t var = *(uint32_t*)(t + 0x40 + i * 0x44);  // COnscreenCounterEntry::m_nVarId
+        uint32_t var = *(uint32_t*)(t + GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + i * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44));  // COnscreenCounterEntry::m_nVarId
         if (var == varOffset) slot = i;
         else if (!var && freeSlot < 0) freeSlot = i;
     }
     char key[10] = {};
     strncpy(key, label, sizeof key - 1);
     if (on && slot < 0 && freeSlot >= 0) {
-        CallMethod<0x44CDA0>((void*)kOnscreenTimer, varOffset, 1, key, (uint16_t)freeSlot);  // COnscreenTimer::AddCounter: a bar
-        t[0x40 + freeSlot * 0x44 + 0x3F] = 0;  // m_bFlashWhenFirstDisplayed: GUNS1 turns it off too
+        CallMethod<0x44CDA0>(OnscreenTimerBase(), varOffset, 1, key, (uint16_t)freeSlot);  // COnscreenTimer::AddCounter: a bar
+        t[GAME_FIELD_OFFSET("COnscreenTimer", "CounterEntry", 0x40) + freeSlot * GAME_CLASS_SIZE("COnscreenCounterEntry", 0x44) + GAME_FIELD_OFFSET("COnscreenCounterEntry", "bFlashWhenFirstDisplayed", 0x3F)] = 0;  // m_bFlashWhenFirstDisplayed: GUNS1 turns it off too
     } else if (!on && slot >= 0) {
-        CallMethod<0x44CE80>((void*)kOnscreenTimer, varOffset);  // COnscreenTimer::ClearCounter
+        CallMethod<0x44CE80>(OnscreenTimerBase(), varOffset);  // COnscreenTimer::ClearCounter
     }
 }
 
@@ -6851,13 +7125,13 @@ bool MissionClothesUnder(void* clothes) {
 
 void* CurrentScript() { return g_currentScript; }
 
-bool StoryMission(void* script) { return script && Field<uint8_t>(script, 0xDC) && HostOnMission(); }  // m_bIsMission
+bool StoryMission(void* script) { return script && ScriptMissionFlag(script) && HostOnMission(); }  // m_bIsMission
 
 bool MissionThread(void* script) {
     if (StoryMission(script)) return true;
     if (!script || !HostOnMission()) return false;
     for (auto& [s, base] : g_missionThreads)
-        if (s == script && Field<const uint8_t*>(script, 0x10) == base) return true;
+        if (s == script && Field<const uint8_t*>(script, GAME_FIELD_OFFSET("CRunningScript", "BaseAddressOfThisScript", 0x10)) == base) return true;
     return false;
 }
 
@@ -6881,7 +7155,7 @@ void* RunningMission() { return FindMissionScript(); }
 bool OwnSchool() {
     void* s = FindMissionScript();
     for (const char* name : {"dskool", "bskool", "boat", "desert5"})
-        if (s && !_strnicmp(Field<char[8]>(s, 0x08), name, 8)) return true;
+        if (s && !_strnicmp(ScriptLabel(s), name, 8)) return true;
     return false;
 }
 
@@ -6901,9 +7175,75 @@ bool AtMissionMarker() {
     return Net().Online() && !Net().IsHost() && core::IsPlayerReady() && PartnerAtMarker(marker);
 }
 
+#if defined(COOP_TESTBOT) && defined(_WIN64)
+extern "C" void* CoopStartScriptProbe() {
+    using StartNewScriptFn = void* (*)(uint8_t*);
+    static const StartNewScriptFn start = reinterpret_cast<StartNewScriptFn>(
+        game::binding::Symbol("?StartNewScript@CTheScripts@@SAPEAVCRunningScript@@PEAE@Z"));
+    if (!start) return nullptr;
+    std::vector<uint8_t> code;
+    auto i32 = [&](uint8_t type, int32_t v) {
+        code.push_back(type);
+        for (int i = 0; i < 4; ++i) code.push_back((uint8_t)((uint32_t)v >> (8 * i)));
+    };
+    auto flt = [&](float v) { int32_t bits; memcpy(&bits, &v, 4); i32(6, bits); };
+    auto localVar = [&](uint16_t idx) { code.push_back(3); code.push_back((uint8_t)idx); code.push_back((uint8_t)(idx >> 8)); };
+    code.push_back(0x01); code.push_back(0x00); i32(1, 300);          // WAIT 300
+    code.push_back(0xA5); code.push_back(0x00); i32(1, 541);         // CREATE_CAR 541 at 2505,-1660,13.5 -> local 0
+    flt(2505.0f); flt(-1660.0f); flt(13.5f); localVar(0);
+    code.push_back(0x01); code.push_back(0x00); i32(1, 700);          // WAIT 700
+    code.push_back(0xA6); code.push_back(0x00); localVar(0);         // DELETE_CAR local 0
+    code.push_back(0x01); code.push_back(0x00); i32(1, 300);          // WAIT 300
+    code.push_back(0x4E); code.push_back(0x00);                       // TERMINATE_THIS_SCRIPT
+    static std::vector<uint8_t> storage;
+    storage = std::move(code);
+    void* script = start(storage.data());
+    if (!script) return nullptr;
+    game::Field<uint8_t>(script, GAME_FIELD_OFFSET("CRunningScript", "IsThisAMissionScript", 0xC6)) = 1;
+    memcpy(game::Field<char[8]>(script, GAME_FIELD_OFFSET("CRunningScript", "ScriptName", 0x08)), "cooptest", 8);
+    return script;
+}
+
+extern "C" bool CoopTestScriptArrayGuard() {
+    const uintptr_t scriptsArray = game::ResolveKey(kScriptsArray);
+    if (!scriptsArray) return false;
+    const uintptr_t clsSize = GAME_CLASS_SIZE("CRunningScript", 0xE0);
+    uint8_t* slot = (uint8_t*)(scriptsArray + 95 * clsSize);
+    std::vector<uint8_t> saved(slot, slot + clsSize);
+    uint8_t code[8] = {0x07, 0, 0, 0, 0, 0, 0, 0};  // ARGLIST_GLOBAL_ARRAY, base 0, local index var 0, not global index
+    bool ok = true;
+    memset(slot, 0, clsSize);
+    Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = code;
+    int32_t* local0 = &Field<int32_t>(slot, GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C));
+    const uintptr_t scriptSpace = game::addr::ScriptSpace;
+    *local0 = 100000;
+    void* r = HookScriptVariable(slot, nullptr, 1);
+    ok &= r == (void*)scriptSpace &&
+          Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) == code + 7;
+    Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = code;
+    *local0 = 1;
+    r = HookScriptVariable(slot, nullptr, 1);
+    ok &= r == (void*)(scriptSpace + 4) &&
+          Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) == code + 7;
+    Field<uint8_t*>(slot, GAME_FIELD_OFFSET("CRunningScript", "PCPointer", 0x14)) = code;
+    *local0 = -5;
+    r = HookScriptVariable(slot, nullptr, 1);
+    ok &= r == (void*)scriptSpace;
+    memcpy(slot, saved.data(), saved.size());
+    return ok;
+}
+#elif defined(COOP_TESTBOT)
+extern "C" void* CoopStartScriptProbe() { return nullptr; }
+#endif
+
 }  // namespace coop
 
 // esi: the script, edx: the handler, ecx: the command; the loop after the call reads al's test
+#ifdef _WIN64
+extern "C" __attribute__((used)) int8_t CoopScriptCommandStub(void* script, void* handler, int command) {
+    return coop::CoopScriptCommand(script, handler, command);
+}
+#else
 extern "C" __attribute__((naked)) void CoopScriptCommandStub() {
     __asm__ volatile(
         "pushl %ecx\n\t"
@@ -6914,3 +7254,4 @@ extern "C" __attribute__((naked)) void CoopScriptCommandStub() {
         "testb %al, %al\n\t"
         "ret\n\t");
 }
+#endif /* _WIN64 */

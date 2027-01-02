@@ -20,37 +20,37 @@ constexpr uint16_t F_LOOPED = 0x2, F_AUTO_REMOVE = 0x4, F_PARTIAL = 0x10, F_SECO
 
 inline void* First(void* clump) { return clump ? Call<0x4D15E0, void*>(clump) : nullptr; }  // RpAnimBlendClumpGetFirstAssociation
 inline void* Next(void* a) { return Call<0x4D6AB0, void*>(a); }                              // RpAnimBlendGetNextAssociation
-inline int16_t Group(void* a) { return Field<int16_t>(a, 0x0E); }
-inline void* Hierarchy(void* a) { return Field<void*>(a, 0x14); }
-inline float& BlendAmount(void* a) { return Field<float>(a, 0x18); }
-inline float& BlendDelta(void* a) { return Field<float>(a, 0x1C); }
-inline float CurrentTime(void* a) { return Field<float>(a, 0x20); }
-inline int16_t Id(void* a) { return Field<int16_t>(a, 0x2C); }
-inline uint16_t& Flags(void* a) { return Field<uint16_t>(a, 0x2E); }
+inline int16_t Group(void* a) { return Field<int16_t>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_animGrp", 0x0E)); }
+inline void* Hierarchy(void* a) { return Field<void*>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_pAnimBlendHierarchy", 0x14)); }
+inline float& BlendAmount(void* a) { return Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fBlendAmount", 0x18)); }
+inline float& BlendDelta(void* a) { return Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fBlendDelta", 0x1C)); }
+inline float CurrentTime(void* a) { return Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fCurrentTime", 0x20)); }
+inline int16_t Id(void* a) { return Field<int16_t>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_animId", 0x2C)); }
+inline uint16_t& Flags(void* a) { return Field<uint16_t>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_bitsFlag", 0x2E)); }
 inline void SetCurrentTime(void* a, float t) { CallMethod<0x4CEA80>(a, t); }
 // blends it out and deletes it once out (CAnimBlendAssociation::UpdateBlend removes only auto-remove ones)
 inline void FadeOut(void* a) {
     BlendDelta(a) = -4.0f;
     Flags(a) |= F_AUTO_REMOVE;
 }
-inline float TotalTime(void* hierarchy) { return Field<float>(hierarchy, 0x10); }
+inline float TotalTime(void* hierarchy) { return Field<float>(hierarchy, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_fTotalTime", 0x10)); }
 
-inline uintptr_t Block(int i) { return AnimBlocksTable() + (uintptr_t)i * 0x20; }
-inline bool BlockLoaded(int i) { return Ref<uint8_t>(Block(i) + 0x10) != 0; }
+inline uintptr_t Block(int i) { return AnimBlocksTable() + (uintptr_t)i * GAME_CLASS_SIZE("CAnimBlock", 0x20); }
+inline bool BlockLoaded(int i) { return Ref<uint8_t>(Block(i) + GAME_FIELD_OFFSET("CAnimBlock", "m_loaded", 0x10)) != 0; }
 
 // hierarchy -> (block, index); false for animations outside the IFP blocks. A cutscene's animations are in a
 // temporary last block (CCutsceneMgr loads them with LoadAnimFile): the same index means another one elsewhere.
 inline bool Locate(void* h, int& block, int& idx) {
     if (!h) return false;
-    block = Field<int32_t>(h, 0x0C);
+    block = Field<int32_t>(h, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_animBlock", 0x0C));
     if (block < 0 || block >= Ref<int32_t>(0xB4EA30)) return false;  // ms_numAnimBlocks
-    intptr_t off = (intptr_t)h - (intptr_t)(AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + 0x14) * 0x18);
-    idx = (int)(off / 0x18);
-    return off >= 0 && off % 0x18 == 0 && idx < Ref<int32_t>(Block(block) + 0x18);
+    intptr_t off = (intptr_t)h - (intptr_t)(AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_animIndex", 0x14)) * GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18));
+    idx = (int)(off / GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18));
+    return off >= 0 && off % GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18) == 0 && idx < Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_numAnims", 0x18));
 }
 
 // CAnimBlendHierarchy::m_hashKey: the key of the animation's name (CKeyGen::GetUppercaseKey), the same in every game
-inline uint32_t NameKey(void* h) { return Field<uint32_t>(h, 0x00); }
+inline uint32_t NameKey(void* h) { return Field<uint32_t>(h, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_hashKey", 0x00)); }
 
 // the block's name as a key (any case, as CAnimManager::GetAnimationBlockIndex compares them), never 0
 inline uint32_t BlockKey(int block) {
@@ -82,9 +82,11 @@ inline void* Find(int block, uint32_t key) {
         RequestModel(IfpBase() + block, 2);
         return nullptr;
     }
-    uintptr_t first = AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + 0x14) * 0x18;
-    for (int i = 0, n = Ref<int32_t>(Block(block) + 0x18); i < n; ++i)
-        if (Ref<uint32_t>(first + (uintptr_t)i * 0x18) == key) return (void*)(first + (uintptr_t)i * 0x18);
+    uintptr_t first = AnimationsTable() + (uintptr_t)Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_animIndex", 0x14)) * GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18);
+    for (int i = 0, n = Ref<int32_t>(Block(block) + GAME_FIELD_OFFSET("CAnimBlock", "m_numAnims", 0x18)); i < n; ++i) {
+        uintptr_t at = first + (uintptr_t)i * GAME_CLASS_SIZE("CAnimBlendHierarchy", 0x18);
+        if (Ref<uint32_t>(at + GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_hashKey", 0x00)) == key) return (void*)at;
+    }
     return nullptr;
 }
 
@@ -134,7 +136,7 @@ struct Timed {
     }
     // its time on that association of ours: a held one's every frame, a running one's only when it is far off
     void Put(void* a, float total, bool looped, float slack) const {
-        Field<float>(a, 0x24) = speed;  // CAnimBlendAssociation::m_fSpeed
+        Field<float>(a, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fSpeed", 0x24)) = speed;  // CAnimBlendAssociation::m_fSpeed
         float t = Now();
         t = looped && total > 0.0f ? std::fmod(t, total) : std::clamp(t, 0.0f, total);
         if (std::fabs(CurrentTime(a) - t) > (Held() ? 0.001f : slack)) SetCurrentTime(a, t);

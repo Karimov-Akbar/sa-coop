@@ -35,7 +35,8 @@ public:
             if (!c.files) line += TR(L" · игры нет", L" · no game"), colour = colour::kError;
             else if (c.exeKind == game::Exe::Other) line += TR(L" · нужна версия 1.0 US",
                                                             L" · needs version 1.0 US"), colour = colour::kError;
-            else line += L" · 1.0 US" + (c.mod.empty() ? TR(L" · без мода", L" · no mod") : TR(L" · мод ", L" · mod ") + Utf8ToWide(c.mod));
+            else line += (c.modern64 ? L" · sa_modern x64" : L" · 1.0 US") +
+                         (c.mod.empty() ? TR(L" · без мода", L" · no mod") : TR(L" · мод ", L" · mod ") + Utf8ToWide(c.mod));
             if (ui.Option(widgets::Fit(ui, style::kItem, s.folders[i].name, ui.W - 384 - 90 - 40), line, 30, y, colour)) {
                 settings::Use(s.folders[i].path);
                 game::Recheck();

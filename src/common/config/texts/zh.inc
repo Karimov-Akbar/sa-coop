@@ -671,6 +671,7 @@
 {"Enter the amount of ammo.", "请输入弹药数量。"},
 {"You do not have that much ammo. You have %d.", "你没有那么多弹药。你有 %d 发。"},
 {"You gave a weapon (%s) to %s.", "你把武器（%s）给了 %s。"},
+{"You gave %s to %s.", "你把 %s 给了 %s。"},
 {"%s starts a gang war for a territory.", "%s 为争夺地盘发动了帮派战争。"},
 {"%s starts a gang war for %s.", "%s 为争夺 %s 发动了帮派战争。"},
 {"%s takes over a territory.", "%s 占领了一块地盘。"},

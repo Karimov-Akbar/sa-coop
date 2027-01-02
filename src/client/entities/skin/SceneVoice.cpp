@@ -55,7 +55,7 @@ std::string g_scene;                // the game's thread: the scene the choice w
 
 // CCutsceneMgr::ms_cutsceneName (char[8]) as a file's name: letters, digits and '_' in upper case, empty for any other
 std::string SceneName() {
-    const char* name = (const char*)0xBC3F0C;
+    const char* name = (const char*)game::ResolveKey(0xBC3F0C);
     std::string s(name, strnlen(name, 8));
     for (char& c : s) {
         if (!std::isalnum((unsigned char)c) && c != '_') return std::string();
@@ -97,7 +97,20 @@ bool Playable(const std::wstring& file, std::string& why) {
     alignas(8) uint8_t vf[0x400] = {};  // OggVorbis_File: 0x2D0 bytes as the game allocates it
     Bytes from{bytes.data(), bytes.size(), 0};
     // ov_open_callbacks(datasource, vf, initial, ibytes, ov_callbacks by value: read, seek, close, tell)
+    // On x86-64 the Windows ABI passes the 32-byte ov_callbacks struct by hidden pointer; passing four separate
+    // arguments would put the first callback pointer where the callee expects the struct pointer. The 32-bit cdecl
+    // stack layout matches four pointers passed individually.
+#ifdef _WIN64
+    struct OggCallbacks {
+        size_t(__cdecl* read)(void*, size_t, size_t, void*);
+        int(__cdecl* seek)(void*, int64_t, int);
+        int(__cdecl* close)(void*);
+        long(__cdecl* tell)(void*);
+    } callbacks{&ReadBytes, &SeekBytes, &CloseBytes, &TellBytes};
+    int err = Call<0x818074, int>((void*)&from, (void*)vf, (const char*)nullptr, 0L, callbacks);
+#else
     int err = Call<0x818074, int>((void*)&from, (void*)vf, (const char*)nullptr, 0L, &ReadBytes, &SeekBytes, &CloseBytes, &TellBytes);
+#endif
     if (err != 0) return why = Format("not Ogg Vorbis (%d)", err), false;
     const int32_t* info = Call<0x81806E, const int32_t*>((void*)vf, -1);  // ov_info: vorbis_info {version, channels, rate}
     int channels = info ? info[1] : 0, rate = info ? info[2] : 0;
@@ -165,7 +178,7 @@ void* __fastcall HookGetDataStream(void* loader, void* edx, uint32_t track) {  /
             name[size - 1] = 0;
             // CAEDataStream(track, name, start, length, encrypted): length 0 is the file's own (Initialise)
             CallMethod<0x4DC620, void*>(stream, (int32_t)track, name, 0u, 0u, 0);
-            Call<0x5387D0>((const char*)0x858B54);  // CFileMgr::SetDir("")
+            Call<0x5387D0>("");  // CFileMgr::SetDir("")
             if (CallMethod<0x4DC2B0, bool>(stream)) {
                 g_opened = true;
                 return stream;
@@ -184,8 +197,14 @@ public:
     const char* Name() const override { return "SceneVoice"; }
 
     void OnInstallHooks() override {
-        mem::HookFn(0x4E0D20, &HookGetDataStream, &g_origGetStream, "CAETrackLoader::GetDataStream");
+        mem::HookFnShift<&HookGetDataStream>(0x4E0D20, &g_origGetStream, "CAETrackLoader::GetDataStream");
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookPreload>("?LoadCutsceneData_preload@CCutsceneMgr@@CAXXZ",
+                                               "?PreloadCutsceneTrack@CAudioEngine@@QEAAXFE@Z", 0, &g_origPreload,
+                                               "LoadCutsceneData_preload -> PreloadCutsceneTrack");
+#else
         mem::RedirectCallFn(0x5B05FC, &HookPreload, &g_origPreload);  // CCutsceneMgr::LoadCutsceneData_preload
+#endif
     }
 };
 SceneVoice g_module;
@@ -197,7 +216,7 @@ struct Reg {
 
 bool SkinIsFemale(int model) {
     void* info = ModelInfoOf(model);
-    int type = info ? Field<int32_t>(info, 0x28) : 4;  // CPedModelInfo::m_nPedType
+    int type = info ? Field<int32_t>(info, GAME_FIELD_OFFSET("CPedModelInfo", "m_defaultPedType", 0x28)) : 4;  // CPedModelInfo::m_nPedType
     return type == 5 || type == 22;                     // CIVFEMALE, PROSTITUTE
 }
 

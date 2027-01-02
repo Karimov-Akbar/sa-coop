@@ -53,9 +53,9 @@ constexpr uint32_t kBlackjackTable = 36868, kWheelTable = 37760, kRoulettePlays 
 constexpr uint32_t kRaceIndex = 1408, kRaceClock = 27840, kTriathlonIndex = 7248;
 
 int32_t Global(uint32_t off) { return Ref<int32_t>(addr::ScriptSpace + off); }
-int32_t Local(int n) { return Ref<int32_t>(kMissionLocals + (uintptr_t)n * 4); }
+int32_t Local(int n) { return Ref<int32_t>(game::ResolveKey(kMissionLocals) + (uintptr_t)n * 4); }
 uint32_t GameMs() { return Ref<uint32_t>(addr::TimeInMs); }
-bool Named(void* script, const char* name) { return !_strnicmp(Field<char[8]>(script, 0x08), name, 8); }
+bool Named(void* script, const char* name) { return !_strnicmp(ScriptLabel(script), name, 8); }
 
 Metric MetricOf(uint8_t kind) {
     switch (kind) {
@@ -199,7 +199,7 @@ uint8_t Playing(int32_t& variant) {
         if (Named(mission, "tria")) return variant = Global(kTriathlonIndex), TRIATHLON;
     }
     bool meet = mission && Named(mission, "lowr");
-    for (void* s = Ref<void*>(kActiveScripts); s; s = Field<void*>(s, 0x00)) {
+    for (void* s = Ref<void*>(kActiveScripts); s; s = ScriptNext(s)) {
         if (Named(s, "bbchal")) return BASKET;
         if (meet && Named(s, "lowgame")) return LOWRIDER;
         if (!mission && Named(s, "dance")) return DANCE;
@@ -294,7 +294,7 @@ void StartRun(uint8_t kind, int32_t variant) {
     g_run = {};
     g_run.kind = kind, g_run.variant = variant;
     g_run.gameStart = GameMs();
-    g_run.moneyStart = PlayerInfos()[0].money;
+    g_run.moneyStart = PlayerInfos()[0].Money();
     g_run.callUntil = g_c.phase == Phase::OFF && !Net().Peers().empty() ? NowMs() + kCallMs : 0;
     LOGI("Contest activity %u (%d) started", kind, variant);
     if (g_c.phase != Phase::ON || g_c.kind != kind || g_c.me.state != WAITING) return;
@@ -319,7 +319,7 @@ void Bind() {
 }
 
 void UpdateRun() {
-    int32_t money = PlayerInfos()[0].money;
+    int32_t money = PlayerInfos()[0].Money();
     if (money != g_run.moneyStart) g_run.moneyMoved = true;
     switch (g_run.kind) {
         case BASKET: g_run.value = Global(kBasketPoints); break;
@@ -689,9 +689,9 @@ void Drop() {
 //    03.11: the partner did not know he had to press Look Behind). BBALL asks for Look Behind then (IS_BUTTON_PRESSED 0
 //    19, its BB_09) and starts BBCHAL; our run of it binds the contest.
 int Answer(void* script, uint16_t op) {
-    if ((op != 0x00C2 && op != 0x00E1) || Field<uint8_t>(script, 0xDC) || !Named(script, "bball")) return -1;
+    if ((op != 0x00C2 && op != 0x00E1) || ScriptMissionFlag(script) || !Named(script, "bball")) return -1;
     if (op == 0x00C2) return 0;
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     bool start = g_c.phase == Phase::ON && g_c.kind == BASKET && g_c.me.state == WAITING && !g_run.kind && NowMs() < g_c.until;
     if (p[0] != 0 || p[1] != 19 || !start) return -1;
     static uint64_t toldMs = 0;
@@ -701,7 +701,7 @@ int Answer(void* script, uint16_t op) {
 
 void AfterCommand(void* script, uint16_t op, const uint8_t* ip) {
     if (op != 0x0394 && op != 0x00BC && op != 0x014E) return;  // PLAY_MISSION_PASSED_TUNE, PRINT_NOW, DISPLAY_ONSCREEN_TIMER
-    if (!g_run.kind || g_run.finished || !script || !Field<uint8_t>(script, 0xDC)) return;  // our side mission's
+    if (!g_run.kind || g_run.finished || !script || !ScriptMissionFlag(script)) return;  // our side mission's
     if (op == 0x014E) {  // Blood Ring's clock shown at its GO: its time counts from there
         if (g_run.kind == BLOODRING && !g_run.clockSeen && Named(script, "blood")) g_run.gameStart = GameMs(), g_run.clockSeen = true;
         return;

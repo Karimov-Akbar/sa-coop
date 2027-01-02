@@ -39,7 +39,7 @@ std::vector<Incoming> g_incoming;  // come while our world was loading
 int32_t g_sent = INT32_MIN;
 uint64_t g_sentMs = 0;
 
-int32_t& Mine() { return PlayerInfos()[0].money; }
+int32_t& Mine() { return PlayerInfos()[0].Money(); }
 // ProfileApplied: money taken in a new world's first frame, before the partner's profile was put over it, was gone
 // with the profile's own sum (and the giver had its answer by then)
 bool Ready() { return core::IsPlayerReady() && flow::InSharedWorld() && !flow::HostWorldLoading() && ProfileApplied(); }

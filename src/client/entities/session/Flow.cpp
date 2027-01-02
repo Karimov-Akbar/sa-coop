@@ -628,7 +628,7 @@ bool FirstStartLived() {
 // a reload must not cut into anything: on foot, alive, no cutscene, no mission here or at the host's
 int WantedLevel() {
     void* wanted = game::Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    return wanted ? game::Field<int32_t>(wanted, 0x2C) : 0;  // CWanted::m_nWantedLevel
+    return wanted ? game::Field<int32_t>(wanted, GAME_FIELD_OFFSET("CWanted", "m_WantedLevel", 0x2C)) : 0;  // CWanted::m_nWantedLevel
 }
 
 // Casino tables, the barber's chair, a meal, the gym's machines, basketball and the dance raise no mission flag: the
@@ -668,9 +668,9 @@ void SaveSpot() {
     g_spot.area = me->AreaCode();
     // CPed::m_pEnex: the door it came in by (CEntryExit::TransitionFinished sets it, 0x4406DE). The door nearest the room
     // was taken after the reload, and a partner in the Binco of Ganton walked out in Las Venturas (12.11)
-    void* door = g_spot.area != 0 ? game::Field<void*>(me, 0x78C) : nullptr;
-    uintptr_t inside = door ? game::Ref<uintptr_t>((uintptr_t)door + 0x38) : 0;  // m_pLink
-    if (door && game::Ref<int8_t>((uintptr_t)door + 0x32) == 0 && inside && game::Ref<int8_t>(inside + 0x32) == g_spot.area) {
+    void* door = g_spot.area != 0 ? game::Field<void*>(me, GAME_FIELD_OFFSET("CPed", "m_pLastEntryExit", 0x78C)) : nullptr;
+    uintptr_t inside = door ? game::Ref<uintptr_t>((uintptr_t)door + GAME_FIELD_OFFSET("CEntryExit", "pLink", 0x38)) : 0;  // m_pLink
+    if (door && game::Ref<int8_t>((uintptr_t)door + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) == 0 && inside && game::Ref<int8_t>(inside + GAME_FIELD_OFFSET("CEntryExit", "areacode", 0x32)) == g_spot.area) {
         game::CVector d = game::DoorSpot(door);
         g_spot.byDoor = true, g_spot.doorX = d.x, g_spot.doorY = d.y;
     }
@@ -934,8 +934,8 @@ bool HoldsOwnStory(const void* script) {
         "flow", "introst", "help", "openup", "keycard",
         "mob_la1", "mob_la2", "mob_cat", "mob_sf", "mob_veg", "mob_ran", "mob_gf",
     };
-    if (!g_hostStoryOn || !PhoneHost() || game::Field<uint8_t>(script, 0xDC)) return false;  // m_bIsMission: missions run
-    const char* name = game::Field<char[8]>(script, 0x08);
+    if (!g_hostStoryOn || !PhoneHost() || game::ScriptMissionFlag(script)) return false;  // m_bIsMission: missions run
+    const char* name = game::ScriptLabel(script);
     for (const char* n : kOwnStory)
         if (!strncmp(name, n, 8)) return true;
     return false;
@@ -980,29 +980,49 @@ bool SameMainScm(const std::vector<uint8_t>& save) {
         auto b = (const uint8_t*)&s;
         return std::search(save.begin(), save.end(), b, b + sizeof s) != save.end();
     };
-    if (game::Ref<uint32_t>(0xA444C4))  // CTheScripts::MainScriptSize: the game has loaded its main.scm
-        return inSave({game::Ref<uint32_t>(0xA444C4), game::Ref<uint32_t>(0xA444C0), game::Ref<uint16_t>(0xA444BC),
-                       game::Ref<uint16_t>(0xA444B8), game::Ref<uint32_t>(0xA444B4)});
+    if (game::Ref<uint32_t>(0xA444C4) &&  // CTheScripts::MainScriptSize: the game has loaded its main.scm
+        inSave({game::Ref<uint32_t>(0xA444C4), game::Ref<uint32_t>(0xA444C0), game::Ref<uint16_t>(0xA444BC),
+                game::Ref<uint16_t>(0xA444B8), game::Ref<uint32_t>(0xA444B4)}))
+        return true;
     std::vector<std::wstring> files = {Cfg().gameDir + L"data\\script\\main.scm"};
     std::error_code ec;
     for (std::filesystem::recursive_directory_iterator it(Cfg().gameDir + L"modloader", ec), end; !ec && it != end; it.increment(ec))
         if (!_wcsicmp(it->path().filename().c_str(), L"main.scm")) files.push_back(it->path().wstring());
     bool known = false;
+    uint32_t globalsBytes = 0;
     for (const auto& f : files) {
         std::vector<uint8_t> scm;
         size_t pos = 0;  // main.scm opens with GOTOs over its variables and its models, to the missions' segment
         bool ok = ReadFileBytes(f, scm);
+        uint32_t firstTarget = 0;
         for (int i = 0; i < 2 && ok; ++i) {
             ok = pos + 7 <= scm.size() && !memcmp(&scm[pos], "\x02\x00\x01", 3);
-            if (ok) pos = *(const uint32_t*)&scm[pos + 3];
+            if (ok) {
+                pos = *(const uint32_t*)&scm[pos + 3];
+                if (i == 0) firstTarget = (uint32_t)pos;
+            }
         }
         ScmSizes s;
         if (!ok || pos + 8 + sizeof s > scm.size()) continue;
         memcpy(&s, &scm[pos + 8], sizeof s);  // past the segment's GOTO and its number
         if (inSave(s)) return true;
         known = true;
+        globalsBytes = firstTarget;
     }
-    return !known;
+    if (!known) return true;
+    // A build that normalises script offsets to PC 1.0's layout (sa_modern's MainScriptCodeDelta) makes a world from
+    // a differently compiled main.scm safe to load when the global variable area, which SA:COOP's synced script
+    // state addresses by offset, is the same. The save's SCRIPTS block starts with NumberOfBytesForGlobalVariables
+    // right after its BLOCK tag; accept it when it matches this game's main.scm globals size.
+    if (globalsBytes && save.size() > 9) {
+        auto tag = std::search(save.begin() + 1, save.end(), (const uint8_t*)"BLOCK", (const uint8_t*)"BLOCK" + 5);
+        if (tag != save.end() && (size_t)(save.end() - tag) >= 9) {
+            uint32_t savedGlobals = 0;
+            memcpy(&savedGlobals, &*(tag + 5), 4);
+            if (savedGlobals == globalsBytes) return true;
+        }
+    }
+    return false;
 }
 
 // The game's loader takes a save's counts, sizes, handles and script offsets as they are: a host's world is walked first

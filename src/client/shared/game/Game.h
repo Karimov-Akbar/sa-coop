@@ -7,16 +7,30 @@
 //  * plugin-sdk VALIDATE_OFFSET tables (re/plugin_sdk_offsets.txt).
 // Classes below are *views* over game memory: they are never constructed by us,
 // only accessed through pointers obtained from the game. Field accessors use explicit offsets.
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include "common/lib/save/SaveCheck.h"
+#include "shared/game/Binding.h"
 #include "shared/game/Types.h"
 
 namespace game {
 
+// Translates an original 1.0 US address key to the running game's address. The 32-bit build runs the original
+// game, where the key is the address; the x86-64 build runs sa_modern, where game::binding::Resolve looks the key
+// up in the catalog (see Binding.h).
+inline uintptr_t ResolveKey(uintptr_t legacyKey) {
+#ifdef _WIN64
+    return binding::Resolve(legacyKey);
+#else
+    return legacyKey;
+#endif
+}
+
 template <typename T>
 inline T& Ref(uintptr_t addr) {
-    return *reinterpret_cast<T*>(addr);
+    return *reinterpret_cast<T*>(ResolveKey(addr));
 }
 template <typename T>
 inline T& Field(const void* base, int off) {
@@ -26,21 +40,48 @@ inline T& Field(const void* base, int off) {
 // ---- calling helpers ----
 template <uintptr_t A, typename R = void, typename... Args>
 inline R Call(Args... args) {
-    return reinterpret_cast<R(__cdecl*)(Args...)>(A)(args...);
+    return reinterpret_cast<R(__cdecl*)(Args...)>(ResolveKey(A))(args...);
 }
 template <uintptr_t A, typename R = void, typename C, typename... Args>
 inline R CallMethod(C* self, Args... args) {
-    return reinterpret_cast<R(__thiscall*)(C*, Args...)>(A)(self, args...);
+    return reinterpret_cast<R(__thiscall*)(C*, Args...)>(ResolveKey(A))(self, args...);
 }
 template <uintptr_t A, typename R = void, typename... Args>
 inline R CallStd(Args... args) {
-    return reinterpret_cast<R(__stdcall*)(Args...)>(A)(args...);
+    return reinterpret_cast<R(__stdcall*)(Args...)>(ResolveKey(A))(args...);
 }
 template <int Index, typename R = void, typename C, typename... Args>
 inline R CallVirtual(C* self, Args... args) {
     void** vt = *reinterpret_cast<void***>(self);
     return reinterpret_cast<R(__thiscall*)(C*, Args...)>(vt[Index])(self, args...);
 }
+
+// Offset of a game object's field. On the 32-bit target the original 1.0 US layout is the constant beside the
+// call; on x86-64 the offset comes from the running build's layout file by class and member name, looked up once
+// per accessor (the static local in the lambda) and fatal when the layout does not describe it.
+#ifdef _WIN64
+#define GAME_FIELD_OFFSET(cls, member, legacyOffset)                                                                 \
+    ([]() -> int {                                                                                                   \
+        static const int offset = ::game::binding::RequiredFieldOffset(cls, member);                                 \
+        return offset;                                                                                               \
+    }())
+#else
+#define GAME_FIELD_OFFSET(cls, member, legacyOffset) (legacyOffset)
+#endif
+
+// sizeof a game class, from the layout file on x86-64 (for arrays of structures built over game memory).
+#ifdef _WIN64
+#define GAME_CLASS_SIZE(cls, legacySize)                                                                             \
+    ([]() -> int {                                                                                                   \
+        static const int size = ::game::binding::RequiredSize(cls);                                                  \
+        return size;                                                                                                 \
+    }())
+#else
+#define GAME_CLASS_SIZE(cls, legacySize) (legacySize)
+#endif
+
+// CVector component byte offsets (three floats on both targets).
+constexpr int kVecX = 0, kVecY = (int)sizeof(float), kVecZ = 2 * (int)sizeof(float);
 
 // =====================================================================================
 //  Enumerations
@@ -170,6 +211,11 @@ struct CControllerState {
     int16_t m_bRadioTrackSkip;     // 0x2E
 };
 static_assert(sizeof(CControllerState) == 0x30);
+#ifdef _WIN64
+static_assert(offsetof(CControllerState, Start) == 24);
+static_assert(offsetof(CControllerState, ButtonTriangle) == 30);
+static_assert(offsetof(CControllerState, m_bRadioTrackSkip) == 46);
+#endif
 
 struct CPad {
     CControllerState NewState;  // 0x00
@@ -188,6 +234,11 @@ struct CPad {
     uint8_t _pad120[0x134 - 0x120];
 };
 static_assert(sizeof(CPad) == 0x134);
+#ifdef _WIN64
+static_assert(offsetof(CPad, DisablePlayerControls) == 270);
+static_assert(offsetof(CPad, bApplyBrakes) == 280);
+static_assert(offsetof(CPad, bDisablePlayerDisplayVitalStats) == 287);
+#endif
 
 struct CWeapon {
     int32_t type;          // 0x00 eWeaponType
@@ -198,7 +249,15 @@ struct CWeapon {
     uint8_t f14, f15, f16, f17;
     void* fxSystem;        // 0x18
 };
+#ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts
 static_assert(sizeof(CWeapon) == 0x1C);
+#else
+static_assert(sizeof(CWeapon) == 32);
+static_assert(offsetof(CWeapon, type) == 0);
+static_assert(offsetof(CWeapon, state) == 4);
+static_assert(offsetof(CWeapon, timeForNextShot) == 16);
+static_assert(offsetof(CWeapon, fxSystem) == 24);
+#endif
 
 struct CPedClothesDesc {
     uint32_t modelKeys[10];    // 0x00
@@ -207,15 +266,21 @@ struct CPedClothesDesc {
     float muscleStat;          // 0x74
 };
 static_assert(sizeof(CPedClothesDesc) == 0x78);
+#ifdef _WIN64
+static_assert(offsetof(CPedClothesDesc, textureKeys) == 40);
+static_assert(offsetof(CPedClothesDesc, fatStat) == 112);
+static_assert(offsetof(CPedClothesDesc, muscleStat) == 116);
+#endif
 
 // The clothes builder takes the fat from a description but the muscle from this game's stats (0x5A42B0): while
 // another player's body is built, the stat holds that player's muscle (CStats::StatTypesFloat[STAT_MUSCLE])
+inline float* StatsFloat();
 struct MuscleFrom {
     float saved;
-    explicit MuscleFrom(const CPedClothesDesc* d) : saved(Ref<float>(0xB793DC)) {
-        if (d) Ref<float>(0xB793DC) = d->muscleStat;
+    explicit MuscleFrom(const CPedClothesDesc* d) : saved(StatsFloat()[23]) {
+        if (d) StatsFloat()[23] = d->muscleStat;
     }
-    ~MuscleFrom() { Ref<float>(0xB793DC) = saved; }
+    ~MuscleFrom() { StatsFloat()[23] = saved; }
 };
 
 // A piece of clothing is a .dff (model key) or .txd (texture key) of models\player.img. The builder trusts the keys it
@@ -231,16 +296,19 @@ int TakeOffUnknownClothes(CPedClothesDesc& d);
 struct CEntity {
     // CPlaceable
     void* vtable;                       // 0x00
-    CSimpleTransform& Placement() { return Field<CSimpleTransform>(this, 0x04); }
-    CMatrix*& Matrix() { return Field<CMatrix*>(this, 0x14); }
+    CSimpleTransform& Placement() { return Field<CSimpleTransform>(this, GAME_FIELD_OFFSET("CEntity", "m_transform", 0x04)); }
+    CMatrix*& Matrix() { return Field<CMatrix*>(this, GAME_FIELD_OFFSET("CEntity", "m_pMat", 0x14)); }
     // CEntity
-    void*& RwObject() { return Field<void*>(this, 0x18); }
-    uint32_t& Flags() { return Field<uint32_t>(this, 0x1C); }
-    uint16_t& ModelIndex() { return Field<uint16_t>(this, 0x22); }
-    int8_t& AreaCode() { return Field<int8_t>(this, 0x2F); }  // interior id
-    uint8_t Type() { return Field<uint8_t>(this, 0x36) & 7; }
-    uint8_t Status() { return Field<uint8_t>(this, 0x36) >> 3; }
-    void SetStatus(uint8_t s) { Field<uint8_t>(this, 0x36) = (uint8_t)((Field<uint8_t>(this, 0x36) & 7) | (s << 3)); }
+    void*& RwObject() { return Field<void*>(this, GAME_FIELD_OFFSET("CEntity", "m_pRwObject", 0x18)); }
+    uint32_t& Flags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CEntity", "m_nFlags", 0x1C)); }
+    uint16_t& ModelIndex() { return Field<uint16_t>(this, GAME_FIELD_OFFSET("CEntity", "m_nModelIndex", 0x22)); }
+    int8_t& AreaCode() { return Field<int8_t>(this, GAME_FIELD_OFFSET("CEntity", "m_areaCode", 0x2F)); }  // interior id
+    uint8_t Type() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) & 7; }
+    uint8_t Status() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) >> 3; }
+    void SetStatus(uint8_t s) {
+        int off = GAME_FIELD_OFFSET("CEntity", "m_info", 0x36);
+        Field<uint8_t>(this, off) = (uint8_t)((Field<uint8_t>(this, off) & 7) | (s << 3));
+    }
 
     bool IsVisible() { return (Flags() >> 7) & 1; }
     void SetStreamingDontDelete(bool v) {
@@ -266,12 +334,46 @@ struct CEntity {
     bool IsObject() { return Type() == ENTITY_TYPE_OBJECT; }
 };
 
+// CPlaceable::SetHeading in sa_modern is inline: a matrix takes the Z rotation, otherwise the simple transform's
+// heading. The legacy address 0x43E0C0 has no exported symbol in sa_modern, so do the same operations here.
+inline void SetEntityHeading(CEntity* e, float heading) {
+    if (!e) return;
+#ifdef _WIN64
+    if (CMatrix* m = e->Matrix()) {
+        using Fn = void(__thiscall*)(CMatrix*, float);
+        static const Fn fn = reinterpret_cast<Fn>(binding::Symbol("?SetRotateZOnly@CMatrix@@QEAAXM@Z"));
+        if (fn) fn(m, heading);
+        return;
+    }
+    Field<float>(&e->Placement(), GAME_FIELD_OFFSET("CSimpleTransform", "m_heading", 0x0C)) = heading;
+#else
+    CallMethod<0x43E0C0>(e, heading);
+#endif
+}
+
+// GlobalSceneTag Scene: sa_modern exposes it as a symbol with named fields instead of the legacy addresses.
+inline void* SceneWorld() {
+#ifdef _WIN64
+    static const uintptr_t scene = binding::Symbol("?Scene@@3UGlobalSceneTag@@A");
+    return scene ? Ref<void*>(scene + GAME_FIELD_OFFSET("GlobalSceneTag", "world", 0x00)) : nullptr;
+#else
+    return Ref<void*>(0xC17038);
+#endif
+}
+inline void* SceneCamera() {
+#ifdef _WIN64
+    static const uintptr_t scene = binding::Symbol("?Scene@@3UGlobalSceneTag@@A");
+    return scene ? Ref<void*>(scene + GAME_FIELD_OFFSET("GlobalSceneTag", "camera", 0x08)) : nullptr;
+#else
+    return Ref<void*>(0xC1703C);
+#endif
+}
 struct CPhysical : CEntity {
-    uint32_t& PhysicalFlags() { return Field<uint32_t>(this, 0x40); }
-    CVector& MoveSpeed() { return Field<CVector>(this, 0x44); }
-    CVector& TurnSpeed() { return Field<CVector>(this, 0x50); }
-    float& Mass() { return Field<float>(this, 0x8C); }
-    CPhysical*& AttachedTo() { return Field<CPhysical*>(this, 0xFC); }
+    uint32_t& PhysicalFlags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPhysical", "m_nPhysicalFlags", 0x40)); }
+    CVector& MoveSpeed() { return Field<CVector>(this, GAME_FIELD_OFFSET("CPhysical", "m_vecMoveSpeed", 0x44)); }
+    CVector& TurnSpeed() { return Field<CVector>(this, GAME_FIELD_OFFSET("CPhysical", "m_vecTurnSpeed", 0x50)); }
+    float& Mass() { return Field<float>(this, GAME_FIELD_OFFSET("CPhysical", "m_fMass", 0x8C)); }
+    CPhysical*& AttachedTo() { return Field<CPhysical*>(this, GAME_FIELD_OFFSET("CPhysical", "m_pAttachToEntity", 0xFC)); }
 
     // physical flag bits
     enum : uint32_t {
@@ -299,29 +401,29 @@ struct CPhysical : CEntity {
 struct CVehicle;
 
 struct CPed : CPhysical {
-    uint32_t& PedFlags() { return Field<uint32_t>(this, 0x46C); }
-    uint32_t& PedFlags2() { return Field<uint32_t>(this, 0x470); }
-    uint32_t& PedFlags3() { return Field<uint32_t>(this, 0x474); }
-    uint32_t& PedFlags4() { return Field<uint32_t>(this, 0x478); }
-    void*& Intelligence() { return Field<void*>(this, 0x47C); }
-    void*& PlayerData() { return Field<void*>(this, 0x480); }  // CPlayerPedData*, only for CPlayerPed
-    uint8_t& CreatedBy() { return Field<uint8_t>(this, 0x484); }
-    int32_t& PedState() { return Field<int32_t>(this, 0x530); }
-    int32_t& MoveState() { return Field<int32_t>(this, 0x534); }
-    float& Health() { return Field<float>(this, 0x540); }
-    float& MaxHealth() { return Field<float>(this, 0x544); }
-    int16_t& Money() { return Field<int16_t>(this, 0x756); }
-    float& Armour() { return Field<float>(this, 0x548); }
-    float& CurrentRotation() { return Field<float>(this, 0x558); }
-    float& AimingRotation() { return Field<float>(this, 0x55C); }
-    CVehicle*& Vehicle() { return Field<CVehicle*>(this, 0x58C); }
-    int32_t& PedType() { return Field<int32_t>(this, 0x598); }
-    CWeapon* Weapons() { return &Field<CWeapon>(this, 0x5A0); }
-    uint8_t& ActiveWeaponSlot() { return Field<uint8_t>(this, 0x718); }
-    uint8_t& WeaponAccuracy() { return Field<uint8_t>(this, 0x71A); }
-    CEntity*& TargetedObject() { return Field<CEntity*>(this, 0x71C); }
-    uint8_t& WeaponSkill() { return Field<uint8_t>(this, 0x72C); }
-    uint8_t& FightingStyle() { return Field<uint8_t>(this, 0x72D); }
+    uint32_t& PedFlags() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x0); }
+    uint32_t& PedFlags2() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x4); }
+    uint32_t& PedFlags3() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0x8); }
+    uint32_t& PedFlags4() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C) + 0xC); }
+    void*& Intelligence() { return Field<void*>(this, GAME_FIELD_OFFSET("CPed", "m_pPedIntelligence", 0x47C)); }
+    void*& PlayerData() { return Field<void*>(this, GAME_FIELD_OFFSET("CPed", "m_pPlayerData", 0x480)); }  // CPlayerPedData*, only for CPlayerPed
+    uint8_t& CreatedBy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "CharCreatedBy", 0x484)); }
+    int32_t& PedState() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530)); }
+    int32_t& MoveState() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPed", "m_eMoveState", 0x534)); }
+    float& Health() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_nHealth", 0x540)); }
+    float& MaxHealth() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_nMaxHealth", 0x544)); }
+    int16_t& Money() { return Field<int16_t>(this, GAME_FIELD_OFFSET("CPed", "m_MoneyCarried", 0x756)); }
+    float& Armour() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_nArmour", 0x548)); }
+    float& CurrentRotation() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_fCurrentHeading", 0x558)); }
+    float& AimingRotation() { return Field<float>(this, GAME_FIELD_OFFSET("CPed", "m_fDesiredHeading", 0x55C)); }
+    CVehicle*& Vehicle() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)); }
+    int32_t& PedType() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPed", "m_nPedType", 0x598)); }
+    CWeapon* Weapons() { return &Field<CWeapon>(this, GAME_FIELD_OFFSET("CPed", "m_WeaponSlots", 0x5A0)); }
+    uint8_t& ActiveWeaponSlot() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nCurrentWeapon", 0x718)); }
+    uint8_t& WeaponAccuracy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nShootingAccuracy", 0x71A)); }
+    CEntity*& TargetedObject() { return Field<CEntity*>(this, GAME_FIELD_OFFSET("CPed", "m_pEntLockOnTarget", 0x71C)); }
+    uint8_t& WeaponSkill() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nWeaponSkill", 0x72C)); }
+    uint8_t& FightingStyle() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeCombo", 0x72D)); }
 
     bool InVehicle() { return (PedFlags() >> 8) & 1; }
     bool IsDucking() { return (PedFlags() >> 26) & 1; }
@@ -334,32 +436,32 @@ struct CPed : CPhysical {
 struct CPlayerPed : CPed {
     CPedClothesDesc* ClothesDesc() {
         void* pd = PlayerData();
-        return pd ? Field<CPedClothesDesc*>(pd, 0x04) : nullptr;
+        return pd ? Field<CPedClothesDesc*>(pd, GAME_FIELD_OFFSET("CPlayerPedData", "m_pClothes", 0x04)) : nullptr;
     }
-    float& LookPitch() { return Field<float>(PlayerData(), 0x54); }
-    float& MoveBlendRatio() { return Field<float>(PlayerData(), 0x14); }
-    void*& Wanted() { return Field<void*>(PlayerData(), 0x00); }
+    float& LookPitch() { return Field<float>(PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_fLookPitch", 0x54)); }
+    float& MoveBlendRatio() { return Field<float>(PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_moveBlendRatio", 0x14)); }
+    void*& Wanted() { return Field<void*>(PlayerData(), GAME_FIELD_OFFSET("CPlayerPedData", "m_Wanted", 0x00)); }
 };
 
 struct CVehicle : CPhysical {
-    uint32_t& VehicleFlagsLo() { return Field<uint32_t>(this, 0x428); }
-    uint32_t& VehicleFlagsHi() { return Field<uint32_t>(this, 0x42C); }
-    uint8_t* Colors() { return &Field<uint8_t>(this, 0x434); }  // primary, secondary, tertiary, quaternary
-    uint16_t* Upgrades() { return &Field<uint16_t>(this, 0x43A); }  // 15 slots
-    CPed*& Driver() { return Field<CPed*>(this, 0x460); }
-    CPed** Passengers() { return &Field<CPed*>(this, 0x464); }  // 8
-    uint8_t& NumPassengers() { return Field<uint8_t>(this, 0x484); }
-    uint8_t& MaxPassengers() { return Field<uint8_t>(this, 0x488); }
-    float& SteerAngle() { return Field<float>(this, 0x494); }
-    float& GasPedal() { return Field<float>(this, 0x49C); }
-    float& BrakePedal() { return Field<float>(this, 0x4A0); }
-    uint8_t& CreatedBy() { return Field<uint8_t>(this, 0x4A4); }
-    float& Health() { return Field<float>(this, 0x4C0); }
-    CVehicle*& Trailer() { return Field<CVehicle*>(this, 0x4C8); }
-    int32_t& DoorLock() { return Field<int32_t>(this, 0x4F8); }
-    int32_t& VehicleClass() { return Field<int32_t>(this, 0x590); }  // the base eVehicleType (0x594 is the exact one)
-    int32_t& VehicleSubClass() { return Field<int32_t>(this, 0x594); }  // eVehicleType
-    int16_t& RemapTxd() { return Field<int16_t>(this, 0x59A); }
+    uint32_t& VehicleFlagsLo() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x0); }
+    uint32_t& VehicleFlagsHi() { return Field<uint32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nVehicleFlags", 0x428) + 0x4); }
+    uint8_t* Colors() { return &Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_colour1", 0x434)); }  // primary, secondary, tertiary, quaternary
+    uint16_t* Upgrades() { return &Field<uint16_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_upgrades", 0x43A)); }  // 15 slots
+    CPed*& Driver() { return Field<CPed*>(this, GAME_FIELD_OFFSET("CVehicle", "pDriver", 0x460)); }
+    CPed** Passengers() { return &Field<CPed*>(this, GAME_FIELD_OFFSET("CVehicle", "pPassengers", 0x464)); }  // 8
+    uint8_t& NumPassengers() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nNumPassengers", 0x484)); }
+    uint8_t& MaxPassengers() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_nMaxPassengers", 0x488)); }
+    float& SteerAngle() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_fSteerAngle", 0x494)); }
+    float& GasPedal() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_fGasPedal", 0x49C)); }
+    float& BrakePedal() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_fBrakePedal", 0x4A0)); }
+    uint8_t& CreatedBy() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CVehicle", "VehicleCreatedBy", 0x4A4)); }
+    float& Health() { return Field<float>(this, GAME_FIELD_OFFSET("CVehicle", "m_nHealth", 0x4C0)); }
+    CVehicle*& Trailer() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CVehicle", "m_pVehicleBeingTowed", 0x4C8)); }
+    int32_t& DoorLock() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_eDoorLockState", 0x4F8)); }
+    int32_t& VehicleClass() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_baseVehicleType", 0x590)); }  // the base eVehicleType (0x594 is the exact one)
+    int32_t& VehicleSubClass() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_vehicleType", 0x594)); }  // eVehicleType
+    int16_t& RemapTxd() { return Field<int16_t>(this, GAME_FIELD_OFFSET("CVehicle", "m_newRemapTxdIndex", 0x59A)); }
 
     bool EngineOn() { return (VehicleFlagsLo() >> 4) & 1; }
     void SetEngineOn(bool v) { v ? VehicleFlagsLo() |= (1u << 4) : VehicleFlagsLo() &= ~(1u << 4); }
@@ -385,8 +487,17 @@ struct CPlayerInfo {
     uint8_t maxHealth;     // 0x14F
     uint8_t maxArmour;     // 0x150
     uint8_t _pad151[0x190 - 0x151];
+    CPlayerPed*& Ped() { return Field<CPlayerPed*>(this, GAME_FIELD_OFFSET("CPlayerInfo", "pPed", 0x00)); }
+    CVehicle*& RemoteVehicle() { return Field<CVehicle*>(this, GAME_FIELD_OFFSET("CPlayerInfo", "pRemoteVehicle", 0xB0)); }
+    int32_t& Money() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "Score", 0xB8)); }
+    int32_t& DisplayMoney() { return Field<int32_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "DisplayScore", 0xBC)); }
+    uint8_t& PlayerState() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "PlayerState", 0xDC)); }
+    uint8_t& MaxHealth() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "MaxHealth", 0x14F)); }
+    uint8_t& MaxArmour() { return Field<uint8_t>(this, GAME_FIELD_OFFSET("CPlayerInfo", "MaxArmour", 0x150)); }
 };
+#ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts
 static_assert(sizeof(CPlayerInfo) == 0x190);
+#endif
 
 // CPool<T> header (0x14 bytes)
 struct CPoolHeader {
@@ -397,11 +508,61 @@ struct CPoolHeader {
     bool ownsAllocations;
     bool locked;
 };
+#ifdef _WIN64
+static_assert(offsetof(CPoolHeader, objects) == 0);
+static_assert(offsetof(CPoolHeader, byteMap) == 8);
+static_assert(offsetof(CPoolHeader, size) == 16);
+static_assert(offsetof(CPoolHeader, firstFree) == 20);
+static_assert(offsetof(CPoolHeader, ownsAllocations) == 24);
+static_assert(offsetof(CPoolHeader, locked) == 25);
+#endif
+
+// CRunningScript fields that run through the script sync code: the active script lists walk pNext, script names
+// are eight bytes, and this build's layout names the byte the sync code calls the mission flag (legacy 0xDC,
+// "ThisMustBeTheOnlyMissionRunning" in the layout) and the streamed-script byte (legacy 0xC7).
+inline void* ScriptNext(const void* script) {
+    return Field<void*>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "pNext", 0x00));
+}
+inline const char* ScriptLabel(const void* script) {
+    return Field<const char[8]>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "ScriptName", 0x08));
+}
+inline uint8_t ScriptMissionFlag(const void* script) {
+    return Field<const uint8_t>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "ThisMustBeTheOnlyMissionRunning", 0xDC));
+}
+inline int32_t* ScriptLocals(const void* script) {
+    return &Field<int32_t>(const_cast<void*>(script), GAME_FIELD_OFFSET("CRunningScript", "Locals", 0x3C));
+}
 
 // =====================================================================================
 //  Globals
 // =====================================================================================
 namespace addr {
+#ifdef _WIN64
+// Filled once by BindLegacyGlobals() below after game::binding::Install has resolved the symbols; the keys are the
+// original 1.0 US addresses the source was written against. Zero until then.
+inline uintptr_t Players = 0;
+inline uintptr_t PlayerInFocus = 0;
+inline uintptr_t TimeInMs = 0;
+inline uintptr_t TimeStep = 0;
+inline uintptr_t FrameCounter = 0;
+inline uintptr_t UserPause = 0;
+inline uintptr_t CodePause = 0;
+inline uintptr_t TheCamera = 0;
+inline uintptr_t GameState = 0;
+inline uintptr_t MenuManager = 0;
+inline uintptr_t RsGlobal = 0;
+inline uintptr_t D3DDevice = 0;
+inline uintptr_t Pads = 0;
+inline uintptr_t NewKeyState = 0;
+inline uintptr_t OldKeyState = 0;
+inline uintptr_t PedPool = 0;
+inline uintptr_t VehiclePool = 0;
+inline uintptr_t ObjectPool = 0;
+inline uintptr_t ModelInfoPtrs = 0;
+inline uintptr_t StreamingInfo = 0;
+inline uintptr_t ForegroundApp = 0;
+inline uintptr_t ScriptSpace = 0;
+#else
 constexpr uintptr_t Players = 0xB7CD98;          // CWorld::Players[2]
 constexpr uintptr_t PlayerInFocus = 0xB7CD74;    // CWorld::PlayerInFocus (int8)
 constexpr uintptr_t TimeInMs = 0xB7CB84;         // CTimer::m_snTimeInMilliseconds
@@ -424,47 +585,94 @@ constexpr uintptr_t ModelInfoPtrs = 0xA9B0C8;    // CModelInfo::ms_modelInfoPtrs
 constexpr uintptr_t StreamingInfo = 0x8E4CC0;    // CStreaming::ms_aInfoForModel (0x14 bytes each)
 constexpr uintptr_t ForegroundApp = 0x8D621C;
 constexpr uintptr_t ScriptSpace = 0xA49960;      // CTheScripts::ScriptSpace
+#endif
 }  // namespace addr
+
+#ifdef _WIN64
+// Maps the original 1.0 US globals named in namespace addr to the modern build's addresses. Call after
+// game::binding::Install().
+inline void BindLegacyGlobals() {
+    addr::Players = binding::Resolve(0xB7CD98);
+    addr::PlayerInFocus = binding::Resolve(0xB7CD74);
+    addr::TimeInMs = binding::Resolve(0xB7CB84);
+    addr::TimeStep = binding::Resolve(0xB7CB5C);
+    addr::FrameCounter = binding::Resolve(0xB7CB4C);
+    addr::UserPause = binding::Resolve(0xB7CB49);
+    addr::CodePause = binding::Resolve(0xB7CB48);
+    addr::TheCamera = binding::Resolve(0xB6F028);
+    addr::GameState = binding::Resolve(0xC8D4C0);
+    addr::MenuManager = binding::Resolve(0xBA6748);
+    addr::RsGlobal = binding::Resolve(0xC17040);
+    addr::D3DDevice = binding::Resolve(0xC97C28);
+    addr::Pads = binding::Resolve(0xB73458);
+    addr::NewKeyState = binding::Resolve(0xB73190);
+    addr::OldKeyState = binding::Resolve(0xB72F20);
+    addr::PedPool = binding::Resolve(0xB74490);
+    addr::VehiclePool = binding::Resolve(0xB74494);
+    addr::ObjectPool = binding::Resolve(0xB7449C);
+    addr::ModelInfoPtrs = binding::Resolve(0xA9B0C8);
+    addr::StreamingInfo = binding::Resolve(0x8E4CC0);
+    addr::ForegroundApp = binding::Resolve(0x8D621C);
+    addr::ScriptSpace = binding::Resolve(0xA49960);
+}
+#endif
 
 inline CPlayerInfo* PlayerInfos() { return reinterpret_cast<CPlayerInfo*>(addr::Players); }
 inline int8_t& PlayerInFocus() { return Ref<int8_t>(addr::PlayerInFocus); }
 inline uint32_t TimeMs() { return Ref<uint32_t>(addr::TimeInMs); }
 inline float TimeStep() { return Ref<float>(addr::TimeStep); }
 inline int32_t GameState() { return Ref<int32_t>(addr::GameState); }
-inline bool MenuActive() { return Ref<uint8_t>(addr::MenuManager + 0x5C) != 0; }
+inline bool MenuActive() { return Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_bMenuActive", 0x5C)) != 0; }
 // FrontEndMenuManager.m_ControlMethod, a byte (CMenuManager::LoadSettings reads it at 0x57CAA8): 1 when the game is set
 // to be played on a pad (its camera then takes the right stick, not the mouse)
-inline bool PadControls() { return Ref<uint8_t>(addr::MenuManager + 0xD0) == 1; }
+inline bool PadControls() { return Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "m_ControlMethod", 0xD0)) == 1; }
 inline void* D3DDevice() { return Ref<void*>(addr::D3DDevice); }
 inline CPad* GetPad(int i) { return reinterpret_cast<CPad*>(addr::Pads) + i; }
 inline bool IsForeground() { return Ref<uint8_t>(addr::ForegroundApp) != 0; }
 
 // RsGlobal.ps->window (HWND). RsGlobal: appName(0) maximumWidth(4) maximumHeight(8) frameLimit(C)
 // quit(10) ps(14). PsGlobalType: window(0).
+inline void*& RsGlobalPs() { return Ref<void*>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "ps", 0x14)); }
+inline int32_t& ScreenWidthRef() { return Ref<int32_t>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "screenWidth", 0x04)); }
+inline int32_t& ScreenHeightRef() { return Ref<int32_t>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "screenHeight", 0x08)); }
+inline uint8_t& RsGlobalQuit() { return Ref<uint8_t>(addr::RsGlobal + GAME_FIELD_OFFSET("RsGlobalType", "quit", 0x10)); }
 inline void* GameWindow() {
-    void* ps = Ref<void*>(addr::RsGlobal + 0x14);
+    void* ps = RsGlobalPs();
     return ps ? Ref<void*>((uintptr_t)ps) : nullptr;
 }
-inline int ScreenWidth() { return Ref<int32_t>(0xC17044); }   // RsGlobal.maximumWidth
-inline int ScreenHeight() { return Ref<int32_t>(0xC17048); }  // RsGlobal.maximumHeight
+inline int ScreenWidth() { return ScreenWidthRef(); }   // RsGlobal.maximumWidth
+inline int ScreenHeight() { return ScreenHeightRef(); }  // RsGlobal.maximumHeight
 
 // TheCamera (CCamera @0xB6F028) and its active CCam (0x238 bytes each, array at +0x174)
 namespace cam {
-inline uint8_t& ActiveCamIndex() { return Ref<uint8_t>(addr::TheCamera + 0x59); }
-inline uintptr_t Active() { return addr::TheCamera + 0x174 + (uintptr_t)ActiveCamIndex() * 0x238; }
-inline uint16_t& Mode() { return Ref<uint16_t>(Active() + 0x0C); }
-inline float& Fov() { return Ref<float>(Active() + 0xB4); }
-inline float& Alpha() { return Ref<float>(Active() + 0xAC); }  // m_fVerticalAngle
-inline float& Beta() { return Ref<float>(Active() + 0xBC); }   // m_fHorizontalAngle
-inline CVector& Front() { return Ref<CVector>(Active() + 0x190); }
-inline CVector& Source() { return Ref<CVector>(Active() + 0x19C); }
-inline CVector& Up() { return Ref<CVector>(Active() + 0x1B4); }
-inline float& Orientation() { return Ref<float>(addr::TheCamera + 0x150); }   // CCamera::m_fOrientation
-inline uint16_t& WeaponMode() { return Ref<uint16_t>(addr::TheCamera + 0x830); }  // m_PlayerWeaponMode.m_nMode
+inline uint8_t& ActiveCamIndex() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "ActiveCam", 0x59)); }
+inline uintptr_t Active() {
+    return addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "Cams", 0x174) +
+           (uintptr_t)ActiveCamIndex() * GAME_CLASS_SIZE("CCam", 0x238);
+}
+inline uint16_t& Mode() { return Ref<uint16_t>(Active() + GAME_FIELD_OFFSET("CCam", "Mode", 0x0C)); }
+inline float& Fov() { return Ref<float>(Active() + GAME_FIELD_OFFSET("CCam", "FOV", 0xB4)); }
+inline float& Alpha() { return Ref<float>(Active() + GAME_FIELD_OFFSET("CCam", "Alpha", 0xAC)); }
+inline float& Beta() { return Ref<float>(Active() + GAME_FIELD_OFFSET("CCam", "Beta", 0xBC)); }
+inline CVector& Front() { return Ref<CVector>(Active() + GAME_FIELD_OFFSET("CCam", "Front", 0x190)); }
+inline CVector& Source() { return Ref<CVector>(Active() + GAME_FIELD_OFFSET("CCam", "Source", 0x19C)); }
+inline CVector& Up() { return Ref<CVector>(Active() + GAME_FIELD_OFFSET("CCam", "Up", 0x1B4)); }
+inline float& Orientation() { return Ref<float>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "Orientation", 0x150)); }
+inline uint16_t& WeaponMode() {
+    return Ref<uint16_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "PlayerWeaponMode", 0x830) +
+                         GAME_FIELD_OFFSET("CQueuedMode", "Mode", 0x00));
+}
 inline uint8_t& UseMouse3rdPerson() { return Ref<uint8_t>(0xB6EC2E); }
+#ifdef _WIN64
+// The legacy crosshair multiplier globals have no symbol in sa_modern; keep the values in client storage.
+inline float g_crosshairMultX = 1.0f, g_crosshairMultY = 1.0f;
+inline float& CrosshairMultX() { return g_crosshairMultX; }
+inline float& CrosshairMultY() { return g_crosshairMultY; }
+#else
 inline float& CrosshairMultX() { return Ref<float>(0xB6EC14); }
 inline float& CrosshairMultY() { return Ref<float>(0xB6EC10); }
-inline bool WideScreenOn() { return Ref<uint8_t>(addr::TheCamera + 0x3D) != 0; }
+#endif
+inline bool WideScreenOn() { return Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_WideScreenOn", 0x3D)) != 0; }
 }  // namespace cam
 
 // =====================================================================================
@@ -478,9 +686,22 @@ inline CVehicle* FindPlayerVehicle(int id = -1, bool includeRemote = false) {
 CPoolHeader* PedPool();
 CPoolHeader* VehiclePool();
 CPoolHeader* ObjectPool();
+#ifdef _WIN64
+// Storage stride of CPool<CPed,CCopPed>, CPool<CVehicle,char[3136]> and CPool<CObject,CCutsceneObject> in sa_modern.
+constexpr int kPedPoolElemSize = 2504;
+constexpr int kVehiclePoolElemSize = 3136;
+constexpr int kObjectPoolElemSize = 536;
+#else
 constexpr int kPedPoolElemSize = 0x7C4;
 constexpr int kVehiclePoolElemSize = 0xA18;
 constexpr int kObjectPoolElemSize = 0x19C;
+#endif
+
+// Number of entries in CTheScripts::MissionCleanUp::cleanup_entities (v0.5.0: 256, PC: 75).
+inline int MissionCleanupSlots() {
+    static const int n = GAME_FIELD_OFFSET("CMissionCleanup", "Count", 600) / GAME_CLASS_SIZE("cleanup_entity_struct", 8);
+    return n;
+}
 
 int GetPedRef(CPed* ped);
 CPed* GetPed(int handle);
@@ -511,7 +732,8 @@ uint8_t* StreamingInfoOf(int model);
 uintptr_t ModelInfoTable();  // CModelInfo::ms_modelInfoPtrs
 int ModelCount();            // model ids, the first txd's resource id (20000 in the game)
 int IfpBase();               // the first IFP's resource id (25575 in the game)
-int ResourceCount();         // all streamed resources (26316 in the game)
+int ResourceCount();         // all streamed resources (v0.5.0: 51685; legacy: 26316)
+int UsedObjectCount();       // CTheScripts::NumberOfUsedObjects (v0.5.0 up to 4096; legacy: 395)
 bool ModelTablesKnown();     // the code they are read from is the game's or corrected in place
 void* ModelInfoOf(int model);  // CModelInfo::GetModelInfo, null for none
 uintptr_t AnimBlocksTable();   // CAnimManager::ms_aAnimBlocks (0x20 bytes each)
@@ -528,12 +750,50 @@ bool IsPedModel(int model);
 bool IsObjectModel(int model);  // known here and neither a ped nor a vehicle: what CREATE_OBJECT and pickups can use
 // A weapon type this game has: its own (up to the parachute, 46), or past them one of a limit adjuster's weapon table.
 bool WeaponInTable(int type);
+// The model of a weapon type in the game's weapon table, -1 if none.
+int WeaponModelId(int type);
 // What this game's save loader can hold: its pools and the loops of its block loaders where its code has them (a limit
 // adjuster corrects them in place), for save::Check of a world from another game
 coop::save::Room SaveRoom();
 std::vector<std::string> GarageNames();  // CGarages::aGarages, in the game's order
 // Bytes of the loaded main.scm's global variables (its first GOTO's target), 0 before one is loaded. Past them is its
 // code: an offset from the network or a world goes no further.
+inline uint8_t* TaskManagerOf(void* intelligence) {
+    return intelligence ? reinterpret_cast<uint8_t*>(intelligence) + GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) : nullptr;
+}
+inline int32_t* ScriptParams() { return reinterpret_cast<int32_t*>(ResolveKey(0xA43C78)); }  // CTheScripts::ScriptParams
+inline int32_t* StatsInt() { return reinterpret_cast<int32_t*>(ResolveKey(0xB79000)); }    // CStats::StatTypesInt
+inline float* StatsFloat() { return reinterpret_cast<float*>(ResolveKey(0xB79380)); }      // CStats::StatTypesFloat
+// The legacy stats block laid StatTypesInt (223 ints), StatTypesFloat (82 floats at 0x380) and the counters after them
+// (0x4C8..0x538) contiguously. sa_modern keeps the two arrays apart; these helpers keep the legacy block layout for
+// profiles and the wire, while reading/writing the real arrays.
+inline void ReadStatsBlock(void* out, size_t n) {
+#ifdef _WIN64
+    memset(out, 0, n);
+    const size_t ints = n < 0x37C ? n : 0x37C;
+    if (ints) memcpy(out, StatsInt(), ints);
+    if (n > 0x380) {
+        size_t floats = n - 0x380;
+        if (floats > 0x148) floats = 0x148;
+        memcpy(reinterpret_cast<uint8_t*>(out) + 0x380, StatsFloat(), floats);
+    }
+#else
+    memcpy(out, reinterpret_cast<void*>(0xB79000), n);
+#endif
+}
+inline void WriteStatsBlock(const void* in, size_t n) {
+#ifdef _WIN64
+    const size_t ints = n < 0x37C ? n : 0x37C;
+    if (ints) memcpy(StatsInt(), in, ints);
+    if (n > 0x380) {
+        size_t floats = n - 0x380;
+        if (floats > 0x148) floats = 0x148;
+        memcpy(StatsFloat(), reinterpret_cast<const uint8_t*>(in) + 0x380, floats);
+    }
+#else
+    memcpy(reinterpret_cast<void*>(0xB79000), in, n);
+#endif
+}
 uint32_t ScriptVariables();
 // A person's skinned clump rigged as CJ's models are: bones 301 and 302 at the upper arms, the helpers
 // CPed::ShoulderBoneRotation turns (the game does it to CJ's models alone). Others have them on the chest.
@@ -543,6 +803,10 @@ bool ShoulderHelpers(void* clump);
 bool PedWalkGroup(int group);
 int WalkGroupByName(const char* name);  // animgrp.dat's set of that name, -1 for none
 
+// CGarage::IsPointInsideGarage is inlined in sa_modern; implement its body from the layout fields.
+bool GarageIsPointInside(const void* garage, const CVector& p);
+// CEntryExit::IsInArea is inlined in sa_modern; implement its body from the layout fields.
+bool EntryExitIsInArea(const void* enex, const CVector& p);
 void WorldAdd(CEntity* e);
 void WorldRemove(CEntity* e);
 
@@ -560,6 +824,13 @@ CVector DoorSpot(void* enex);  // the middle of its entrance
 // World -> screen (game screen space = back buffer pixels). Returns false when behind the camera.
 bool WorldToScreen(const CVector& world, float& sx, float& sy, float& depth);
 // CPlayerInfo of a player ped (handles our remote player outside CWorld::Players).
-inline CPlayerInfo* PlayerInfo(int slot) { return PlayerInfos() + slot; }
+inline CPlayerInfo* PlayerInfo(int slot) {
+#ifdef _WIN64
+    // CPlayerInfo is 464 bytes in sa_modern vs 400 in 1.0 US; PlayerInfos()[slot] would step by the legacy size.
+    return reinterpret_cast<CPlayerInfo*>(reinterpret_cast<uint8_t*>(PlayerInfos()) + (uintptr_t)slot * GAME_CLASS_SIZE("CPlayerInfo", 0x190));
+#else
+    return PlayerInfos() + slot;
+#endif
+}
 
 }  // namespace game

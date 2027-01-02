@@ -33,7 +33,7 @@ int __cdecl HookRsEventHandler(int ev, void* param) {
     // rsIDLE (26) and rsFRONTENDIDLE (27) fire every frame; log only the rare events
     if (g_eventLogBudget > 0 && ev != 26 && ev != 27) {
         --g_eventLogBudget;
-        LOGD("RsEventHandler(%d) -> %d (quit=%d)", ev, r, game::Ref<uint8_t>(0xC17050));
+        LOGD("RsEventHandler(%d) -> %d (quit=%d)", ev, r, game::RsGlobalQuit());
     }
     return r;
 }
@@ -55,16 +55,16 @@ bool g_scriptsFull = false;
 void CheckScripts() {
     if (NowMs() - g_scriptsCheckMs < 2000) return;
     g_scriptsCheckMs = NowMs();
-    const uintptr_t pool = 0xA8B430;  // CTheScripts::ScriptsArray, 0xE0 bytes a script
+    const uintptr_t pool = game::ResolveKey(0xA8B430);  // CTheScripts::ScriptsArray
     int n = 0, others = 0;
     std::string names;
-    for (void* s = game::Ref<void*>(0xA8B42C); s && n + others < 400; s = game::Field<void*>(s, 0x00)) {  // pActiveScripts
-        if ((uintptr_t)s < pool || (uintptr_t)s >= pool + 96 * 0xE0) {
+    for (void* s = game::Ref<void*>(0xA8B42C); s && n + others < 400; s = game::ScriptNext(s)) {  // pActiveScripts
+        if (!pool || (uintptr_t)s < pool || (uintptr_t)s >= pool + 96 * GAME_CLASS_SIZE("CRunningScript", 0xE0)) {
             ++others;
             continue;
         }
         ++n;
-        names += std::string(game::Field<char[8]>(s, 0x08), strnlen(game::Field<char[8]>(s, 0x08), 8)) + ' ';
+        names += std::string(game::ScriptLabel(s), strnlen(game::ScriptLabel(s), 8)) + ' ';
     }
     bool full = n > 85;
     if (full && !g_scriptsFull) LOGW("%d of 96 scripts run (and %d of CLEO's): %s", n, others, names.c_str());
@@ -110,16 +110,18 @@ void CheckCutsceneLoad() {
     std::string missing;
     int n = std::clamp(game::Ref<int32_t>(0xBC3FE8), 0, 50);  // ms_numLoadObjectNames
     for (int i = 0; i < n; ++i) {
-        int model = game::Ref<int32_t>(0xBC31C0 + (uintptr_t)i * 4);  // ms_iModelIndex
+        int model = game::Ref<int32_t>(game::ResolveKey(0xBC31C0) + (uintptr_t)i * 4);  // ms_iModelIndex
         if (!game::IsModelLoaded(model))
-            missing += Format("%.31s %d (state %d), ", (const char*)(0xBC38C8 + (uintptr_t)i * 32), model, game::ModelLoadState(model));
+            missing += Format("%.31s %d (state %d), ", (const char*)(game::ResolveKey(0xBC38C8) + (uintptr_t)i * 32), model, game::ModelLoadState(model));
     }
     // CStreaming: ms_memoryUsedBytes, ms_memoryAvailable, ms_numModelsRequested, ms_numPriorityRequests, both channels'
     // states (ms_channel 0x98 bytes each, +0x80) and ms_disableStreaming
     LOGW("Cutscene %.8s has waited 10 s for its models: %sstreaming %u of %u KB, %d asked for (%u first), channels %d %d%s",
-         (const char*)0xBC3F0C, missing.empty() ? "all in memory, " : missing.c_str(), game::Ref<uint32_t>(0x8E4CB4) / 1024,
+         (const char*)game::ResolveKey(0xBC3F0C), missing.empty() ? "all in memory, " : missing.c_str(), game::Ref<uint32_t>(0x8E4CB4) / 1024,
          game::Ref<uint32_t>(0x8A5A80) / 1024, game::Ref<int32_t>(0x8E4CB8), game::Ref<uint32_t>(0x8E4BA0),
-         game::Ref<int32_t>(0x8E4A60 + 0x80), game::Ref<int32_t>(0x8E4A60 + 0x98 + 0x80), game::Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
+         game::Ref<int32_t>(game::ResolveKey(0x8E4A60) + GAME_FIELD_OFFSET("CStreaming::StreamChannel", "status", 0x80)),
+         game::Ref<int32_t>(game::ResolveKey(0x8E4A60) + GAME_CLASS_SIZE("CStreaming::StreamChannel", 0x98) + GAME_FIELD_OFFSET("CStreaming::StreamChannel", "status", 0x80)),
+         game::Ref<uint8_t>(0x9654B0) ? ", streaming off" : "");
 }
 
 // The pause menu (FrontEndMenuManager.m_bMenuActive): Esc does not close it while a radio retune is heard
@@ -129,9 +131,9 @@ void CheckCutsceneLoad() {
 bool g_menuWas = false, g_retuneWas = false;
 uint64_t g_menuClosedMs = 0;
 void CheckPauseMenu() {
-    bool on = game::Ref<uint8_t>(0xBA67A4) != 0;
-    bool retune = game::CallMethod<0x506FF0, bool>((void*)0xB6BC90);  // CAudioEngine::IsRadioRetuneInProgress
-    float fade = game::Ref<float>(0xB6F028 + 0xBFC);                  // TheCamera's fade (255: the screen black)
+    bool on = game::MenuActive();
+    bool retune = game::CallMethod<0x506FF0, bool>((void*)game::ResolveKey(0xB6BC90));  // CAudioEngine::IsRadioRetuneInProgress
+    float fade = game::Ref<float>(game::addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_fFloatingFade", 0xBFC));      // TheCamera's fade (255: the screen black)
     if (on != g_menuWas) {
         LOGI("Pause menu %s: radio retune %d, fade %.0f", on ? "opened" : "closed", retune, fade);
         g_menuClosedMs = on ? 0 : NowMs();
@@ -168,7 +170,7 @@ struct Reg {
 }  // namespace
 
 void LogShutdownState() {
-    LOGI("Process detach: gGameState=%d RsGlobal.quit=%d", game::GameState(), game::Ref<uint8_t>(0xC17050));
+    LOGI("Process detach: gGameState=%d RsGlobal.quit=%d", game::GameState(), game::RsGlobalQuit());
 }
 
 }  // namespace coop

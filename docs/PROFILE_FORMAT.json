@@ -1,0 +1,360 @@
+{
+  "schema": 1,
+  "magic": "SCPF",
+  "version": 6,
+  "base_size": 2641,
+  "fields": [
+    {
+      "name": "magic",
+      "offset": 0,
+      "format": "<I",
+      "value": 1179665235,
+      "description": "SCPF"
+    },
+    {
+      "name": "version",
+      "offset": 4,
+      "format": "<H",
+      "value": 6,
+      "description": "profile version 1..6"
+    },
+    {
+      "name": "money",
+      "offset": 6,
+      "format": "<i",
+      "value": 250,
+      "description": "CPlayerInfo money"
+    },
+    {
+      "name": "stats_length",
+      "offset": 10,
+      "format": "varu32",
+      "value": 1224,
+      "description": "kStatsSize 0x4c8"
+    },
+    {
+      "name": "statFloat[0]",
+      "offset": 908,
+      "format": "<f",
+      "value": 0.0,
+      "description": "CStats float stat (legacy offset 0x380)"
+    },
+    {
+      "name": "statInt[0]",
+      "offset": 12,
+      "format": "<i",
+      "value": 0,
+      "description": "CStats int stat"
+    },
+    {
+      "name": "clothes_length",
+      "offset": 1236,
+      "format": "varu32",
+      "value": 120,
+      "description": "CPedClothesDesc 0x78"
+    },
+    {
+      "name": "clothes_model[0]",
+      "offset": 1237,
+      "format": "<I",
+      "value": 3139216588,
+      "description": "body model key must be in player.img"
+    },
+    {
+      "name": "clothes_texture[0]",
+      "offset": 1277,
+      "format": "<I",
+      "value": 3139216588,
+      "description": "body texture key must be in player.img"
+    },
+    {
+      "name": "clothes_model[5]",
+      "offset": 1257,
+      "format": "<I",
+      "value": 0,
+      "description": "accessory model key (stripped if unknown)"
+    },
+    {
+      "name": "clothes_texture[13]",
+      "offset": 1329,
+      "format": "<I",
+      "value": 0,
+      "description": "accessory/tattoo texture key (stripped if unknown)"
+    },
+    {
+      "name": "clothes_fat",
+      "offset": 1349,
+      "format": "<f",
+      "value": 200.0,
+      "description": "fat stat float must be finite"
+    },
+    {
+      "name": "clothes_muscle",
+      "offset": 1353,
+      "format": "<f",
+      "value": 50.0,
+      "description": "muscle stat float must be finite"
+    },
+    {
+      "name": "weapon_count",
+      "offset": 1357,
+      "format": "<B",
+      "value": 13,
+      "description": "<= NUM_WEAPON_SLOTS 13"
+    },
+    {
+      "name": "weapon[0].type",
+      "offset": 1358,
+      "format": "<B",
+      "value": 0,
+      "description": "eWeaponType byte; unknown types skipped by GiveWeapons"
+    },
+    {
+      "name": "weapon[0].ammo",
+      "offset": 1359,
+      "format": "<i",
+      "value": 0,
+      "description": "ammo count (clamped on apply)"
+    },
+    {
+      "name": "weapon[1].type",
+      "offset": 1363,
+      "format": "<B",
+      "value": 0,
+      "description": "eWeaponType byte; unknown types skipped by GiveWeapons"
+    },
+    {
+      "name": "weapon[1].ammo",
+      "offset": 1364,
+      "format": "<i",
+      "value": 0,
+      "description": "ammo count (clamped on apply)"
+    },
+    {
+      "name": "weapon[4].type",
+      "offset": 1378,
+      "format": "<B",
+      "value": 28,
+      "description": "eWeaponType byte; unknown types skipped by GiveWeapons"
+    },
+    {
+      "name": "weapon[4].ammo",
+      "offset": 1379,
+      "format": "<i",
+      "value": 60,
+      "description": "ammo count (clamped on apply)"
+    },
+    {
+      "name": "fight_style",
+      "offset": 1423,
+      "format": "<B",
+      "value": 15,
+      "description": "GameFightStyle clamps 4..16"
+    },
+    {
+      "name": "max_health",
+      "offset": 1424,
+      "format": "<B",
+      "value": 100,
+      "description": "CPlayerInfo max health"
+    },
+    {
+      "name": "max_armour",
+      "offset": 1425,
+      "format": "<B",
+      "value": 100,
+      "description": "CPlayerInfo max armour"
+    },
+    {
+      "name": "perk[0]",
+      "offset": 1426,
+      "format": "<B",
+      "value": 0,
+      "description": "perk bool byte"
+    },
+    {
+      "name": "perk[1]",
+      "offset": 1427,
+      "format": "<B",
+      "value": 0,
+      "description": "perk bool byte"
+    },
+    {
+      "name": "perk[2]",
+      "offset": 1428,
+      "format": "<B",
+      "value": 0,
+      "description": "perk bool byte"
+    },
+    {
+      "name": "perk[3]",
+      "offset": 1429,
+      "format": "<B",
+      "value": 0,
+      "description": "perk bool byte"
+    },
+    {
+      "name": "perk[4]",
+      "offset": 1430,
+      "format": "<B",
+      "value": 0,
+      "description": "perk bool byte"
+    },
+    {
+      "name": "look_is_own",
+      "offset": 1431,
+      "format": "<B",
+      "value": 0,
+      "description": "own look flag"
+    },
+    {
+      "name": "melee_moves",
+      "offset": 1432,
+      "format": "<B",
+      "value": 15,
+      "description": "CPed::m_nExtraMeleeComboFlags"
+    },
+    {
+      "name": "side_globals_count",
+      "offset": 1433,
+      "format": "<H",
+      "value": 125,
+      "description": "<= 4096"
+    },
+    {
+      "name": "side_global[0].offset",
+      "offset": 1435,
+      "format": "<H",
+      "value": 53,
+      "description": "script global number"
+    },
+    {
+      "name": "side_global[0].value",
+      "offset": 1437,
+      "format": "<i",
+      "value": 0,
+      "description": "value written only for listed side globals"
+    },
+    {
+      "name": "side_global[1].offset",
+      "offset": 1441,
+      "format": "<H",
+      "value": 86,
+      "description": "script global number"
+    },
+    {
+      "name": "side_global[1].value",
+      "offset": 1443,
+      "format": "<i",
+      "value": 0,
+      "description": "value written only for listed side globals"
+    },
+    {
+      "name": "side_generators_count",
+      "offset": 2185,
+      "format": "<B",
+      "value": 17,
+      "description": "reward generators count"
+    },
+    {
+      "name": "side_generator[0].global",
+      "offset": 2186,
+      "format": "<H",
+      "value": 5178,
+      "description": "reward generator global; unlisted ignored"
+    },
+    {
+      "name": "side_generator[0].count",
+      "offset": 2188,
+      "format": "<H",
+      "value": 0,
+      "description": "clamped to 101 on apply"
+    },
+    {
+      "name": "side_generator[0].owned",
+      "offset": 2190,
+      "format": "<B",
+      "value": 0,
+      "description": "owned bit"
+    },
+    {
+      "name": "side_generator[1].global",
+      "offset": 2191,
+      "format": "<H",
+      "value": 5183,
+      "description": "reward generator global; unlisted ignored"
+    },
+    {
+      "name": "side_generator[1].count",
+      "offset": 2193,
+      "format": "<H",
+      "value": 0,
+      "description": "clamped to 101 on apply"
+    },
+    {
+      "name": "side_generator[1].owned",
+      "offset": 2195,
+      "format": "<B",
+      "value": 0,
+      "description": "owned bit"
+    },
+    {
+      "name": "side_jumps_count",
+      "offset": 2271,
+      "format": "<H",
+      "value": 70,
+      "description": "<= 256"
+    },
+    {
+      "name": "side_jump[0].key",
+      "offset": 2273,
+      "format": "<I",
+      "value": 3730727235,
+      "description": "jump hash key"
+    },
+    {
+      "name": "side_jump[0].bits",
+      "offset": 2277,
+      "format": "<B",
+      "value": 0,
+      "description": "passed/found bits"
+    },
+    {
+      "name": "side_jump[1].key",
+      "offset": 2278,
+      "format": "<I",
+      "value": 2178458707,
+      "description": "jump hash key"
+    },
+    {
+      "name": "side_jump[1].bits",
+      "offset": 2282,
+      "format": "<B",
+      "value": 0,
+      "description": "passed/found bits"
+    },
+    {
+      "name": "bought_count",
+      "offset": 2623,
+      "format": "<H",
+      "value": 4,
+      "description": "<= 560"
+    },
+    {
+      "name": "bought[0]",
+      "offset": 2625,
+      "format": "<I",
+      "value": 3139216588,
+      "description": "shop key compared against table"
+    },
+    {
+      "name": "bought[1]",
+      "offset": 2629,
+      "format": "<I",
+      "value": 681234315,
+      "description": "shop key compared against table"
+    }
+  ],
+  "mutation_count": 55,
+  "mutations": []
+}

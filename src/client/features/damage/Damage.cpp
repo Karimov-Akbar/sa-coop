@@ -83,14 +83,18 @@ void ChargeCrime(CPed* victim, int pedType, int weapon) {
 // its police scanner, an audio entity left alone).
 struct KeepWanted {
     uint8_t* wanted = nullptr;
-    uint8_t saved[0x21C];
+    std::vector<uint8_t> saved;
     KeepWanted() {
         CPlayerPed* me = FindPlayerPed(0);
         if (me && me->PlayerData()) wanted = (uint8_t*)me->Wanted();
-        if (wanted) memcpy(saved, wanted, sizeof saved);
+        // CWanted up to the embedded police scanner audio entity (0x21C in the 32-bit build, 0x308 on x86-64).
+        if (wanted) {
+            saved.resize((size_t)GAME_FIELD_OFFSET("CWanted", "m_PoliceScannerAudioEntity", 0x21C));
+            memcpy(saved.data(), wanted, saved.size());
+        }
     }
     ~KeepWanted() {
-        if (wanted) memcpy(wanted, saved, sizeof saved);
+        if (wanted && !saved.empty()) memcpy(wanted, saved.data(), saved.size());
     }
 };
 
@@ -121,7 +125,7 @@ CPed* DriverOf(CEntity* e) { return e && e->IsVehicle() ? ((CVehicle*)e)->Driver
 
 bool IsLocalPlayerEntity(CEntity* e) {
     CPlayerPed* me = FindPlayerPed(0);
-    return e && me && (e == me || DriverOf(e) == me || e == (CEntity*)PlayerInfos()[0].remoteVehicle);  // its toy too
+    return e && me && (e == me || DriverOf(e) == me || e == (CEntity*)PlayerInfos()[0].RemoteVehicle());  // its toy too
 }
 
 bool IsRemotePlayerEntity(CEntity* e) {
@@ -166,8 +170,8 @@ void SendDamage(uint8_t kind, uint8_t owner, uint16_t netId, int weapon, float d
     if (weapon <= WEAPON_LAST_MELEE) {  // the blow's move here (FightAs there): two bytes an older build leaves unread
         void* intel = hitter && hitter->IsPed() ? ((CPed*)hitter)->Intelligence() : nullptr;
         void* fight = intel ? CallMethod<0x600F30, void*>(intel) : nullptr;  // CPedIntelligence::GetTaskFighting
-        w.U8(fight ? Field<uint8_t>(fight, 0x24) : 0xFF);  // CTaskSimpleFight::m_nComboSet
-        w.U8(fight ? Field<uint8_t>(fight, 0x25) : 0xFF);  // m_nCurrentMove
+        w.U8(fight ? Field<uint8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nComboSet", 0x24)) : 0xFF);  // CTaskSimpleFight::m_nComboSet
+        w.U8(fight ? Field<uint8_t>(fight, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) : 0xFF);  // m_nCurrentMove
     }
     Net().Send(proto::CH_RELIABLE, w);
 }
@@ -180,16 +184,23 @@ void SendDamage(uint8_t kind, uint8_t owner, uint16_t netId, int weapon, float d
 struct FightAs {
     void** slot = nullptr;
     void* saved = nullptr;
-    alignas(4) uint8_t task[0x28] = {};  // sizeof(CTaskSimpleFight)
+    std::vector<uint8_t> task;  // CTaskSimpleFight (0x28 bytes on 32-bit, 0x40 on x86-64)
     FightAs(CEntity* hitter, uint8_t set, uint8_t move) {
         if (!hitter || !hitter->IsPed() || set < 4 || set > 16 || move > 4) return;  // m_aComboData's 13 sets, HIT_1..FIGHTIDLE
         auto* intel = (uint8_t*)((CPed*)hitter)->Intelligence();
         if (!intel) return;
-        slot = (void**)(intel + 4 + 0x14);  // CTaskManager::m_aSecondaryTasks[TASK_SECONDARY_ATTACK]
+        slot = (void**)(intel + GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasksSecondary", 0x14));  // CTaskManager::m_aSecondaryTasks[TASK_SECONDARY_ATTACK]
         saved = *slot;
-        *(uintptr_t*)task = 0x86D684;  // CTaskSimpleFight's vtable (its GetTaskType says 1016)
-        task[0x24] = set, task[0x25] = move;
-        *slot = task;
+        task.assign((size_t)GAME_CLASS_SIZE("CTaskSimpleFight", 0x28), 0);
+        uint8_t* t = task.data();
+#ifdef _WIN64
+        *(uintptr_t*)t = game::binding::Symbol("??_7CTaskSimpleFight@@6B@");  // CTaskSimpleFight's vtable
+#else
+        *(uintptr_t*)t = 0x86D684;  // CTaskSimpleFight's vtable (its GetTaskType says 1016)
+#endif
+        Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nComboSet", 0x24)) = set;
+        Field<uint8_t>(t, GAME_FIELD_OFFSET("CTaskSimpleFight", "m_nCurrentMove", 0x25)) = move;
+        *slot = t;
     }
     ~FightAs() {
         if (slot) *slot = saved;
@@ -292,7 +303,7 @@ bool __cdecl HookGenerateDamageEvent(CPed* victim, CEntity* creator, int weapon,
 constexpr int WEAPON_FLAMETHROWER = 37;
 std::set<uintptr_t> g_theirFires;
 uintptr_t g_fireNow = 0;  // the fire whose CFire::ProcessFire runs
-bool TheirFire(uintptr_t f) { return f && (g_theirFires.count(f) || IsRemotePlayerEntity(Ref<CEntity*>(f + 0x14))); }  // m_pEntityCreator
+bool TheirFire(uintptr_t f) { return f && (g_theirFires.count(f) || IsRemotePlayerEntity(Ref<CEntity*>(f + GAME_FIELD_OFFSET("CFire", "m_pEntityStartedFire", 0x14)))); }  // m_pEntityCreator
 void MarkFire(uintptr_t f, bool theirs) {
     if (theirs) g_theirFires.insert(f);
     else g_theirFires.erase(f);
@@ -307,6 +318,23 @@ void __fastcall HookProcessFire(void* fire, void* edx) {
 }
 
 // CFireManager::StartFire(CVector, size, unused, creator, lifetime, generations, unused): a fire on the ground
+#ifdef _WIN64
+// MS x64 ABI passes the 12-byte CVector by hidden pointer in RDX; declare it by value so clang matches the game's ABI.
+using StartFireAtFn = uintptr_t(__fastcall*)(void*, CVector, float, uint8_t, CEntity*, uint32_t, int8_t, uint8_t);
+StartFireAtFn g_origStartFireAt = nullptr;
+uintptr_t __fastcall HookStartFireAt(void* mgr, CVector location, float size, uint8_t unused, CEntity* creator,
+                                     uint32_t lifetime, int8_t generations, uint8_t unused2) {
+    uintptr_t fire = g_origStartFireAt(mgr, location, size, unused, creator, lifetime, generations, unused2);
+    if (!fire) return 0;
+    bool theirs = Net().Online() && (IsRemotePlayerEntity(creator) || TheirFire(g_fireNow));
+    if (Net().Online() && !theirs && !creator && !g_fireNow)
+        for (auto& [id, rp] : Players::Instance().All())
+            theirs = theirs || (rp.ped && IsPedValid(rp.ped) && rp.ped->ActiveWeapon().type == WEAPON_FLAMETHROWER &&
+                                (rp.ped->GetPosition() - location).Length() < 8.0f);
+    MarkFire(fire, theirs);
+    return fire;
+}
+#else
 using StartFireAtFn = uintptr_t(__fastcall*)(void*, void*, float, float, float, float, uint8_t, CEntity*, uint32_t, int8_t, uint8_t);
 StartFireAtFn g_origStartFireAt = nullptr;
 uintptr_t __fastcall HookStartFireAt(void* mgr, void* edx, float x, float y, float z, float size, uint8_t unused, CEntity* creator,
@@ -321,6 +349,7 @@ uintptr_t __fastcall HookStartFireAt(void* mgr, void* edx, float x, float y, flo
     MarkFire(fire, theirs);
     return fire;
 }
+#endif
 
 using StartFireOnFn = void*(__fastcall*)(void*, void*, CEntity*, CEntity*, float, uint8_t, uint32_t, int8_t);
 StartFireOnFn g_origStartFireOn = nullptr;
@@ -353,7 +382,7 @@ void __fastcall HookKillPedWithCar(CPed* ped, void* edx, CVehicle* car, float im
         if (driver && Players::Instance().FindByPed(driver)) {
             // With friendly fire the other player's car hits ours, but not one that lies where it was pulled out, or gets
             // up: the jacker's copy drove off at once (its owner's gas held) over our player and killed it.
-            auto busy = [&](int type) { return CallMethod<0x681740, void*>((uint8_t*)ped->Intelligence() + 4, type) != nullptr; };
+            auto busy = [&](int type) { return CallMethod<0x681740, void*>(game::TaskManagerOf(ped->Intelligence()), type) != nullptr; };
             bool down = ped->Intelligence() && (busy(823) || busy(824) || busy(825) || busy(818) || busy(821) ||  // be dragged out
                                                 busy(205) || busy(208));                                          // get up
             if (Net().FriendlyFire() && ped == FindPlayerPed(0) && !down) g_origKillWithCar(ped, edx, car, impulse, flag);
@@ -426,7 +455,7 @@ uint8_t g_stealthOwner = 0xFF;   // or of the copy of that game's person g_steal
 uint16_t g_stealthPed = 0;
 uint64_t g_stealthSinceMs = 0;
 bool __fastcall HookTestForStealthKill(void* intel, void* edx, CPed* target, bool full) {
-    CPed* self = intel ? Field<CPed*>(intel, 0x00) : nullptr;  // CPedIntelligence::m_pPed
+    CPed* self = intel ? Field<CPed*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_pPed", 0x00)) : nullptr;  // CPedIntelligence::m_pPed
     if (Net().Online() && target) {
         if (self && Players::Instance().FindByPed(self)) return false;  // another player's copy: its own game decides
         if (!Net().FriendlyFire() && target->IsPlayer()) return false;
@@ -442,7 +471,7 @@ bool __fastcall HookTestForStealthKill(void* intel, void* edx, CPed* target, boo
 }
 
 void* StealthTask(CPed* ped) {  // CTaskManager::FindActiveTaskByType
-    return ped && ped->Intelligence() ? CallMethod<0x681740, void*>((uint8_t*)ped->Intelligence() + 4, TASK_SIMPLE_STEALTH_KILL) : nullptr;
+    return ped && ped->Intelligence() ? CallMethod<0x681740, void*>(game::TaskManagerOf(ped->Intelligence()), TASK_SIMPLE_STEALTH_KILL) : nullptr;
 }
 
 void SendStealth() {
@@ -450,18 +479,18 @@ void SendStealth() {
     CPlayerPed* me = FindPlayerPed(0);
     const RemotePlayer* rp = g_stealthVictim != 0xFF ? Players::Instance().Get(g_stealthVictim) : nullptr;
     void* task = StealthTask(me);
-    CPed* target = task ? Field<CPed*>(task, 0x0C) : nullptr;  // m_target: the kill of that copy began
+    CPed* target = task ? Field<CPed*>(task, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_pOtherPed", 0x0C)) : nullptr;  // m_target: the kill of that copy began
     NetPed* np = g_stealthOwner != 0xFF && target ? Peds::Instance().Find(target) : nullptr;
     if (target && rp && rp->ped == target) {
         Writer w(proto::G_STEALTH);
         w.U8(g_stealthVictim);
-        w.U8((uint8_t)Field<int32_t>(task, 0x10));  // m_animGrpId: the knife's
+        w.U8((uint8_t)Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_nAnimGroup", 0x10)));  // m_animGrpId: the knife's
         Net().Send(proto::CH_RELIABLE, w);
         LOGI("Our player knifed player %d from behind: its game plays its part", g_stealthVictim);
     } else if (np && np->owner == g_stealthOwner && np->netId == g_stealthPed) {
         Writer w(proto::G_STEALTH);
         w.U8(kStealthPed);
-        w.U8((uint8_t)Field<int32_t>(task, 0x10));
+        w.U8((uint8_t)Field<int32_t>(task, GAME_FIELD_OFFSET("CTaskSimpleStealthKill", "m_nAnimGroup", 0x10)));
         w.U8(np->owner);
         w.U16(np->netId);
         Net().Send(proto::CH_RELIABLE, w);
@@ -475,9 +504,9 @@ void SendStealth() {
 // The victim's part (CTaskSimpleStealthKill: KILL_KNIFE_PED_DAMAGE, then KILL_KNIFE_PED_DIE and the attacker's knife in
 // the damage it adds itself) in the physical response slot, as the game's event handler gives it
 void GiveVictimsPart(CPed* victim, CPed* attacker, int group) {
-    if (void* task = Call<0x61A5A0, void*>(0x20)) {          // CTask::operator new
+    if (void* task = Call<0x61A5A0, void*>(GAME_CLASS_SIZE("CTaskSimpleStealthKill", 0x20))) {  // CTask::operator new
         CallMethod<0x6225F0>(task, false, attacker, group);   // CTaskSimpleStealthKill
-        CallMethod<0x681AF0>((uint8_t*)victim->Intelligence() + 4, task, 0, false);  // CTaskManager::SetTask
+        CallMethod<0x681AF0>(game::TaskManagerOf(victim->Intelligence()), task, 0, false);  // CTaskManager::SetTask
     }
 }
 
@@ -547,7 +576,7 @@ bool CarriesPlayerBut(CVehicle* v, uint8_t shooter) {
     if (me && me->AttachedTo() == (CPhysical*)v) return true;
     for (auto& [id, rp] : Players::Instance().All())
         if (id != shooter && rp.ped && rp.ped->AttachedTo() == (CPhysical*)v) return true;
-    return PlayerInfos()[0].remoteVehicle == v;
+    return PlayerInfos()[0].RemoteVehicle() == v;
 }
 
 // The petrol cap: a player's bullet within 0.25 m of the model's dummy 8 blows the car up (CVehicle::InflictDamage
@@ -558,7 +587,7 @@ bool CarriesPlayerBut(CVehicle* v, uint8_t shooter) {
 constexpr int kPetrolCapHit = 1;
 bool PetrolCapAt(CVehicle* v, CVector& at) {
     void* info = ModelInfoOf(v->ModelIndex());
-    auto* parts = info ? Field<const uint8_t*>(info, 0x5C) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
+    auto* parts = info ? Field<const uint8_t*>(info, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_pStructure", 0x5C)) : nullptr;  // CVehicleModelInfo::m_pVehicleStruct
     CMatrix* m = v->Matrix();
     if (!parts || !m) return false;
     const CVector& cap = *(const CVector*)(parts + 8 * 12);  // DUMMY_GAS_CAP
@@ -577,7 +606,7 @@ void __fastcall HookInflictDamage(CVehicle* v, void* edx, CEntity* damager, int 
             // misses at the Russians hit Smoke's bike with the host on it, and its bar ran out about twice as fast (30.10)
             // A toy's gun (the RC Baron's, the RC Goblin's: CWeapon::FireOneInstantHitRound) hits with no damager and the
             // micro SMG's id: with our toy out, that is ours (RcToys, Zero's missions for two)
-            bool toyRound = !damager && weapon == 28 && PlayerInfos()[0].remoteVehicle;
+            bool toyRound = !damager && weapon == 28 && PlayerInfos()[0].RemoteVehicle();
             CPlayerPed* me = FindPlayerPed(0);
             bool weRideIt = me && me->AttachedTo() == (CPhysical*)v;  // a gunner on it: spared with friendly fire too (SameRide)
             if (!IsCollision(weapon) && !weRideIt && (IsLocalPlayerEntity(damager) || toyRound) &&
@@ -768,16 +797,16 @@ void __cdecl HookReportCrime(int type, CEntity* victim, CPed* by) {  // CCrime::
 // for collision proof: the other game's police are copies here, they have it, and the biker our car knocked off cost nothing
 // (found 04.11). The same test, for a copy with its police driver. A mission that gives no stars gives none here.
 void RammedPoliceCopy(CVehicle* v) {
-    if (Field<float>(v, 0xD8) <= 25.0f) return;  // m_fDamageIntensity
+    if (Field<float>(v, GAME_FIELD_OFFSET("CPhysical", "m_fDamageImpulseMagnitude", 0xD8)) <= 25.0f) return;  // m_fDamageIntensity
     NetVehicle* nv = Vehicles::Instance().Find(v);
     CPlayerPed* me = FindPlayerPed(0);
     if (!nv || !Vehicles::Instance().IsMirror(*nv) || !me || !me->InVehicle() || v->Status() == 5 /* STATUS_WRECKED */) return;
     CVehicle* mine = me->Vehicle();
     NetPed* driver = v->Driver() ? Peds::Instance().Find(v->Driver()) : nullptr;
-    if (!mine || mine->Driver() != me || !driver || driver->pedType != PED_TYPE_COP || Field<CEntity*>(v, 0xDC) != mine) return;  // m_pDamageEntity
+    if (!mine || mine->Driver() != me || !driver || driver->pedType != PED_TYPE_COP || Field<CEntity*>(v, GAME_FIELD_OFFSET("CPhysical", "m_pDamageEntity", 0xDC)) != mine) return;  // m_pDamageEntity
     float speed = mine->MoveSpeed().Length();
     void* wanted = Call<0x56E230, void*>(-1);  // FindPlayerWanted
-    if (speed < v->MoveSpeed().Length() || speed <= 0.1f || !wanted || Field<float>(wanted, 0x14) <= 0.0f) return;  // m_Multiplier
+    if (speed < v->MoveSpeed().Length() || speed <= 0.1f || !wanted || Field<float>(wanted, GAME_FIELD_OFFSET("CWanted", "m_fMultiplier", 0x14)) <= 0.0f) return;  // m_Multiplier
     if (!CallMethod<0x6D2370, bool>(v)) return;  // CVehicle::IsLawEnforcementVehicle: a copy has no bIsLawEnforcer of its own
     CallMethod<0x609F30>(me, 1);  // CPlayerPed::SetWantedLevelNoDrop
     LOGI("Rammed the other game's police vehicle (model %d): a star", (int)v->ModelIndex());
@@ -798,46 +827,70 @@ using ReportEventFn = void(__fastcall*)(void*, void*, CPed*);
 ReportEventFn g_origHitAndRunReport = nullptr, g_origDamageReport = nullptr, g_origVehDamageReport = nullptr,
               g_origKnockOffReport = nullptr;
 void __fastcall HookHitAndRunReport(void* ev, void* edx, CPed* p) {  // CEventVehicleHitAndRun: m_vehicle
-    if (!ByCopy(Field<CEntity*>(ev, 0x10))) g_origHitAndRunReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventVehicleHitAndRun", "m_pInflictor", 0x10)))) g_origHitAndRunReport(ev, edx, p);
 }
 void __fastcall HookDamageReport(void* ev, void* edx, CPed* p) {  // CEventDamage: m_pSourceEntity
-    if (!ByCopy(Field<CEntity*>(ev, 0x14))) g_origDamageReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventDamage", "m_pInflictor", 0x14)))) g_origDamageReport(ev, edx, p);
 }
 void __fastcall HookVehDamageReport(void* ev, void* edx, CPed* p) {  // CEventVehicleDamage: m_attacker
-    if (!ByCopy(Field<CEntity*>(ev, 0x18))) g_origVehDamageReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventVehicleDamage", "m_pInflictor", 0x18)))) g_origVehDamageReport(ev, edx, p);
 }
 void __fastcall HookKnockOffReport(void* ev, void* edx, CPed* p) {  // CEventKnockOffBike: m_ped
-    if (!ByCopy(Field<CEntity*>(ev, 0x30))) g_origKnockOffReport(ev, edx, p);
+    if (!ByCopy(Field<CEntity*>(ev, GAME_FIELD_OFFSET("CEventKnockOffBike", "m_pDraggingPed", 0x30)))) g_origKnockOffReport(ev, edx, p);
 }
 
+#ifdef _WIN64
+// StartAnim is inlined into ProcessPed in sa_modern; wrap ProcessPed for the same wanted suppression.
+using DiveProcFn = bool(__fastcall*)(void*, CPed*);
+DiveProcFn g_origDiveProc = nullptr;
+bool __fastcall HookEvasiveDiveProc(void* task, CPed* ped) {
+    if (!ByCopy(Field<CEntity*>(task, GAME_FIELD_OFFSET("CTaskSimpleEvasiveDive", "m_pTargetVehicle", 0x08))))
+        return g_origDiveProc(task, ped);
+    KeepWanted keep;
+    return g_origDiveProc(task, ped);
+}
+#else
 using DiveFn = void(__fastcall*)(void*, void*, CPed*);
 DiveFn g_origDive = nullptr;
 void __fastcall HookEvasiveDive(void* task, void* edx, CPed* ped) {  // the car it dives from (+0x08)
-    if (!ByCopy(Field<CEntity*>(task, 0x08))) return g_origDive(task, edx, ped);
+    if (!ByCopy(Field<CEntity*>(task, GAME_FIELD_OFFSET("CTaskSimpleEvasiveDive", "m_pTargetVehicle", 0x08)))) return g_origDive(task, edx, ped);
     KeepWanted keep;  // RegisterCrime_Immediately: no event to drop
     g_origDive(task, edx, ped);
 }
+#endif
 
 class Damage : public Module {
 public:
     const char* Name() const override { return "Damage"; }
     void OnInstallHooks() override {
         mem::HookFn(0x73A530, &HookGenerateDamageEvent, &g_origGenerateDamage, "CWeapon::GenerateDamageEvent");
-        mem::HookFn(0x53A050, &HookStartFireOn, &g_origStartFireOn, "CFireManager::StartFire (entity)");
+        mem::HookFnShift<&HookStartFireOn>(0x53A050, &g_origStartFireOn, "CFireManager::StartFire (entity)");
+#ifdef _WIN64
         mem::HookFn(0x539F00, &HookStartFireAt, &g_origStartFireAt, "CFireManager::StartFire (place)");
-        mem::HookFn(0x53A570, &HookProcessFire, &g_origProcessFire, "CFire::ProcessFire");
-        mem::HookFn(0x6D7C90, &HookInflictDamage, &g_origInflictDamage, "CVehicle::InflictDamage");
-        mem::HookFn(0x5F0360, &HookKillPedWithCar, &g_origKillWithCar, "CPed::KillPedWithCar");
-        mem::HookFn(0x601E00, &HookTestForStealthKill, &g_origStealthTest, "CPedIntelligence::TestForStealthKill");
+#else
+        mem::HookFnShift<&HookStartFireAt>(0x539F00, &g_origStartFireAt, "CFireManager::StartFire (place)");
+#endif
+        mem::HookFnShift<&HookProcessFire>(0x53A570, &g_origProcessFire, "CFire::ProcessFire");
+        mem::HookFnShift<&HookInflictDamage>(0x6D7C90, &g_origInflictDamage, "CVehicle::InflictDamage");
+        mem::HookFnShift<&HookKillPedWithCar>(0x5F0360, &g_origKillWithCar, "CPed::KillPedWithCar");
+        mem::HookFnShift<&HookTestForStealthKill>(0x601E00, &g_origStealthTest, "CPedIntelligence::TestForStealthKill");
         mem::HookFn(0x4B9340, &HookRegisterKill, &g_origRegisterKill, "CEventHandler::RegisterKill");
         mem::HookFn(0x532010, &HookReportCrime, &g_origReportCrime, "CCrime::ReportCrime");
-        mem::HookFn(0x6B8EC0, &HookBikeDamage, &g_origBikeDamage, "CBike::VehicleDamage");
-        mem::HookFn(0x6A7650, &HookCarDamage, &g_origCarDamage, "CAutomobile::VehicleDamage");
-        mem::HookFn(0x4B27D0, &HookHitAndRunReport, &g_origHitAndRunReport, "CEventVehicleHitAndRun::ReportCriminalEvent");
-        mem::HookFn(0x4B3440, &HookDamageReport, &g_origDamageReport, "CEventDamage::ReportCriminalEvent");
-        mem::HookFn(0x4B50B0, &HookVehDamageReport, &g_origVehDamageReport, "CEventVehicleDamage::ReportCriminalEvent");
-        mem::HookFn(0x4B4E80, &HookKnockOffReport, &g_origKnockOffReport, "CEventKnockOffBike::ReportCriminalEvent");
-        mem::HookFn(0x655F20, &HookEvasiveDive, &g_origDive, "CTaskSimpleEvasiveDive::StartAnim");
+        mem::HookFnShift<&HookBikeDamage>(0x6B8EC0, &g_origBikeDamage, "CBike::VehicleDamage");
+        mem::HookFnShift<&HookCarDamage>(0x6A7650, &g_origCarDamage, "CAutomobile::VehicleDamage");
+        mem::HookFnShift<&HookHitAndRunReport>(0x4B27D0, &g_origHitAndRunReport, "CEventVehicleHitAndRun::ReportCriminalEvent");
+        mem::HookFnShift<&HookDamageReport>(0x4B3440, &g_origDamageReport, "CEventDamage::ReportCriminalEvent");
+        mem::HookFnShift<&HookVehDamageReport>(0x4B50B0, &g_origVehDamageReport, "CEventVehicleDamage::ReportCriminalEvent");
+        mem::HookFnShift<&HookKnockOffReport>(0x4B4E80, &g_origKnockOffReport, "CEventKnockOffBike::ReportCriminalEvent");
+#ifdef _WIN64
+        {
+            uintptr_t fn = game::binding::Symbol("?ProcessPed@CTaskSimpleEvasiveDive@@UEAA_NPEAVCPed@@@Z");
+            if (fn) mem::Hook(fn, (void*)&HookEvasiveDiveProc, (void**)&g_origDiveProc, "CTaskSimpleEvasiveDive::ProcessPed");
+            else LOGW("CTaskSimpleEvasiveDive::ProcessPed is missing from this build");
+        }
+#else
+        mem::HookFnShift<&HookEvasiveDive>(0x655F20, &g_origDive, "CTaskSimpleEvasiveDive::StartAnim");
+#endif
         Net().SetHandler(proto::G_DAMAGE, &HandleDamage);
         Net().SetHandler(proto::G_STEALTH, &HandleStealth);
     }

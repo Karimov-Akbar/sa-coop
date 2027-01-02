@@ -1,5 +1,6 @@
 #pragma once
 // Basic engine math types (layout-compatible with gta_sa.exe 1.0 US).
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 
@@ -59,7 +60,17 @@ struct CMatrix {
     bool ownsAttachedMatrix;
     uint8_t pad4[3];
 };
+#ifndef _WIN64  // the x64 target gets this structure's fields from the build's layouts; the view is the 32-bit one
 static_assert(sizeof(CMatrix) == 0x48);
+#else
+static_assert(sizeof(CMatrix) == 80);
+static_assert(offsetof(CMatrix, right) == 0);
+static_assert(offsetof(CMatrix, forward) == 16);
+static_assert(offsetof(CMatrix, up) == 32);
+static_assert(offsetof(CMatrix, pos) == 48);
+static_assert(offsetof(CMatrix, attachMatrix) == 64);
+static_assert(offsetof(CMatrix, ownsAttachedMatrix) == 72);
+#endif
 
 struct CQuaternion {
     float x = 0, y = 0, z = 0, w = 1;

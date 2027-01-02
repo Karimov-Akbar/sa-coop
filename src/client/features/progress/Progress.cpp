@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <random>
@@ -46,7 +47,6 @@ constexpr uint32_t kProfileMagic = 0x46504353;  // "SCPF"
 constexpr uint16_t kProfileVersion = 6;  // 2: the rewards of side missions (CPlayerInfo +0x14C..+0x152); 3: whose look;
                                          // 4: the gym's moves (CPed::m_nAllowedAttackMoves); 5: side activities (SideProgress);
                                          // 6: what was bought (CShopping::ms_bHasBought)
-constexpr uintptr_t kStatsBlock = 0xB79000;  // CStats::StatTypesInt + StatTypesFloat
 constexpr size_t kStatsSize = 0x4C8;
 // stats the world owns, not the player (CStats::StatTypesInt, id - 120): the profile keeps the values of the world it was
 // saved in, and laid over a newer one it took the city back (STAT_CITY_UNLOCKED: wanted stars over the bridges, the
@@ -108,7 +108,7 @@ uint32_t GameOfSlot(int slot) {
     return wcstoul(v, nullptr, 16);
 }
 void NoteSavedGame() {
-    int slot = SlotOfSave((const char*)0xC16DB8);  // CGenericGameStorage::ms_SaveFileName
+    int slot = SlotOfSave((const char*)game::ResolveKey(0xC16DB8));  // CGenericGameStorage::ms_SaveFileNameJustSaved
     std::wstring path = GamesPath();
     if (!slot || path.empty()) return;
     wchar_t v[16];
@@ -176,7 +176,7 @@ bool WearOwnLook(bool body) {
         LOGI("The look found (%s) is the world's CJ: not taken as ours", newest.empty() ? "kept" : WideToUtf8(newest).c_str());
         return false;
     }
-    if (body) Ref<float>(0xB793D4) = desc->fatStat, Ref<float>(0xB793DC) = desc->muscleStat;  // CStats: fat, muscle
+    if (body) game::StatsFloat()[21] = desc->fatStat, game::StatsFloat()[23] = desc->muscleStat;  // CStats: fat, muscle
     memcpy(me->ClothesDesc(), look.data(), kClothesSize);
     RebuildPlayer(me, false);  // fat and muscle from the stats
     LOGI("Own look put on (%s): torso %08X, head %08X", newest.empty() ? "the game played before" : WideToUtf8(newest).c_str(),
@@ -192,8 +192,8 @@ constexpr uintptr_t kShopKeys = 0xA97D90;    // CShopping::ms_keys
 constexpr uintptr_t kShopItems = 0xA9A310;   // CShopping::ms_numBuyableItems
 constexpr uint32_t kShopMax = 560;           // the size of both (GetItemIndex, 0x49AB10)
 uint32_t ShopItems() { return std::min(Ref<uint32_t>(kShopItems), kShopMax); }
-uint32_t ShopKey(uint32_t i) { return Ref<uint32_t>(kShopKeys + (uintptr_t)i * 4); }
-uint8_t& Bought(uint32_t i) { return Ref<uint8_t>(kShopBought + i); }
+uint32_t ShopKey(uint32_t i) { return Ref<uint32_t>(game::ResolveKey(kShopKeys) + (uintptr_t)i * 4); }
+uint8_t& Bought(uint32_t i) { return Ref<uint8_t>(game::ResolveKey(kShopBought) + i); }
 
 std::vector<uint32_t> BoughtKeys() {
     std::vector<uint32_t> keys;
@@ -293,13 +293,13 @@ bool Listed(const uint16_t (&list)[N], uint16_t n) {
 }
 uint8_t* Generator(uint16_t global) {
     int32_t i = Global(global);
-    return i >= 0 && i < 500 ? (uint8_t*)(kCarGenerators + (uintptr_t)i * 0x20) : nullptr;
+    return i >= 0 && i < 500 ? (uint8_t*)(game::ResolveKey(kCarGenerators) + (uintptr_t)i * GAME_CLASS_SIZE("CCarGenerator", 0x20)) : nullptr;
 }
 // CPool<CStuntJump>: objects, byte map (bit 7: free), size
 uint8_t* StuntJump(int i) {
     auto* pool = Ref<uint8_t*>(kStuntJumps);
-    if (!pool || i >= std::min(Ref<int32_t>((uintptr_t)pool + 8), 256) || (Ref<uint8_t*>((uintptr_t)pool + 4)[i] & 0x80)) return nullptr;
-    return Ref<uint8_t*>((uintptr_t)pool) + (size_t)i * 0x44;
+    if (!pool || i >= std::min(Ref<int32_t>((uintptr_t)pool + GAME_FIELD_OFFSET("CPool<CStuntJump,CStuntJump>", "m_nSize", 0x08)), 256) || (Ref<uint8_t*>((uintptr_t)pool + GAME_FIELD_OFFSET("CPool<CStuntJump,CStuntJump>", "m_aFlags", 0x04))[i] & 0x80)) return nullptr;
+    return Ref<uint8_t*>((uintptr_t)pool + GAME_FIELD_OFFSET("CPool<CStuntJump,CStuntJump>", "m_aStorage", 0x00)) + (size_t)i * GAME_CLASS_SIZE("CStuntJump", 0x44);
 }
 // A jump is known by its place (start and end boxes, camera): its slot changes when the world is loaded again in the
 // same game (the pool's new entries go on from the last slot it gave out)
@@ -317,9 +317,9 @@ int AssetPickups() {
         if (!Global(a.done)) continue;
         bool there = false;
         for (int i = 0; i < 620 && !there; ++i) {
-            uintptr_t pu = 0x9788C0 + (uintptr_t)i * 0x20;  // CPickups::aPickUps: +0x10 x/y/z in eighths, +0x1C type
-            CVector at{Ref<int16_t>(pu + 0x10) / 8.0f, Ref<int16_t>(pu + 0x12) / 8.0f, Ref<int16_t>(pu + 0x14) / 8.0f};
-            there = Ref<uint8_t>(pu + 0x1C) == 16 && (at - CVector{a.x, a.y, a.z}).Length() < 3.0f;  // PICKUP_ASSET_REVENUE
+            uintptr_t pu = game::ResolveKey(0x9788C0) + (uintptr_t)i * GAME_CLASS_SIZE("CPickup", 0x20);  // CPickups::aPickUps
+            CVector at{Ref<int16_t>(pu + GAME_FIELD_OFFSET("CPickup", "CoorsX", 0x10)) / 8.0f, Ref<int16_t>(pu + GAME_FIELD_OFFSET("CPickup", "CoorsY", 0x12)) / 8.0f, Ref<int16_t>(pu + GAME_FIELD_OFFSET("CPickup", "CoorsZ", 0x14)) / 8.0f};
+            there = Ref<uint8_t>(pu + GAME_FIELD_OFFSET("CPickup", "Type", 0x1C)) == 16 && (at - CVector{a.x, a.y, a.z}).Length() < 3.0f;  // PICKUP_ASSET_REVENUE
         }
         if (there) continue;
         int h = -1;
@@ -384,11 +384,11 @@ void TakeDone(const DoneFlag& d, int32_t value) {
     case RW_VIGILANTE: Cmd(0x055F).I(0).I(50).Run(), Cmd(0x035F).I(GetPedRef(me)).I(150).Run(); break;  // max armour, armour
     case RW_FIREFIGHTER: Cmd(0x055D).I(0).I(1).Run(); break;  // MAKE_PLAYER_FIRE_PROOF
     case RW_BURGLARY: Cmd(0x0330).I(0).I(1).Run(); break;     // SET_PLAYER_NEVER_GETS_TIRED
-    case RW_TAXI: Ref<uint8_t>(0x969130 + 91) = 1; break;     // CCheat::m_aCheatsActive: taxis with nitro (not toggled)
-    case RW_PIMP: Ref<uint8_t>(0x969130 + 90) = 1; break;     // the pimp's cheat
+    case RW_TAXI: Ref<uint8_t>(game::ResolveKey(0x969130) + 91) = 1; break;     // CCheat::m_aCheatsActive: taxis with nitro (not toggled)
+    case RW_PIMP: Ref<uint8_t>(game::ResolveKey(0x969130) + 90) = 1; break;     // the pimp's cheat
     case RW_ASSET: AssetPickups(); break;
     case RW_STAMINA: {
-        float& stamina = Ref<float>(kStatsBlock + kFloatStats + 22 * 4);
+        float& stamina = game::StatsFloat()[22];
         stamina = std::max(stamina, 1000.0f);
         break;
     }
@@ -483,7 +483,7 @@ uint8_t RuleOf(uint16_t id) {
     return 0;
 }
 uint32_t& StatBits(uint16_t id) {  // ids 0..81 are floats (StatTypesFloat), 120..342 ints
-    return Ref<uint32_t>(id < 82 ? kStatsBlock + kFloatStats + id * 4u : kStatsBlock + (id - 120u) * 4u);
+    return id < 82 ? *reinterpret_cast<uint32_t*>(&game::StatsFloat()[id]) : *reinterpret_cast<uint32_t*>(&game::StatsInt()[id - 120]);
 }
 double StatNum(uint16_t id, uint32_t bits) {
     if (id >= 82) return (double)(int32_t)bits;
@@ -614,12 +614,12 @@ void WriteSideProgress(Writer& w) {
     for (uint16_t g : gens) {
         uint8_t* gen = Generator(g);
         w.U16(g);
-        w.U16(gen ? *(uint16_t*)(gen + 0x1A) : 0);  // CCarGenerator::m_nGenerateCount: 0 off
-        w.U8(gen ? gen[0x0D] & 0x08 : 0);           // bPlayerHasAlreadyOwnedCar
+        w.U16(gen ? Field<uint16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "GenerateCount", 0x1A)) : 0);  // CCarGenerator::m_nGenerateCount: 0 off
+        w.U8(gen ? Field<uint8_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "bPlayerHasAlreadyOwnedCar", 0x0D)) & 0x08 : 0);  // bPlayerHasAlreadyOwnedCar
     }
     std::vector<std::pair<uint32_t, uint8_t>> jumps;
     for (int i = 0; i < 256; ++i)
-        if (const uint8_t* j = StuntJump(i)) jumps.push_back({JumpKey(j), (uint8_t)((j[0x40] ? 1 : 0) | (j[0x41] ? 2 : 0))});
+        if (const uint8_t* j = StuntJump(i)) jumps.push_back({JumpKey(j), (uint8_t)((j[GAME_FIELD_OFFSET("CStuntJump", "m_bPassed", 0x40)] ? 1 : 0) | (j[GAME_FIELD_OFFSET("CStuntJump", "m_bFound", 0x41)] ? 2 : 0))});
     w.U16((uint16_t)jumps.size());
     for (auto [key, bits] : jumps) w.U32(key), w.U8(bits);
 }
@@ -630,19 +630,32 @@ struct SideProgress {
     std::vector<std::pair<uint32_t, uint8_t>> jumps;  // the jump's key, done (1) and found (2)
 };
 
-void ReadSideProgress(Reader& r, SideProgress& p) {
-    for (int n = r.U16(); n > 0 && n <= 4096 && r.Ok(); --n) {
+bool ReadSideProgress(Reader& r, SideProgress& p) {
+    uint16_t globals = r.U16();
+    if (!r.Ok() || globals > 4096) return false;
+    for (int n = globals; n > 0; --n) {
         uint16_t g = r.U16();
-        p.globals.push_back({g, r.I32()});
+        int32_t v = r.I32();
+        if (!r.Ok()) return false;
+        p.globals.push_back({g, v});
     }
-    for (int n = r.U8(); n > 0 && r.Ok(); --n) {
+    uint8_t gens = r.U8();
+    if (!r.Ok()) return false;
+    for (int n = gens; n > 0; --n) {
         uint16_t g = r.U16(), count = r.U16();
-        p.generators.push_back({g, count, r.U8()});
+        uint8_t owned = r.U8();
+        if (!r.Ok()) return false;
+        p.generators.push_back({g, count, owned});
     }
-    for (int n = r.U16(); n > 0 && n <= 256 && r.Ok(); --n) {
+    uint16_t jumps = r.U16();
+    if (!r.Ok() || jumps > 256) return false;
+    for (int n = jumps; n > 0; --n) {
         uint32_t key = r.U32();
-        p.jumps.push_back({key, r.U8()});
+        uint8_t bits = r.U8();
+        if (!r.Ok()) return false;
+        p.jumps.push_back({key, bits});
     }
+    return r.Ok();
 }
 
 void ApplySideProgress(const SideProgress& p) {
@@ -661,9 +674,9 @@ void ApplySideProgress(const SideProgress& p) {
     }
     for (auto [g, count, owned] : p.generators) {
         uint8_t* gen = Listed(kRewardGenerators, g) || (flight && Listed(kFlightGenerators, g)) ? Generator(g) : nullptr;
-        if (!gen || !count || *(uint16_t*)(gen + 0x1A)) continue;  // only one the partner earned and the world has off
+        if (!gen || !count || Field<uint16_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "GenerateCount", 0x1A))) continue;  // only one the partner earned and the world has off
         Cmd(0x014C).I(Global(g)).I(count > 100 ? 101 : count).Run();  // SWITCH_CAR_GENERATOR (101: for good)
-        gen[0x0D] |= owned & 0x08;
+        Field<uint8_t>(gen, GAME_FIELD_OFFSET("CCarGenerator", "bPlayerHasAlreadyOwnedCar", 0x0D)) |= owned & 0x08;
         ++generators;
     }
     for (int i = 0; i < 256; ++i) {
@@ -671,8 +684,8 @@ void ApplySideProgress(const SideProgress& p) {
         if (!j) continue;
         uint32_t key = JumpKey(j);
         for (auto [k, bits] : p.jumps)
-            if (k == key) j[0x40] = bits & 1, j[0x41] = (bits >> 1) & 1, ++jumps;
-        done += j[0x40] != 0;
+            if (k == key) j[GAME_FIELD_OFFSET("CStuntJump", "m_bPassed", 0x40)] = bits & 1, j[GAME_FIELD_OFFSET("CStuntJump", "m_bFound", 0x41)] = (bits >> 1) & 1, ++jumps;
+        done += j[GAME_FIELD_OFFSET("CStuntJump", "m_bPassed", 0x40)] != 0;
     }
     if (!p.jumps.empty()) Ref<int32_t>(0xA9A8A0) = done;  // CStuntJumpManager::m_iNumCompleted: all done pays the bonus
     MergeDoneFlags(world);
@@ -685,11 +698,12 @@ void ApplySideProgress(const SideProgress& p) {
 // PunishPlayer, unless a girlfriend's perk, a mission's rule or a game of two on one PC spares them). A profile taken
 // meanwhile (a leave, a quit) kept them, and the partner had them again at its next join (#164, 29.11).
 bool WeaponsGoAtRestart() {
-    const CPlayerInfo& info = PlayerInfos()[0];
+    CPlayerInfo& info = PlayerInfos()[0];
     const auto* p = (const uint8_t*)&info;
-    bool penalty = info.playerState == 1   ? Ref<uint8_t>(0x8A5E48) && !p[0x152]  // HAS_DIED: bPenaltyForDeathApplies, m_bFreeHealthCare
-                   : info.playerState == 2 ? Ref<uint8_t>(0x8A5E49) && !p[0x151]  // HAS_BEEN_ARRESTED: ..ForArrest.., m_bGetOutOfJailFree
-                                           : false;
+    uint8_t state = info.PlayerState();
+    bool penalty = state == 1   ? Ref<uint8_t>(0x8A5E48) && !p[GAME_FIELD_OFFSET("CPlayerInfo", "bFreeHealthCare", 0x152)]  // HAS_DIED: bPenaltyForDeathApplies, m_bFreeHealthCare
+                   : state == 2 ? Ref<uint8_t>(0x8A5E49) && !p[GAME_FIELD_OFFSET("CPlayerInfo", "bGetOutOfJailFree", 0x151)]  // HAS_BEEN_ARRESTED: ..ForArrest.., m_bGetOutOfJailFree
+                                : false;
     return penalty && !Call<0x441390, bool>();  // CGameLogic::IsCoopGameGoingOn
 }
 
@@ -700,8 +714,8 @@ std::vector<uint8_t> CaptureProfile() {
     Writer w;
     w.U32(kProfileMagic);
     w.U16(kProfileVersion);
-    w.I32(info.money);
-    w.Bytes((void*)kStatsBlock, kStatsSize);
+    w.I32(info.Money());
+    { uint8_t stats[kStatsSize]; game::ReadStatsBlock(stats, sizeof stats); w.Bytes(stats, sizeof stats); }
     uint8_t clothes[kClothesSize];
     memcpy(clothes, me->ClothesDesc(), kClothesSize);
     MissionClothesUnder(clothes);  // a mask the host's mission put on is not the player's own
@@ -722,16 +736,16 @@ std::vector<uint8_t> CaptureProfile() {
     static std::string lastGuns = "-";
     if (guns != lastGuns) LOGI("Profile weapons:%s", guns.empty() ? " none" : guns.c_str()), lastGuns = guns;
     w.U8(me->FightingStyle());
-    w.U8(info.maxHealth);
-    w.U8(info.maxArmour);
-    const uint8_t* perks = (const uint8_t*)&info + 0x14C;  // m_bDoesNotGetTired, m_bFastReload, m_bFireProof
+    w.U8(info.MaxHealth());
+    w.U8(info.MaxArmour());
+    const uint8_t* perks = (const uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);  // m_bDoesNotGetTired, m_bFastReload, m_bFireProof
     w.U8(perks[0]);
     w.U8(perks[1]);
     w.U8(perks[2]);
     w.U8(perks[5]);  // m_bGetOutOfJailFree
     w.U8(perks[6]);  // m_bFreeHealthCare
     w.U8(LookIsOwn());
-    w.U8(Field<uint8_t>(me, 0x72E));  // CPed::m_nAllowedAttackMoves
+    w.U8(Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)));  // CPed::m_nAllowedAttackMoves
     WriteSideProgress(w);
     std::vector<uint32_t> bought = BoughtKeys();
     w.U16((uint16_t)bought.size());
@@ -753,7 +767,7 @@ void GiveWeapons(int h, const Slot* slots) {
         int model = -1;
         Cmd(0x0781).I(s.type).Out(&model).Run();  // GET_WEAPONTYPE_MODEL
         if (model > 0) LoadModelNow(model);
-        Cmd(0x01B2).I(h).I(s.type).I(std::max(s.ammo, 1)).Run();  // GIVE_WEAPON_TO_CHAR
+        Cmd(0x01B2).I(h).I(s.type).I(std::clamp(s.ammo, 1, 99999)).Run();  // GIVE_WEAPON_TO_CHAR
         guns += " " + std::to_string(s.type) + "x" + std::to_string(s.ammo);
     }
     LOGI("Profile weapons given:%s", guns.empty() ? " none" : guns.c_str());
@@ -799,8 +813,9 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     std::vector<uint8_t> stats = r.Bytes(kStatsSize);
     std::vector<uint8_t> clothes = r.Bytes(kClothesSize);
     uint8_t n = r.U8();
+    if (!r.Ok() || n > NUM_WEAPON_SLOTS) return false;
     Slot slots[NUM_WEAPON_SLOTS] = {};
-    for (int i = 0; i < n && i < NUM_WEAPON_SLOTS; ++i) slots[i] = {r.U8(), r.I32()};
+    for (int i = 0; i < n; ++i) slots[i] = {r.U8(), r.I32()};
     uint8_t fight = r.U8(), maxHealth = r.U8(), maxArmour = r.U8();
     uint8_t perks[5] = {};
     if (version >= 2)
@@ -808,36 +823,52 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     uint8_t own = version >= 3 ? r.U8() : 0;
     uint8_t moves = version >= 4 ? r.U8() : 0;
     SideProgress side;
-    if (version >= 5) ReadSideProgress(r, side);
+    if (version >= 5 && !ReadSideProgress(r, side)) return false;
     std::vector<uint32_t> bought;
     uint32_t boughtCount = version >= 6 ? r.U16() : 0;
-    if (boughtCount > kShopMax) return false;
-    for (uint32_t i = 0; i < boughtCount; ++i) bought.push_back(r.U32());
+    if (!r.Ok() || boughtCount > kShopMax) return false;
+    for (uint32_t i = 0; i < boughtCount; ++i) {
+        bought.push_back(r.U32());
+        if (!r.Ok()) return false;
+    }
     if (!r.Ok() || stats.size() != kStatsSize || clothes.size() != kClothesSize) return false;
+    // The profile is a remote blob (server profile file / S_PROFILE): reject non-finite stat floats,
+    // non-finite body stats and clothing keys this game cannot build before putting them on CJ.
+    for (int i = 0; i < (int)((kStatsSize - kFloatStats) / 4); ++i) {
+        float v;
+        memcpy(&v, stats.data() + kFloatStats + i * 4, 4);
+        if (!std::isfinite(v)) return false;
+    }
+    CPedClothesDesc desc;
+    memcpy(&desc, clothes.data(), kClothesSize);
+    if (!std::isfinite(desc.fatStat) || !std::isfinite(desc.muscleStat)) return false;
+    if (TakeOffUnknownClothes(desc) < 0) return false;
+    memcpy(clothes.data(), &desc, kClothesSize);
     lookOwn = own != 0;
     boughtOwn = version >= 6;
 
     CPlayerPed* me = FindPlayerPed(0);
     CPlayerInfo& info = PlayerInfos()[0];
     int h = GetPedRef(me);
-    info.money = info.displayMoney = money;
+    info.Money() = info.DisplayMoney() = money;
     int32_t world[kStatsSize / 4];
-    memcpy(world, (void*)kStatsBlock, kStatsSize);
-    memcpy((void*)kStatsBlock, stats.data(), kStatsSize);
+    game::ReadStatsBlock(world, sizeof world);
+    game::WriteStatsBlock(stats.data(), kStatsSize);
     for (const auto& range : kWorldStats)
-        for (int id = range[0]; id <= range[1]; ++id) Ref<int32_t>(kStatsBlock + (uintptr_t)(id - 120) * 4) = world[id - 120];
+        for (int id = range[0]; id <= range[1]; ++id) game::StatsInt()[id - 120] = world[id - 120];
     for (int id = 0; id < kWorldFloatStats; ++id)
-        Ref<int32_t>(kStatsBlock + kFloatStats + (uintptr_t)id * 4) = world[kFloatStats / 4 + id];  // the floats' bits
+        memcpy(&game::StatsFloat()[id], &world[kFloatStats / 4 + id], 4);  // the floats' bits
     memcpy(me->ClothesDesc(), clothes.data(), kClothesSize);
     RebuildPlayer(me, false);  // body from the profile's fat/muscle stats
     GiveWeapons(h, slots);
     me->FightingStyle() = GameFightStyle(fight);
-    if (version >= 4) Field<uint8_t>(me, 0x72E) = moves;
-    info.maxHealth = maxHealth;
-    info.maxArmour = maxArmour;
+    if (version >= 4) Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) = moves;
+    info.MaxHealth() = maxHealth;
+    info.MaxArmour() = maxArmour;
     if (version >= 2) {  // the host's rewards came with its world: the partner has its own
-        uint8_t* own = (uint8_t*)&info + 0x14C;
-        own[0] = perks[0], own[1] = perks[1], own[2] = perks[2], own[5] = perks[3], own[6] = perks[4];
+        uint8_t* own = (uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);
+        own[0] = perks[0] ? 1 : 0, own[1] = perks[1] ? 1 : 0, own[2] = perks[2] ? 1 : 0,
+        own[5] = perks[3] ? 1 : 0, own[6] = perks[4] ? 1 : 0;
     }
     if (version >= 5) ApplySideProgress(side);
     if (boughtOwn) SetBought(bought);
@@ -886,11 +917,11 @@ bool ShowsRespectUpgrade() {
         const char* text;
         uint32_t hash;
     };
-    const auto* keys = Ref<Key*>(0xC1B340);   // TheText's main table: sorted by hash
-    uint32_t n = Ref<uint32_t>(0xC1B340 + 4), lo = 0, hi = n;
+    const auto* keys = Field<Key*>((const void*)game::ResolveKey(0xC1B340), GAME_FIELD_OFFSET("CKeyArray", "pBuffer", 0x00));   // TheText's main table: sorted by hash
+    uint32_t n = Field<uint32_t>((const void*)game::ResolveKey(0xC1B340), GAME_FIELD_OFFSET("CKeyArray", "Count", 0x04)), lo = 0, hi = n;
     while (keys && lo < hi) {
         uint32_t mid = (lo + hi) / 2;
-        if (keys[mid].hash == 0x3B797709u) return !strncmp((const char*)0xBAA7A0, keys[mid].text, 40);  // CHud::m_pHelpMessage
+        if (keys[mid].hash == 0x3B797709u) return !strncmp((const char*)game::ResolveKey(0xBAA7A0), keys[mid].text, 40);  // CHud::m_pHelpMessage
         if (keys[mid].hash < 0x3B797709u) lo = mid + 1;
         else hi = mid;
     }
@@ -903,7 +934,7 @@ void PartnerSaved();
 bool __cdecl HookMenuSave(int file) {
     bool ok = g_origMenuSave(file);
     if (ok && (!Net().Online() || Net().IsHost())) NoteSavedGame();  // a partner's save is the host's game
-    if (ok && (!Net().Online() || Net().IsHost())) g_saveMark = SaveMark(SlotOfSave((const char*)0xC16DB8));  // ms_SaveFileName
+    if (ok && (!Net().Online() || Net().IsHost())) g_saveMark = SaveMark(SlotOfSave((const char*)game::ResolveKey(0xC16DB8)));  // ms_SaveFileNameJustSaved
     if (ok && Net().Online() && Net().IsHost()) {
         Writer saved(proto::G_HOST_SAVED);
         saved.U32(g_saveMark);
@@ -921,7 +952,12 @@ public:
     const char* Name() const override { return "Progress"; }
 
     void OnInstallHooks() override {
+#ifdef _WIN64
+        mem::RedirectCallIn("?SaveSlot@C_PcSave@@QEAACH@Z", "?GenericSave@CGenericGameStorage@@SA_NH@Z", 0,
+                            &HookMenuSave, &g_origMenuSave, "C_PcSave::SaveSlot -> GenericSave");
+#else
         mem::RedirectCallFn(0x619081, &HookMenuSave, &g_origMenuSave);  // C_PcSave::SaveSlot -> GenericSave
+#endif
         Net().onProfile = [](const std::vector<uint8_t>& blob, uint32_t game) {
             Progress& p = Instance();
             // The profile of another game of the host (it loaded a save of another story) while we play the world it left:
@@ -987,8 +1023,8 @@ public:
         while (!g_hostLoad);
         g_statBased = false;
         g_foreignGame = Net().Online() && !Net().IsHost();
-        g_gameId = GameOfSlot(SlotOfSave((const char*)0xC15FC8));  // CGenericGameStorage::ms_LoadFileName: the save loaded
-        g_saveMark = SaveMark(SlotOfSave((const char*)0xC15FC8));
+        g_gameId = GameOfSlot(SlotOfSave((const char*)game::ResolveKey(0xC15FC8)));  // CGenericGameStorage::ms_LoadFileName: the save loaded
+        g_saveMark = SaveMark(SlotOfSave((const char*)game::ResolveKey(0xC15FC8)));
         g_newGame = false;
         g_gameStartMs = NowMs();
         if (m_resetPending && flow::InHostWorld()) m_reset = true, m_resetPending = false;  // the new game's world
@@ -1019,7 +1055,7 @@ public:
         CPlayerPed* me = FindPlayerPed(0);
         uint64_t now = NowMs();
         // back from wasted or busted: what the restart left goes to the server at once, not up to 30 s later (#164)
-        bool down = PlayerInfos()[0].playerState == 1 || PlayerInfos()[0].playerState == 2;
+        bool down = PlayerInfos()[0].PlayerState() == 1 || PlayerInfos()[0].PlayerState() == 2;
         if (m_wasDown && !down) SaveNow();
         m_wasDown = down;
         if (Net().IsHost() && (g_newGame || now - g_gameStartMs > 5000) && (!g_gameSentOk || g_gameSent != g_gameId)) {
@@ -1112,7 +1148,7 @@ public:
         {
             std::vector<uint8_t> desc((uint8_t*)me->ClothesDesc(), (uint8_t*)me->ClothesDesc() + kClothesSize);
             uint16_t model = me->ModelIndex();
-            uint16_t fight = me->FightingStyle() | Field<uint8_t>(me, 0x72E) << 8;
+            uint16_t fight = me->FightingStyle() | Field<uint8_t>(me, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) << 8;
             bool changed = desc != m_sentLook || model != m_sentModel || fight != m_sentFight;
             if (changed && !m_sentLook.empty()) m_lookChangedMs = now;
             if ((changed && now - m_lookSentMs >= 200) || now - m_lookSentMs > 10000) {
@@ -1133,7 +1169,7 @@ public:
         if (now - m_lastLookMs >= 1000) {
             m_lastLookMs = now;
             StatTick(Net().IsHost() ? flow::InSharedWorld() && !Net().Peers().empty() : hostWorld && m_applied);
-            std::vector<uint8_t> stats((uint8_t*)kStatsBlock, (uint8_t*)kStatsBlock + kStatsSize);
+            std::vector<uint8_t> stats(kStatsSize); game::ReadStatsBlock(stats.data(), stats.size());
             if ((stats != m_sentStats && now - m_statsSentMs > 3000) || now - m_statsSentMs > 10000) {
                 Writer w(proto::G_PLAYER_STATS);
                 w.Bytes(stats.data(), stats.size());
@@ -1146,7 +1182,7 @@ public:
         // remote looks: rebuild the remote ped once per new description (on foot: the rebuild swaps its clump)
         for (auto& [id, l] : g_looks) {
             RemotePlayer* rp = Players::Instance().Get(id);
-            if (rp && rp->ped && l.style) rp->ped->FightingStyle() = l.style, Field<uint8_t>(rp->ped, 0x72E) = l.moves;
+            if (rp && rp->ped && l.style) rp->ped->FightingStyle() = l.style, Field<uint8_t>(rp->ped, GAME_FIELD_OFFSET("CPed", "m_nExtraMeleeComboFlags", 0x72E)) = l.moves;
             if (!rp || !rp->ped || (rp->pedHandle == l.appliedTo && !rp->lookStale) || rp->ped->InVehicle()) continue;
             int model = l.model;
             if (model >= 290 && model <= 299) {  // here it is in whichever slot holds that name
@@ -1175,10 +1211,10 @@ public:
                 // (0x5A834D) with one that builds FindPlayerPed()'s clothes, and each player saw the other in its own (#106,
                 // found 04.11). Skins go another way and showed.
                 int8_t focus = PlayerInFocus();
-                CPlayerPed* slot = PlayerInfo(1)->ped;
-                PlayerInFocus() = 1, PlayerInfo(1)->ped = rp->ped;
+                CPlayerPed* slot = PlayerInfo(1)->Ped();
+                PlayerInFocus() = 1, PlayerInfo(1)->Ped() = rp->ped;
                 RebuildPlayer(rp->ped, true);  // fat/muscle from the description, not from our stats
-                PlayerInFocus() = focus, PlayerInfo(1)->ped = slot;
+                PlayerInFocus() = focus, PlayerInfo(1)->Ped() = slot;
             }
             l.appliedTo = rp->pedHandle;
             rp->lookStale = false;
@@ -1283,6 +1319,13 @@ struct Reg {
 }  // namespace
 
 void SaveProfileNow() { Progress::Instance().SaveNow(); }
+#ifdef COOP_TESTBOT
+bool TestApplyProfile(const std::vector<uint8_t>& blob) {
+    bool own = false, boughtOwn = false;
+    return ApplyProfile(blob, own, boughtOwn);
+}
+std::vector<uint8_t> TestCaptureProfile() { return CaptureProfile(); }
+#endif
 bool ProfileApplied() { return !Net().Online() || Net().IsHost() || flow::PhoneHost() || Progress::Instance().Applied(); }
 
 }  // namespace coop

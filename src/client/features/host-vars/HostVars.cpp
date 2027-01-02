@@ -56,7 +56,7 @@ void Apply() {
     g_hasWaiting = false;
     flow::SetHostStoryOn(true);  // our own story's threads stand still under them
     int held = 0;
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00)) held += flow::HoldsOwnStory(s);  // pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s)) held += flow::HoldsOwnStory(s);  // pActiveScripts
     LOGI("The phone host's story: %d of %zu values taken on, %d threads of our own story stand still", changed,
          g_waiting.size(), held);
     if (!g_told) {
@@ -105,7 +105,12 @@ class HostVars : public Module {
 public:
     const char* Name() const override { return "HostVars"; }
     void OnInstallHooks() override {
+#ifdef _WIN64
+        mem::RedirectCallIn("?GenericSave@CGenericGameStorage@@SA_NH@Z", "?Save@CTheScripts@@SAXXZ", 0, &HookSave,
+                            &g_origSave, "GenericSave -> CTheScripts::Save");
+#else
         mem::RedirectCallFn(0x5D14D5, &HookSave, &g_origSave);  // CGenericGameStorage::GenericSave -> CTheScripts::Save
+#endif
         Net().SetHandler(proto::G_HOST_VARS, &Handle);
     }
     void OnPostProcess() override {

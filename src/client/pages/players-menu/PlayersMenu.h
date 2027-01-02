@@ -17,5 +17,14 @@ bool ClosePlayersMenuStrip();
 void TestGift(uint8_t to, const std::wstring& amount);
 // the window open with that player's voice strip, its volume set (none: below 0)
 void TestVoiceStrip(uint8_t of, int percent);
+#ifdef COOP_TESTBOT
+// tests: perform the same Submit() the Give button calls (true when the gift was accepted and sent)
+bool TestGiveMoney(uint8_t to, const std::wstring& amount);
+bool TestGiveWeapon(uint8_t to, int gun, const std::wstring& amount);
+int TestPlayersGiftTo();
+int TestPlayersVoiceFor();
+int TestPlayersVoicePct();
+std::string TestPlayersNote();
+#endif
 
 }  // namespace coop::ui

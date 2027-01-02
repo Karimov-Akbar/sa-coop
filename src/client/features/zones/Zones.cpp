@@ -41,16 +41,16 @@ struct ZoneBytes {
 
 int Count() { return std::clamp<int>(Ref<int16_t>(kZoneInfoCount), 0, kMaxZones); }
 ZoneBytes ReadZone(int i) {
-    auto z = (const uint8_t*)(kZoneInfos + (uintptr_t)i * 0x11);
+    auto z = (const uint8_t*)(game::ResolveKey(kZoneInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CZoneInfo", 0x11));
     ZoneBytes r;
-    memcpy(r.b, z, 10);
-    memcpy(r.b + 10, z + 0x0B, 6);
+    memcpy(r.b, z, GAME_FIELD_OFFSET("CZoneInfo", "DealerStrength", 0x0A));
+    memcpy(r.b + 10, z + GAME_FIELD_OFFSET("CZoneInfo", "RadarRed", 0x0B), 6);
     return r;
 }
 void WriteZone(int i, const ZoneBytes& r) {
-    auto z = (uint8_t*)(kZoneInfos + (uintptr_t)i * 0x11);
+    auto z = (uint8_t*)(game::ResolveKey(kZoneInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CZoneInfo", 0x11));
     memcpy(z, r.b, 10);
-    memcpy(z + 0x0B, r.b + 10, 6);
+    memcpy(z + GAME_FIELD_OFFSET("CZoneInfo", "RadarRed", 0x0B), r.b + 10, 6);
 }
 
 // The host's territories over ours. Beside a phone host our world is our own save: ours stay in our saves and come back
@@ -59,7 +59,7 @@ std::map<int, ZoneBytes> g_hostZones;  // partner beside a phone host
 uint32_t g_restarts = 0;
 void TakeHostZone(int i, const ZoneBytes& z) {
     if (overlay::Active()) {
-        overlay::Keep((void*)(kZoneInfos + (uintptr_t)i * 0x11), 0x11);
+        overlay::Keep((void*)(game::ResolveKey(kZoneInfos) + (uintptr_t)i * GAME_CLASS_SIZE("CZoneInfo", 0x11)), 0x11);
         g_hostZones[i] = z;
     }
     WriteZone(i, z);
@@ -150,12 +150,12 @@ bool HostWithin(float range) {
 }
 
 std::string ZoneName(int zone) {  // the district's name as the map shows it (CTheZones navigation zone: its GXT label)
-    for (int i = 0, n = std::min<int>(Ref<int16_t>(0xBA3794), 380); i < n; ++i) {  // TotalNumberOfNavigationZones
-        uintptr_t z = 0xBA3798 + (uintptr_t)i * 0x20;                              // NavigationZoneArray
-        if (Ref<int16_t>(z + 0x1C) != zone) continue;
+    for (int i = 0, n = std::min<int>(Ref<int16_t>(game::ResolveKey(0xBA3794)), 380); i < n; ++i) {  // TotalNumberOfNavigationZones
+        uintptr_t z = game::ResolveKey(0xBA3798) + (uintptr_t)i * GAME_CLASS_SIZE("CZone", 0x20);                              // NavigationZoneArray
+        if (Ref<int16_t>(z + GAME_FIELD_OFFSET("CZone", "ZoneInfoIndex", 0x1C)) != zone) continue;
         char label[9] = {};
-        memcpy(label, (const char*)z + 8, 8);  // m_szTextKey
-        const char* text = CallMethod<0x6A0050, const char*>((void*)0xC1B340, label);  // CText::Get
+        memcpy(label, (const char*)z + GAME_FIELD_OFFSET("CZone", "TextLabel", 0x08), 8);  // m_szTextKey
+        const char* text = CallMethod<0x6A0050, const char*>((void*)game::ResolveKey(0xC1B340), label);  // CText::Get
         if (!text) return std::string();
         std::string s;
         for (const char* c = text; *c; ++c)
@@ -187,8 +187,8 @@ void __cdecl HookStartOffensiveGangWar() {
     if (!WarState()) return;  // not a district to fight for
     g_ownWar = {};
     g_ownWar.owner = Net().MyId();
-    g_ownWar.zone = (int)((Ref<uintptr_t>(0x96AB8C) - kZoneInfos) / 0x11);  // pZoneInfoToFightOver
-    int nav = (int)((Ref<uintptr_t>(0x96AB88) - 0xBA3798) / 0x20);       // pZoneToFightOver
+    g_ownWar.zone = (int)((Ref<uintptr_t>(0x96AB8C) - game::ResolveKey(kZoneInfos)) / GAME_CLASS_SIZE("CZoneInfo", 0x11));  // pZoneInfoToFightOver
+    int nav = (int)((Ref<uintptr_t>(0x96AB88) - game::ResolveKey(0xBA3798)) / GAME_CLASS_SIZE("CZone", 0x20));       // pZoneToFightOver
     uint8_t gang = (uint8_t)Ref<int32_t>(0x96AB84);
     SendTurf(TURF_START, g_ownWar.zone, [&](Writer& w) { w.U16((uint16_t)nav), w.U8(gang); });
     LOGI("Our gang war for zone %d (gang %u) starts here", g_ownWar.zone, gang);
@@ -332,7 +332,8 @@ void SendGangWar() {
     if (war == g_sentWar && flags == g_sentFlags && !(war && NowMs() - g_sentWarAt > 3000)) return;
     g_sentWar = war, g_sentFlags = flags, g_sentWarAt = NowMs();
     uintptr_t info = Ref<uintptr_t>(0x96AB8C);  // CGangWars::pZoneInfoToFightOver
-    int zone = war && info >= kZoneInfos && info < kZoneInfos + (uintptr_t)Count() * 0x11 ? (int)((info - kZoneInfos) / 0x11) : 0xFFFF;
+    uintptr_t infos = game::ResolveKey(kZoneInfos);
+    int zone = war && info >= infos && info < infos + (uintptr_t)Count() * GAME_CLASS_SIZE("CZoneInfo", 0x11) ? (int)((info - infos) / GAME_CLASS_SIZE("CZoneInfo", 0x11)) : 0xFFFF;
     Writer w(proto::G_GANG_WAR);
     w.U8(war ? 1 : 0);
     w.U8(flags);
@@ -346,10 +347,21 @@ public:
 
     void OnInstallHooks() override {
         // CGangWars::Update: the provocation and the attack countdown start the wars
+#ifdef _WIN64
+        mem::RedirectCallIn("?Update@CGangWars@@SAXXZ", "?StartOffensiveGangWar@CGangWars@@SAXXZ", 0,
+                            &HookStartOffensiveGangWar, &g_origOffensive, "CGangWars::Update -> StartOffensiveGangWar");
+        mem::RedirectCallIn("?ReportCrimeNow@CWanted@@QEAAXW4eCrimeType@@AEBVCVector@@_N@Z",
+                            "?GangWarFightingGoingOn@CGangWars@@SA_NXZ", 0, &WarFought0, &g_origWar[0],
+                            "ReportCrimeNow -> GangWarFightingGoingOn (1)");
+        mem::RedirectCallIn("?ReportCrimeNow@CWanted@@QEAAXW4eCrimeType@@AEBVCVector@@_N@Z",
+                            "?GangWarFightingGoingOn@CGangWars@@SA_NXZ", 0, &WarFought1, &g_origWar[1],
+                            "ReportCrimeNow -> GangWarFightingGoingOn (2)");
+#else
         mem::RedirectCallFn(0x4466DC, &HookStartOffensiveGangWar, &g_origOffensive);
         mem::RedirectCallFn(0x446E46, &HookStartDefensiveGangWar, &g_origDefensive);
         mem::RedirectCallFn(0x562167, &WarFought0, &g_origWar[0]);  // CWanted::ReportCrimeNow, twice
         mem::RedirectCallFn(0x56218E, &WarFought1, &g_origWar[1]);
+#endif
         Net().SetHandler(proto::G_GANG_WAR, &HandleGangWar);
         Net().SetHandler(proto::G_TURF_WAR, &HandleTurf);
         Net().SetHandler(proto::G_ZONE, [](uint8_t from, Reader& r) {

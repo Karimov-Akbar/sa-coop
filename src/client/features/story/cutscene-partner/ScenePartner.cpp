@@ -29,7 +29,7 @@ using game::script::Cmd;
 
 constexpr uintptr_t kCutsceneObjects = 0xBC3F18, kNumCutsceneObjects = 0xBC3FE4;  // CCutsceneMgr::ms_pCutsceneObjects
 constexpr uintptr_t kCutsceneName = 0xBC3F0C;                                         // CCutsceneMgr::ms_cutsceneName
-constexpr uintptr_t kCameraMatrix = addr::TheCamera + 0x14;                         // CPlaceable::m_matrix
+inline uintptr_t kCameraMatrix() { return addr::TheCamera + GAME_FIELD_OFFSET("CPlaceable", "m_pMat", 0x14); }                                      // CPlaceable::m_matrix
 constexpr uintptr_t kCurrArea = 0xB72914;                                             // CGame::currArea
 constexpr int kCigarette = 1485;                                                      // CJ_CIGGY
 constexpr int8_t kAttractorSeat = 1, kAttractorStep = 9;                              // C2dEffectPedAttractor types
@@ -106,15 +106,15 @@ constexpr uintptr_t kIkChainMan = 0xC15448;  // g_ikChainMan
 void LookAt(CPed* ped, const CVector& at) {   // IKChainManager_c::LookAt: head and upper body to a world point
     static const char kPurpose[] = "coop partner";
     CVector p = at;
-    CallMethod<0x618970, void>((void*)kIkChainMan, kPurpose, ped, (CEntity*)nullptr, 1500, -1, &p, true, 0.2f, 500, 3, true);
+    CallMethod<0x618970, void>((void*)game::ResolveKey(kIkChainMan), kPurpose, ped, (CEntity*)nullptr, 1500, -1, &p, true, 0.2f, 500, 3, true);
 }
 void StopLooking(CPed* ped) {
-    if (CallMethod<0x6181A0, bool>((void*)kIkChainMan, ped)) CallMethod<0x618280, void>((void*)kIkChainMan, ped, 400u);  // IsLooking, AbortLookAt
+    if (CallMethod<0x6181A0, bool>((void*)game::ResolveKey(kIkChainMan), ped)) CallMethod<0x618280, void>((void*)game::ResolveKey(kIkChainMan), ped, 400u);  // IsLooking, AbortLookAt
 }
 enum Face { FACE_CURIOUS = 2, FACE_CHEWING = 8 };  // eFacialExpression
 void SetFace(CPed* ped, Face f, int ms) {          // CTaskComplexFacial::SetRequest on the ped's facial task
     void* intel = ped->Intelligence();
-    void* task = intel ? Field<void*>(intel, 0x04 + 0x14 + 3 * 4) : nullptr;  // CTaskManager::m_aSecondaryTasks[FACIAL_COMPLEX]
+    void* task = intel ? Field<void*>(intel, GAME_FIELD_OFFSET("CPedIntelligence", "m_taskManager", 0x04) + GAME_FIELD_OFFSET("CTaskManager", "m_tasksSecondary", 0x14) + 3 * sizeof(void*)) : nullptr;  // CTaskManager::m_aSecondaryTasks[FACIAL_COMPLEX]
     int type = task ? CallVirtual<4, int>(task) : -1;
     if (type == 305) CallMethod<0x691230, void>(task, (int)f, ms, -1, 0);  // TASK_COMPLEX_FACIAL
     LOGD("Cutscene partner: face %d for %d ms%s", (int)f, ms, type == 305 ? "" : Format(" refused (facial task %d)", type).c_str());
@@ -162,7 +162,7 @@ CVector Transform(CEntity* e, const CVector& v, bool point) {  // model space ->
     return point ? r + e->Placement().pos : r;
 }
 
-CEntity* CutsceneObject(int i) { return Ref<CEntity*>(kCutsceneObjects + (uintptr_t)i * 4); }
+CEntity* CutsceneObject(int i) { return reinterpret_cast<CEntity**>(game::ResolveKey(kCutsceneObjects))[i]; }
 int NumCutsceneObjects() { return std::clamp(Ref<int32_t>(kNumCutsceneObjects), 0, 50); }
 // "csplay": model 1, or the model of the skin our player wears, playing CJ's animation (features/skins)
 CEntity* CutsceneCj() {
@@ -189,13 +189,13 @@ struct Visit {
 };
 void* __cdecl VisitAtomic(void* atomic, void* data) {
     auto* v = (Visit*)data;
-    auto* geom = Field<uint8_t*>(atomic, 0x18);  // RpAtomic::geometry
-    auto* frame = Field<void*>(atomic, 0x04);    // RwObject::parent
-    if (!geom || !frame || !(Field<uint8_t>(atomic, 0x02) & 4)) return atomic;  // rpATOMICRENDER
-    int tris = Field<int32_t>(geom, 0x10), verts = Field<int32_t>(geom, 0x14);
-    auto* tr = Field<uint16_t*>(geom, 0x2C);    // RpTriangle: three vertex indices and the material
-    auto* morph = Field<uint8_t*>(geom, 0x5C);  // RpMorphTarget[0]
-    auto* vx = morph ? Field<CVector*>(morph, 0x14) : nullptr;
+    auto* geom = Field<uint8_t*>(atomic, GAME_FIELD_OFFSET("RpAtomic", "geometry", 0x18));  // RpAtomic::geometry
+    auto* frame = Field<void*>(atomic, GAME_FIELD_OFFSET("RwObject", "parent", 0x04));    // RwObject::parent
+    if (!geom || !frame || !(Field<uint8_t>(atomic, GAME_FIELD_OFFSET("RwObject", "flags", 0x02)) & 4)) return atomic;  // rpATOMICRENDER
+    int tris = Field<int32_t>(geom, GAME_FIELD_OFFSET("RpGeometry", "numTriangles", 0x10)), verts = Field<int32_t>(geom, GAME_FIELD_OFFSET("RpGeometry", "numVertices", 0x14));
+    auto* tr = Field<uint16_t*>(geom, GAME_FIELD_OFFSET("RpGeometry", "triangles", 0x2C));    // RpTriangle: three vertex indices and the material
+    auto* morph = Field<uint8_t*>(geom, GAME_FIELD_OFFSET("RpGeometry", "morphTarget", 0x5C));  // RpMorphTarget[0]
+    auto* vx = morph ? Field<CVector*>(morph, GAME_FIELD_OFFSET("RpMorphTarget", "verts", 0x14)) : nullptr;
     auto* m = Call<0x7F0990, CMatrix*>(frame);  // RwFrameGetLTM
     if (!tr || !vx || !m || tris <= 0 || verts <= 0) return atomic;
     for (int k = 0; k < tris; ++k) {
@@ -231,9 +231,9 @@ void Extend(const CVector& a, const CVector& b, const CVector& c, void* user) {
 }
 bool IsCar(CEntity* e, Bounds& b) {
     void* mi = ModelInfoOf(e->ModelIndex());
-    auto* col = mi ? Field<uint8_t*>(mi, 0x14) : nullptr;  // CColModel: its box first
+    auto* col = mi ? Field<uint8_t*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pColModel", 0x14)) : nullptr;  // CColModel: its box first
     if (!col || IsPerson(e)) return false;
-    CVector lo = Field<CVector>(col, 0x00), hi = Field<CVector>(col, 0x0C);
+    CVector lo = Field<CVector>(col, GAME_FIELD_OFFSET("CBox", "m_vecMin", 0x00)), hi = Field<CVector>(col, GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C));
     if (std::max(hi.x - lo.x, hi.y - lo.y) < 4.0f) return false;
     ForEachTriangle(e, &Extend, &b);
     CVector p = e->GetPosition();
@@ -367,14 +367,14 @@ void BuildGrid(const CVector& cj, float floor) {
     for (int i = 0; i < owned; ++i) own[i] = CutsceneObject(i);
     for (int i = 0; i < n; ++i) {
         CEntity* e = ents[i];
-        if (!(e->Flags() & 0x80) || Field<uint8_t>(e, 0x34)) continue;  // not drawn, or the LOD of others
+        if (!(e->Flags() & 0x80) || Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "numLodChildren", 0x34))) continue;  // not drawn, or the LOD of others
         if (std::find(own, own + owned, e) != own + owned) continue;
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;     // another interior
         void* mi = ModelInfoOf(e->ModelIndex());
-        void* col = mi ? Field<void*>(mi, 0x14) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
+        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pColModel", 0x14)) : nullptr;  // its bounds: CBaseModelInfo::m_pColModel
         if (col) {
-            CVector centre = Transform(e, Field<CVector>(col, 0x18), true);
-            if ((centre - cj).Length2D() - Field<float>(col, 0x24) > 17.0f) continue;
+            CVector centre = Transform(e, Field<CVector>(col, GAME_FIELD_OFFSET("CColModel", "m_sphereBound", 0x18) + GAME_FIELD_OFFSET("CSphere", "m_vecCentre", 0x00)), true);
+            if ((centre - cj).Length2D() - Field<float>(col, GAME_FIELD_OFFSET("CColModel", "m_sphereBound", 0x18) + GAME_FIELD_OFFSET("CSphere", "m_fRadius", 0x0C)) > 17.0f) continue;
         } else if ((e->GetPosition() - cj).Length2D() > 30.0f) {
             continue;
         }
@@ -489,7 +489,7 @@ bool ProjectSkeleton(CEntity* e, Body& b) {
     if (!clump || clump[0] != 2) return false;  // not an RpClump (props are atomics)
     void* hier = Call<0x734A40, void*>(clump);  // GetAnimHierarchyFromSkinClump
     if (!hier) return false;
-    int n = Field<int32_t>(hier, 0x04);         // numNodes
+    int n = Field<int32_t>(hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "numNodes", 0x04));         // numNodes
     auto* m = Call<0x7C5120, uint8_t*>(hier);   // RpHAnimHierarchyGetMatrixArray: world matrices
     if (!m || n <= 0 || n > 128) return false;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, depth = 1e9f;
@@ -526,6 +526,15 @@ struct Actor {  // another person of the scene near CJ
 // CCam::Process_FlyBy 0x5B25F0 does) and the people walk their animations' root tracks, so both are known up to the
 // next cut: the spot must suit the whole shot, not only its first frame (cameras pan, people walk about).
 constexpr uintptr_t kPathFov = 0xB6F988, kPathRoll = 0xB6F98C, kPathPos = 0xB6F990, kPathTarget = 0xB6F994;
+const float* PathSpline(int idx) {
+#ifdef _WIN64
+    uintptr_t at = addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_arrPathArray", 0x960) + (uintptr_t)idx * GAME_CLASS_SIZE("CCamPathSplines", 4);
+    return Ref<const float*>(at);
+#else
+    static const uintptr_t legacy[4] = {kPathFov, kPathRoll, kPathPos, kPathTarget};
+    return Ref<const float*>(legacy[idx]);
+#endif
+}
 constexpr uintptr_t kClumpOffset = 0xB5F878;  // RpAnimBlend plugin offset: the CAnimBlendClumpData of a clump
 constexpr uint16_t kModeFlyBy = 17;
 constexpr float kCutKeys = 32.0f;  // keys closer than this (ms) are a cut: the camera jumps over them (0x8D0F80)
@@ -534,7 +543,7 @@ struct Spline {  // n keys of `stride` floats from d[1]: time (s), value(s), in 
     const float* d = nullptr;
     int n = 0, dims = 0, stride = 0;
     bool Load(uintptr_t at, int dimensions) {
-        d = Ref<const float*>(at);
+        d = PathSpline(at == kPathFov ? 0 : at == kPathRoll ? 1 : at == kPathPos ? 2 : 3);
         dims = dimensions;
         stride = 1 + dims * 3;
         n = d ? (int)d[0] : 0;
@@ -598,7 +607,7 @@ struct CameraPath {
         roll.At(t, &r);
         // the keys are relative to the camera's copy of the cutscene's offset: the cutscene's own one is lifted by
         // 1 m once the scene is set up (CCutsceneMgr::SetupCutsceneToStart)
-        CVector o = Ref<CVector>(addr::TheCamera + 0x884);  // CCamera::m_vecCutSceneOffset
+        CVector o = Ref<CVector>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_vecCutSceneOffset", 0x884));  // CCamera::m_vecCutSceneOffset
         v.pos = o + CVector{p[0], p[1], p[2]};
         v.fwd = (CVector{q[0], q[1], q[2]} - CVector{p[0], p[1], p[2]}).Normalized();
         float a = r * 0.0174533f + 1.5707963f;  // the roll tilts the up vector
@@ -634,18 +643,20 @@ bool TrackOf(CEntity* e, Track& tr) {
     auto* clump = e ? (uint8_t*)e->RwObject() : nullptr;
     if (!clump || clump[0] != 2) return false;
     auto* data = Ref<uint8_t*>((uintptr_t)clump + Ref<uint32_t>(kClumpOffset));  // CAnimBlendClumpData
-    auto* link = data ? Field<uint8_t*>(data, 0x00) : nullptr;                    // the first association's link (+4)
-    auto* hier = link ? Field<uint8_t*>(link - 4, 0x14) : nullptr;                 // CAnimBlendAssociation::m_BlendHier
-    auto* seqs = hier ? Field<uint8_t*>(hier, 0x04) : nullptr;
-    if (!seqs || !Field<uint16_t>(hier, 0x08) || !(Field<uint16_t>(seqs, 0x04) & 2)) return false;  // the root moves
+    auto* link = data ? Field<uint8_t*>(data, GAME_FIELD_OFFSET("CAnimBlendClumpData", "m_list", 0x00)) : nullptr;  // the first association's link
+    const int listOffset = GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_list", 0x04);
+    auto* assoc = link ? link - listOffset : nullptr;
+    auto* hier = assoc ? Field<uint8_t*>(assoc, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_pAnimBlendHierarchy", 0x14)) : nullptr;
+    auto* seqs = hier ? Field<uint8_t*>(hier, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_pSequences", 0x04)) : nullptr;
+    if (!seqs || !Field<uint16_t>(hier, GAME_FIELD_OFFSET("CAnimBlendHierarchy", "m_NumSequences", 0x08)) || !(Field<uint16_t>(seqs, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 2)) return false;  // the root moves
     tr.seq = seqs;
-    tr.time = Field<float>(link - 4, 0x20);  // m_CurrentTime
+    tr.time = Field<float>(assoc, GAME_FIELD_OFFSET("CAnimBlendAssociation", "m_fCurrentTime", 0x20));  // m_CurrentTime
     return true;
 }
 CVector RootAt(const uint8_t* seq, float t) {  // the root's translation at t (s); key frames hold time steps
-    int frames = Field<uint16_t>(seq, 0x06);
-    auto* f = Field<const uint8_t*>(seq, 0x08);
-    bool packed = (Field<uint16_t>(seq, 0x04) & 4) != 0;
+    int frames = Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06));
+    auto* f = Field<const uint8_t*>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08));
+    bool packed = (Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 4) != 0;
     CVector prev{};
     float at = 0, prevAt = 0;
     for (int i = 0; f && i < frames; ++i) {
@@ -675,9 +686,9 @@ CVector FeetLater(const Track& tr, const CVector& feet, float dt) {
 // wherever he looked: 37 s in his face in a talk of INTRO1A, 64 of 343 s in front of him in five scenes (05.11). The root's
 // rotation takes x to where he faces: over 883 stretches of all the cutscenes it goes the way he walks (0.9 on average).
 CVector FacingAt(const uint8_t* seq, float t) {
-    int frames = Field<uint16_t>(seq, 0x06);
-    auto* f = Field<const uint8_t*>(seq, 0x08);
-    bool packed = (Field<uint16_t>(seq, 0x04) & 4) != 0;
+    int frames = Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06));
+    auto* f = Field<const uint8_t*>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08));
+    bool packed = (Field<uint16_t>(seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 4) != 0;
     float x = 0, y = 0, z = 0, w = 1, at = 0;
     for (int i = 0; f && i < frames; ++i) {
         if (packed) {  // KeyFrameTransCompressed: rotation (1/4096), step (1/60 s)
@@ -785,7 +796,7 @@ bool Shown(const Scene& sc, const Body& b) { return OnScreen(sc, b) && b.x > 0 &
 // the camera being drawn on its spline: false if the spline does not give it, its clock or its keys are not what they seem
 bool CameraNow(const Scene& sc, CameraPath& path, float& now, float& fovNow, View& cur) {
     if (cam::Mode() != kModeFlyBy || !path.Load()) return false;
-    now = Ref<float>(cam::Active() + 0x90);  // CCam::m_fTimeElapsedFloat: the spline's clock (ms)
+    now = Ref<float>(cam::Active() + GAME_FIELD_OFFSET("CCam", "m_fTimeElapsedFloat", 0x90));  // CCam::m_fTimeElapsedFloat: the spline's clock (ms)
     path.At(now, cur, fovNow);
     if ((cur.pos - sc.cam).Length() > 0.5f || cur.fwd.Dot(sc.camFwd) < 0.99f || !Calibrate(cur)) {
         LOGD("Cutscene camera off its spline (%.2f m, %.3f): the shot is judged by its first frame", (cur.pos - sc.cam).Length(),
@@ -1116,17 +1127,17 @@ void OfferAttractors(const Scene& sc, Best& best) {
         CEntity* e = ents[i];
         void* mi = ModelInfoOf(e->ModelIndex());
         if (!mi) continue;
-        int count = Field<uint8_t>(mi, 0x0D);  // m_nNum2dEffects
+        int count = Field<uint8_t>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_num2dEffects", 0x0D));  // m_nNum2dEffects
         for (int k = 0; k < count; ++k) {
             auto* fx = CallMethod<0x4C4C70, uint8_t*>(mi, k);  // CBaseModelInfo::Get2dEffect
-            if (!fx || fx[0x0C] != 3) continue;                  // ped attractor
-            int8_t type = (int8_t)fx[0x34];
+            if (!fx || Field<int32_t>(fx, GAME_FIELD_OFFSET("C2dEffect", "m_type", 0x0C)) != 3) continue;  // ped attractor
+            int8_t type = (int8_t)Field<uint8_t>(fx, GAME_FIELD_OFFSET("C2dEffect", "attr", 0x10) + GAME_FIELD_OFFSET("CPedQueueAttr", "m_type", 0x24));
             if (type >= 0 && type < 16) ++g_attractors[type];
             if (type != kAttractorSeat && type != kAttractorStep) continue;
             Spot s;
             s.pose = type == kAttractorSeat ? POSE_SIT : POSE_STEP;
             s.ground = Transform(e, *(CVector*)fx, true);
-            s.heading = HeadingOf(Flat(Transform(e, *(CVector*)(fx + 0x1C), false)));  // m_vecUseDir, as the engine seats peds
+            s.heading = HeadingOf(Flat(Transform(e, *(CVector*)(fx + GAME_FIELD_OFFSET("C2dEffect", "attr", 0x10) + GAME_FIELD_OFFSET("CPedQueueAttr", "m_useDir", 0x0C)), false)));  // m_vecUseDir, as the engine seats peds
             float z;
             if (!Floor(s.ground.x, s.ground.y, s.ground.z + 0.3f, z) || std::fabs(z - sc.floor) > 0.6f) continue;
             s.ground.z = z;
@@ -1439,7 +1450,7 @@ bool BoneAt(CEntity* e, int bone, CVector& out) {
 bool HasBody(CEntity* e) {
     auto* rw = (uint8_t*)e->RwObject();
     void* hier = rw && rw[0] == 2 ? Call<0x734A40, void*>(rw) : nullptr;  // GetAnimHierarchyFromSkinClump
-    return hier && Field<int32_t>(hier, 4) >= 20;                         // RpHAnimHierarchy::numNodes
+    return hier && Field<int32_t>(hier, GAME_FIELD_OFFSET("RpHAnimHierarchy", "numNodes", 0x04)) >= 20;                         // RpHAnimHierarchy::numNodes
 }
 
 // One of the scene's people's hips, else its root. The skeleton is updated only while it is drawn: one not drawn since
@@ -1457,8 +1468,8 @@ int VehicleOf(CEntity* e) {
     int model = e->ModelIndex();
     if (model >= 400 && model <= 611) return model;
     for (int i = 0; i < std::clamp(Ref<int32_t>(0xBC3FE8), 0, 50); ++i) {  // CCutsceneMgr::ms_numLoadObjectNames
-        if (Ref<int32_t>(0xBC31C0 + i * 4) != model) continue;             // ms_iModelIndex
-        const char* name = (const char*)(0xBC38C8 + i * 32);               // ms_cLoadObjectName
+        if (Ref<int32_t>(game::ResolveKey(0xBC31C0) + i * 4) != model) continue;             // ms_iModelIndex
+        const char* name = reinterpret_cast<const char*>(game::ResolveKey(0xBC38C8) + i * 32);  // ms_cLoadObjectName
         if (_strnicmp(name, "cs", 2) != 0) return -1;
         std::string n(name + 2, strnlen(name + 2, 29));
         for (size_t len = n.size(); len >= 4; --len) {
@@ -1479,12 +1490,12 @@ int SeatsOf(int vehicle) {
     if (vehicle < 0) return 0;
     if (auto it = known.find(vehicle); it != known.end()) return it->second;
     void* mi = ModelInfoOf(vehicle);
-    int type = mi ? Field<int32_t>(mi, 0x3C) : -1;  // m_nVehicleType: 0 car, 1 monster truck (bikes, boats, aircraft: no)
+    int type = mi ? Field<int32_t>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_vehicleType", 0x3C)) : -1;  // m_nVehicleType: 0 car, 1 monster truck (bikes, boats, aircraft: no)
     if (type != 0 && type != 1) return known[vehicle] = 0;
     bool had = IsModelLoaded(vehicle);
     if (!had) RequestModel(vehicle, 2 | 0x10), LoadAllRequestedModels(true);  // GAME_REQUIRED | PRIORITY_REQUEST
     if (!IsModelLoaded(vehicle)) return 0;  // the next shot tries again
-    int seats = Field<uint8_t>(mi, 0x4C) ? 1 + Call<0x4C89B0, int>(vehicle) : 0;  // m_nNumDoors (none: seat dummies are read)
+    int seats = Field<uint8_t>(mi, GAME_FIELD_OFFSET("CVehicleModelInfo", "m_numDoors", 0x4C)) ? 1 + Call<0x4C89B0, int>(vehicle) : 0;  // m_nNumDoors (none: seat dummies are read)
     if (!had) MarkModelNotNeeded(vehicle);
     return known[vehicle] = seats;
 }
@@ -1670,9 +1681,9 @@ const std::vector<CVector>& PathOf(const Track& tr) {
     if (g_path.seq == tr.seq) return g_path.at;
     g_path.seq = tr.seq;
     g_path.at.clear();
-    int frames = Field<uint16_t>(tr.seq, 0x06);
-    auto* f = Field<const uint8_t*>(tr.seq, 0x08);
-    bool packed = (Field<uint16_t>(tr.seq, 0x04) & 4) != 0;
+    int frames = Field<uint16_t>(tr.seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_iNumKeyFrames", 0x06));
+    auto* f = Field<const uint8_t*>(tr.seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_pKeyFrames", 0x08));
+    bool packed = (Field<uint16_t>(tr.seq, GAME_FIELD_OFFSET("CAnimBlendSequence", "m_bitsFlag", 0x04)) & 4) != 0;
     CVector prev{};
     float at = 0, prevAt = 0;
     for (int i = 0; f && i < frames; ++i) {
@@ -2261,7 +2272,7 @@ Spot Choose(const Scene& sc) {
 
 bool BuildScene(Scene& sc) {
     CEntity* cj = CutsceneCj();
-    CMatrix* cam = Ref<CMatrix*>(kCameraMatrix);
+    CMatrix* cam = Ref<CMatrix*>(kCameraMatrix());
     if (!cj || !cj->Matrix() || !cam) return false;
     sc.cj = cj->GetPosition();
     sc.who = cj;
@@ -2531,7 +2542,7 @@ const char* AnimNow(const Held& h, const Act* a) { return a->anim ? a->anim : h.
 // cutscene's clock), a nod when a line ends, the head to the people of the scene, a stick of gum.
 void Live(CPed* ped, Held& h, const Act* a) {
     uint64_t now = NowMs();
-    float clock = cam::Mode() == kModeFlyBy ? Ref<float>(cam::Active() + 0x90) : -1.0f;
+    float clock = cam::Mode() == kModeFlyBy ? Ref<float>(cam::Active() + GAME_FIELD_OFFSET("CCam", "m_fTimeElapsedFloat", 0x90)) : -1.0f;
     bool talking = h.lastTalker && g_talk.count(h.lastTalker) && g_talk[h.lastTalker].activity > kTalking;
     bool settled = h.loopClock >= 0 && clock > h.loopClock + 1500.0f;
     if (h.wasTalking && !talking && h.stage == 2 && settled && Mix(h.seed, ++h.turns) % 100 < 40)  // the line listened to ends
@@ -2578,7 +2589,7 @@ void Live(CPed* ped, Held& h, const Act* a) {
         if (h.lookOn) StopLooking(ped), h.lookOn = false;
     } else if (now - h.lookedAt > 200) {  // it follows the head as it moves
         LookAt(ped, g_talk[target].head);
-        if (!h.lookOn) LOGD("Cutscene partner: look-at %s", CallMethod<0x6181A0, bool>((void*)kIkChainMan, ped) ? "on" : "refused");
+        if (!h.lookOn) LOGD("Cutscene partner: look-at %s", CallMethod<0x6181A0, bool>((void*)game::ResolveKey(kIkChainMan), ped) ? "on" : "refused");
         h.lookedAt = now, h.lookOn = true;
     }
     if (clock >= 0) {  // gum now and then: in a third of every 15 s
@@ -2635,7 +2646,7 @@ void Analyse() {
     Scene sc;
     g_live = BuildScene(sc);
     if (!g_live || !ViewIsCurrent(sc)) return;
-    const char* name = (const char*)kCutsceneName;
+    const char* name = (const char*)game::ResolveKey(kCutsceneName);
     if (strncmp(name, g_cutscene, 8) != 0) {  // another cutscene: its own look for the partner
         strncpy(g_cutscene, name, 8);
         g_seed = 2166136261u;
@@ -2651,7 +2662,7 @@ void Analyse() {
     if (!g_haveSpot && TrackOf(CutsceneCj(), cjTrack) && cjTrack.time < 0.2f &&
         (RootAt(cjTrack.seq, cjTrack.time + 0.2f) - RootAt(cjTrack.seq, cjTrack.time)).Length() > 1.0f)
         return;
-    float clock = Ref<float>(cam::Active() + 0x90);
+    float clock = Ref<float>(cam::Active() + GAME_FIELD_OFFSET("CCam", "m_fTimeElapsedFloat", 0x90));
     if (g_check.armed && clock >= g_check.at) {
         g_check.armed = false;
         LOGD("Cutscene %s: CJ's root track said %.2f,%.2f, CJ is at %.2f,%.2f (%.2f m off)", g_cutscene, g_check.cj.x,
@@ -2732,7 +2743,7 @@ void Follow() {
     UpdateTalk();
     g_live = CutsceneCj() != nullptr;
     if (!g_live || cam::Mode() != kModeFlyBy) return;
-    float clock = Ref<float>(cam::Active() + 0x90);
+    float clock = Ref<float>(cam::Active() + GAME_FIELD_OFFSET("CCam", "m_fTimeElapsedFloat", 0x90));
     bool due = false;
     for (; !g_follow.empty() && g_follow.front().at <= clock + 30.0f; g_follow.pop_front()) g_spot = g_follow.front().spot, due = true;
     if (!due) return;
@@ -2744,7 +2755,7 @@ void Follow() {
 // Before the first drawn frame (Analyse needs one) and the host's word (the partner's game): where the scene's way has him,
 // from the frame the scene starts. He came in a moment after the picture, in plain view (06.11).
 bool EarlySpot(Spot& out) {
-    const char* name = (const char*)kCutsceneName;
+    const char* name = (const char*)game::ResolveKey(kCutsceneName);
     const Places* own = PlacesOf(name);
     if ((own && (own->hidden || !own->spots.empty())) || !MocapWalkCount() || MocapCount() < 2) return false;
     const Way* way = WayOf(name);
@@ -2767,7 +2778,7 @@ int ShotNumber() { return g_shot; }
 
 float ShotLeftMs() {
     if (!g_live || g_ahead.empty() || cam::Mode() != kModeFlyBy) return -1;
-    return g_shotFrom - Ref<float>(cam::Active() + 0x90);
+    return g_shotFrom - Ref<float>(cam::Active() + GAME_FIELD_OFFSET("CCam", "m_fTimeElapsedFloat", 0x90));
 }
 
 const char* Describe(const Spot& s) {
@@ -2789,7 +2800,7 @@ const SceneAct kSceneActs[] = {
     {"W2_ALT", 0.0f, 1e6f, "COP_AMBIENT", "Coplook_loop", true},  // CJ and Woozie at the game: he watches, his arms crossed
 };
 const SceneAct* SceneActAt(float t) {
-    const char* name = (const char*)kCutsceneName;
+    const char* name = (const char*)game::ResolveKey(kCutsceneName);
     for (const SceneAct& a : kSceneActs)
         if (!strncmp(name, a.scene, 8) && t >= a.from && t < a.to) return &a;
     return nullptr;
@@ -2841,7 +2852,7 @@ void HoldMoving(CPed* ped, Held& h, const Spot& s, bool start, CEntity* cj, cons
     ped->CurrentRotation() = ped->AimingRotation() = h.heading;
     ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
     ped->Flags() |= 0x80;
-    Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+    Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // lit like CJ
     // the small steps until the eased heading has got there
     int turning = moving ? 0 : w.turning ? w.turning : std::fabs(std::remainder(w.heading - h.heading, 6.2831853f)) > 0.1f ? h.turning : 0;
     if (moving || turning || (act && !BlockReady(act->block))) act = nullptr;
@@ -2893,10 +2904,10 @@ void HoldWalk(CPed* ped, Held& h, const Spot& s, bool start) {
 void HoldWay(CPed* ped, Held& h, const Spot& s, bool start) {
     CEntity* cj = CutsceneCj();
     Track tr;
-    const Way* way = WayOf((const char*)kCutsceneName, s.rank);
+    const Way* way = WayOf((const char*)game::ResolveKey(kCutsceneName), s.rank);
     CVector aside{};
     if (!way && s.rank) {  // none of its own: the first one's, a step off
-        way = WayOf((const char*)kCutsceneName);
+        way = WayOf((const char*)game::ResolveKey(kCutsceneName));
         if (way) aside = CVector{std::cos(way->front().heading), std::sin(way->front().heading), 0.0f} * (s.rank == 1 ? 0.9f : -0.9f);
     }
     Walker w;
@@ -2931,7 +2942,7 @@ void HoldInCar(CPed* ped, Held& h, const Spot& s, bool start) {
     ped->CurrentRotation() = ped->AimingRotation() = HeadingOf(m->forward * facing);
     ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
     ped->Flags() |= 0x80;
-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+    if (CEntity* cj = CutsceneCj()) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // lit like CJ
     if (h.stage < 2) {
         Cmd(0x0605).I(h.handle).S("CAR_sitp").S("PED").F(4.0f).I(1).I(0).I(0).I(0).I(-1).Run();  // TASK_PLAY_ANIM, looped
         h.stage = 2, h.checkedAt = NowMs();
@@ -2994,7 +3005,7 @@ bool Going(CPed* ped, Held& h, float clock) {
     ped->CurrentRotation() = ped->AimingRotation() = h.heading;
     ped->PedFlags() = (ped->PedFlags() | 0x3u) & ~0x200u;  // bIsStanding, bWasStanding, not bIsInTheAir
     ped->Flags() |= 0x80;
-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // lit like CJ
+    if (CEntity* cj = CutsceneCj()) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // lit like CJ
     if (now - h.speedAt > 100) {  // the steps as fast as he goes
         h.speedAt = now;
         Cmd(0x0393).I(h.handle).S(h.walk).F(std::clamp(kGoPace / h.walkSpeed, 0.6f, 1.8f)).Run();  // SET_CHAR_ANIM_SPEED
@@ -3034,7 +3045,7 @@ Spot ForRank(Spot s, int rank) {
 void Hold(CPed* ped, const Spot& s) {
     Held& h = g_held[ped];
     int handle = GetPedRef(ped);
-    if (h.lit < 0) h.lit = Field<float>(ped, 0x12C);  // the scene lights it like CJ: its own comes back at the end
+    if (h.lit < 0) h.lit = Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // the scene lights it like CJ: its own comes back at the end
     // Empty hands in a scene: he stood by CJ with the chainsaw he had out when INTRO1A began (05.11). A player's ped only
     // picks the slot by the command and takes it in its own control, which a scene holds: set at once too. Each frame: the
     // copy gets the gun again from its owner's state until the owner's game has started the scene as well. After the scene
@@ -3055,7 +3066,7 @@ void Hold(CPed* ped, const Spot& s) {
     if (s.pose == POSE_WALK && clips) return HoldWalk(ped, h, s, newAct);
     if (s.pose == POSE_WAY && clips) return HoldWay(ped, h, s, newAct);
     if (s.pose == POSE_CAR) return HoldInCar(ped, h, s, newAct || moved);
-    float clock = cam::Mode() == kModeFlyBy ? Ref<float>(cam::Active() + 0x90) : -1.0f;
+    float clock = cam::Mode() == kModeFlyBy ? Ref<float>(cam::Active() + GAME_FIELD_OFFSET("CCam", "m_fTimeElapsedFloat", 0x90)) : -1.0f;
     bool fromFoot = h.going || h.spot.pose == POSE_STAND || h.spot.pose == POSE_LEAN;
     if (moved && s.walk && h.placed && fromFoot && clock >= 0.0f && MocapWalkCount() && !ped->InVehicle())
         StartGoing(ped, h, s, clock);
@@ -3101,7 +3112,7 @@ void Hold(CPed* ped, const Spot& s) {
     }
     ped->Flags() |= 0x80;  // bIsVisible: cutscenes hide players
     // lit like CJ: a frozen ped keeps the light of the place it stood before (white at night)
-    if (CEntity* cj = CutsceneCj()) Field<float>(ped, 0x12C) = Field<float>(cj, 0x12C);  // m_fContactSurfaceBrightness
+    if (CEntity* cj = CutsceneCj()) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = Field<float>(cj, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C));  // m_fContactSurfaceBrightness
     if (h.stage == 0) {
         bool ready = BlockReady(a->block);
         if (a->cigarette && !IsModelLoaded(kCigarette)) {
@@ -3145,7 +3156,7 @@ void ReleaseAll() {
             // A ped on foot takes the light of the ground only when it collides with it (CPed::ProcessEntityCollision),
             // one in a car the car's: standing still after "The Green Sabre" (its night scenes, then the move to Angel
             // Pine) the partner kept the scene's dark light, as if indoors, till he got into a car (02.11)
-            if (h.lit >= 0) Field<float>(ped, 0x12C) = h.lit;
+            if (h.lit >= 0) Field<float>(ped, GAME_FIELD_OFFSET("CPhysical", "m_lightingFromCollision", 0x12C)) = h.lit;
             ped->Flags() |= 0x80;
             // his gun back, if the mission left it to him and nothing else came to his hand
             if (h.weapon > 0 && ped == FindPlayerPed(0) && ped->Health() > 0.0f && !ped->InVehicle() && ped->ActiveWeapon().type == 0)
@@ -3235,31 +3246,31 @@ void DumpWorld(const std::string& path) {
         CEntity* e = ents[i];
         if (e->AreaCode() != area && e->AreaCode() != 13) continue;
         void* mi = ModelInfoOf(e->ModelIndex());
-        void* col = mi ? Field<void*>(mi, 0x14) : nullptr;     // CBaseModelInfo::m_pColModel
-        uint8_t* data = col ? Field<uint8_t*>(col, 0x2C) : nullptr;  // CColModel::m_pColData
+        void* col = mi ? Field<void*>(mi, GAME_FIELD_OFFSET("CBaseModelInfo", "m_pColModel", 0x14)) : nullptr;     // CBaseModelInfo::m_pColModel
+        uint8_t* data = col ? Field<uint8_t*>(col, GAME_FIELD_OFFSET("CColModel", "m_pColData", 0x2C)) : nullptr;  // CColModel::m_pColData
         CVector p = e->GetPosition();
-        fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, 0x36) & 7), p.x, p.y, p.z);
-        if ((e->Flags() & 0x80) && !Field<uint8_t>(e, 0x34)) {  // drawn, not a LOD: walls without collision too
+        fprintf(f, "E %d %d %.2f %.2f %.2f\n", e->ModelIndex(), (int)(Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "m_info", 0x36)) & 7), p.x, p.y, p.z);
+        if ((e->Flags() & 0x80) && !Field<uint8_t>(e, GAME_FIELD_OFFSET("CEntity", "numLodChildren", 0x34))) {  // drawn, not a LOD: walls without collision too
             WorldDump d{f, lo, hi, 'R'};
             ForEachTriangle(e, &DumpTriangle, &d);
         }
         if (!data) continue;
-        int spheres = *(uint16_t*)data, boxes = *(uint16_t*)(data + 2), tris = *(uint16_t*)(data + 4);
-        auto* sp = *(uint8_t**)(data + 0x08);
-        auto* bx = *(uint8_t**)(data + 0x0C);
-        auto* vx = *(int16_t**)(data + 0x14);
-        auto* tr = *(uint16_t**)(data + 0x18);
+        int spheres = Field<uint16_t>(data, GAME_FIELD_OFFSET("CCollisionData", "m_nNoOfSpheres", 0x00)), boxes = Field<uint16_t>(data, GAME_FIELD_OFFSET("CCollisionData", "m_nNoOfBoxes", 0x02)), tris = Field<uint16_t>(data, GAME_FIELD_OFFSET("CCollisionData", "m_nNoOfTriangles", 0x04));
+        auto* sp = Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pSphereArray", 0x08));
+        auto* bx = Field<uint8_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pBoxArray", 0x0C));
+        auto* vx = Field<int16_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pTriCompressedVectorArray", 0x14));
+        auto* tr = Field<uint16_t*>(data, GAME_FIELD_OFFSET("CCollisionData", "m_pTriangleArray", 0x18));
         for (int k = 0; sp && k < spheres; ++k) {
-            const uint8_t* s = sp + k * 0x14;
+            const uint8_t* s = sp + k * GAME_CLASS_SIZE("CColSphere", 0x14);
             CVector c = Transform(e, *(const CVector*)s, true);
-            float r = *(const float*)(s + 0x0C);
-            if (c.z + r >= lo && c.z - r <= hi) fprintf(f, "S %.2f %.2f %.2f %.2f %d\n", c.x, c.y, c.z, r, s[0x10]);
+            float r = Field<float>(s, GAME_FIELD_OFFSET("CSphere", "m_fRadius", 0x0C));
+            if (c.z + r >= lo && c.z - r <= hi) fprintf(f, "S %.2f %.2f %.2f %.2f %d\n", c.x, c.y, c.z, r, s[GAME_FIELD_OFFSET("CColSphere", "m_data", 0x10)]);
         }
         for (int k = 0; bx && k < boxes; ++k) {
-            const uint8_t* b = bx + k * 0x1C;
+            const uint8_t* b = bx + k * GAME_CLASS_SIZE("CColBox", 0x1C);
             const CVector& mn = *(const CVector*)b;
-            const CVector& mx = *(const CVector*)(b + 0x0C);
-            fprintf(f, "B %d", b[0x18]);
+            const CVector& mx = *(const CVector*)(b + GAME_FIELD_OFFSET("CBox", "m_vecMax", 0x0C));
+            fprintf(f, "B %d", b[GAME_FIELD_OFFSET("CColBox", "m_data", 0x18)]);
             for (int c = 0; c < 8; ++c) {
                 CVector w = Transform(e, CVector{c & 1 ? mx.x : mn.x, c & 2 ? mx.y : mn.y, c & 4 ? mx.z : mn.z}, true);
                 fprintf(f, " %.2f %.2f %.2f", w.x, w.y, w.z);

@@ -158,6 +158,7 @@ bool WriteEntry(const zip::Entry& e, std::string_view packed, const std::wstring
 // install.bat's work: the ASI loader goes in when the game has none, and a loader the old install.bat hid comes back
 void FixLoader(const std::wstring& dir) {
     game::Check c = game::Inspect(dir);
+    if (c.modern64) return;  // sa_modern: SA-COOP-x64.exe injects coop64.dll, no ASI loader
     if (c.oldOursOverOther) {
         if (DeleteFileW((dir + L"vorbisFile.dll").c_str())) MoveFileW((dir + L"vorbisHooked.dll").c_str(), (dir + L"vorbisFile.dll").c_str());
         LOGI("Update: the player's own ASI loader is back in place");
@@ -351,6 +352,25 @@ void Run(bool verify) {
 void Cancel() { g_cancel = true; }
 
 void HoldAuto() { g_autoHeld = true; }
+
+bool ApplyForTest(const std::wstring& dir, const std::string& url, uint64_t zipSize, const std::string& version,
+                  std::string& error) {
+    std::wstring target = dir;
+    if (!target.empty() && target.back() != L'\\' && target.back() != L'/') target += L'\\';
+    release::Release rel;
+    rel.version = version;
+    rel.zipUrl = url;
+    rel.zipSize = zipSize;
+    g_cancel = false;
+    g_working = false;
+    Change([version](Status& s) { s = Status{}; s.phase = Phase::Working; s.latest = version; });
+    Work(target, rel, true);
+    task::RunPosted();
+    Status s = Get();
+    if (s.phase == Phase::Done) return true;
+    error = WideToUtf8(s.error);
+    return false;
+}
 
 void Tidy() {
     std::vector<std::wstring> dirs{paths::Exe()};

@@ -49,12 +49,12 @@ bool Giftable(int type) {
 void* Info(int type) { return Call<0x743C60, void*>(type, (uint8_t)1); }  // CWeaponInfo::GetWeaponInfo, standard skill
 int SlotOf(int type) {
     void* info = Info(type);
-    int slot = info ? Field<int32_t>(info, 0x14) : -1;  // m_nSlot
+    int slot = info ? Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14)) : -1;  // m_nSlot
     return slot >= 0 && slot < NUM_WEAPON_SLOTS ? slot : -1;
 }
 bool Whole(int type, int ammo) {
     void* info = Info(type);
-    return !info || Field<int32_t>(info, 0) == 0 || ammo <= 1;  // m_nWeaponFire: FIRE_MELEE
+    return !info || Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_eFireType", 0)) == 0 || ammo <= 1;  // m_nWeaponFire: FIRE_MELEE
 }
 
 void Send(uint8_t op, uint8_t to, int type, int ammo) {

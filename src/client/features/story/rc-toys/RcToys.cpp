@@ -55,7 +55,7 @@ const CVector kDoor{-2244.55f, 134.5f, 34.32f};
 constexpr float kNearShop = 300.0f;                      // a partner farther from Zero's shop is brought to its door
 constexpr uint64_t kAgainMs = 8000;                      // a new toy after ours was blown up
 
-CVehicle* Toy() { return PlayerInfos()[0].remoteVehicle; }  // CPlayerInfo::m_pRemoteVehicle
+CVehicle* Toy() { return PlayerInfos()[0].RemoteVehicle(); }  // CPlayerInfo::m_pRemoteVehicle
 
 // The toy given up: REMOVE_RC_BUGGY (CPlayerInfo::BlowUpRCBuggy(false)) only takes it from the player, and a plane left in
 // the air fell and blew up, which the host saw as the partner blowing up ("Supply Lines", 01.11). It goes with it.
@@ -109,14 +109,14 @@ struct DrivingKeys {
         CPlayerPed* p = core::IsPlayerReady() ? FindPlayerPed(0) : nullptr;
         CVehicle* toy = p && g_own.out && !g_own.turret ? Toy() : nullptr;
         if (!toy || p->InVehicle()) return;
-        me = p, flags = Field<uint32_t>(p, 0x46C), vehicle = Field<void*>(p, 0x58C), state = Field<int32_t>(p, 0x530);
-        Field<uint32_t>(p, 0x46C) |= 0x100;  // CPed::bInVehicle
-        Field<void*>(p, 0x58C) = toy;        // CPed::m_pVehicle
-        Field<int32_t>(p, 0x530) = 50;       // CPed::m_nPedState: PEDSTATE_DRIVING
+        me = p, flags = Field<uint32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)), vehicle = Field<void*>(p, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)), state = Field<int32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530));
+        Field<uint32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) |= 0x100;  // CPed::bInVehicle
+        Field<void*>(p, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)) = toy;        // CPed::m_pVehicle
+        Field<int32_t>(p, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530)) = 50;       // CPed::m_nPedState: PEDSTATE_DRIVING
     }
     ~DrivingKeys() {
         if (!me) return;
-        Field<uint32_t>(me, 0x46C) = flags, Field<void*>(me, 0x58C) = vehicle, Field<int32_t>(me, 0x530) = state;
+        Field<uint32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nPedFlags", 0x46C)) = flags, Field<void*>(me, GAME_FIELD_OFFSET("CPed", "m_pMyVehicle", 0x58C)) = vehicle, Field<int32_t>(me, GAME_FIELD_OFFSET("CPed", "m_nPedState", 0x530)) = state;
     }
     DrivingKeys(const DrivingKeys&) = delete;
     DrivingKeys& operator=(const DrivingKeys&) = delete;
@@ -149,7 +149,7 @@ Phase HostPhase() {
     void* s = RunningMission();
     CPlayerPed* me = FindPlayerPed(0);
     if (!s || !me) return {};
-    const char* name = Field<char[8]>(s, 0x08);
+    const char* name = ScriptLabel(s);
     CPhysical* on = me->AttachedTo();
     CVehicle* toy = Toy();
     if (!_strnicmp(name, "zero1", 8) && on && on->IsObject()) {  // its turret: the object out of sight CJ is fixed to
@@ -238,7 +238,7 @@ void GiveTurret(CPlayerPed* me) {
     g_own.stood = me->GetPosition();
     g_own.weapon = me->ActiveWeapon().type;
     void* info = Call<0x743C60, void*>(kGun, (uint8_t)1);  // CWeaponInfo::GetWeaponInfo
-    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, 0x14), 0, NUM_WEAPON_SLOTS - 1) : 7];  // m_nSlot
+    const CWeapon& had = me->Weapons()[info ? std::clamp(Field<int32_t>(info, GAME_FIELD_OFFSET("CWeaponInfo", "m_nWeaponSlot", 0x14)), 0, NUM_WEAPON_SLOTS - 1) : 7];  // m_nSlot
     g_own.heavy = had.type, g_own.heavyAmmo = had.ammoTotal;
     Cmd(0x0382).I(g_own.base).I(0).Run();                // SET_OBJECT_COLLISION
     Cmd(0x0750).I(g_own.base).I(0).Run();                // SET_OBJECT_VISIBLE
@@ -390,7 +390,7 @@ void PartnerUpdate(CPlayerPed* me) {
     // the engine takes it and gives it back to CJ: the sticks flew a toy out of sight while CJ stood frozen on the screen
     // ("я застрял", 31.10).
     if (g_own.out && !g_own.turret && Toy() && !SceneWatched() && !Ref<uint8_t>(0xB5F851) &&
-        Ref<CEntity*>(addr::TheCamera + 0x958) != (CEntity*)Toy() && NowMs() - g_own.cameraMs > 1000) {
+        Ref<CEntity*>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "pTargetEntity", 0x958)) != (CEntity*)Toy() && NowMs() - g_own.cameraMs > 1000) {
         g_own.cameraMs = NowMs();
         CallMethod<0x50C7C0>((void*)addr::TheCamera, (CEntity*)Toy(), 0x12, 1, 1);  // CCamera::TakeControl, MODE_BEHINDCAR as CRemote
         LOGI("Zero's mission: the camera on our toy again");
@@ -456,9 +456,21 @@ public:
     const char* Name() const override { return "RcToys"; }
     void OnInstallHooks() override {
         Net().SetHandler(proto::G_RC, &Handle);
+#ifdef _WIN64
+        mem::RedirectCallInShift<&HookFromKeyboard>("?UpdatePads@CPad@@SAXXZ",
+                                                    "?AffectPadFromKeyBoard@CControllerConfigManager@@QEAAXXZ", 0,
+                                                    &g_origFromKeyboard, "CPad::UpdatePads -> AffectPadFromKeyBoard");
+        mem::RedirectCallInShift<&HookFromMouse>("?UpdatePads@CPad@@SAXXZ",
+                                                "?AffectPadFromMouse@CControllerConfigManager@@QEAAXXZ", 0,
+                                                &g_origFromMouse, "CPad::UpdatePads -> AffectPadFromMouse");
+        mem::RedirectCallInShift<&HookButtonDown>("?PadHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z",
+                                                 "?AffectControllerStateOn_ButtonDown@CControllerConfigManager@@QEAAXHW4eControllerType@@@Z",
+                                                 0, &g_origButtonDown, "PadHandler -> AffectControllerStateOn_ButtonDown");
+#else
         mem::RedirectCallFn(0x541DF5, &HookFromKeyboard, &g_origFromKeyboard);  // CPad::UpdatePads -> AffectPadFromKeyBoard
         mem::RedirectCallFn(0x541DFF, &HookFromMouse, &g_origFromMouse);        // CPad::UpdatePads -> AffectPadFromMouse
         mem::RedirectCallFn(0x744905, &HookButtonDown, &g_origButtonDown);      // a gamepad's button -> AffectControllerStateOn_ButtonDown
+#endif
     }
     void OnPeerJoin(uint8_t) override { g_sent = {}, g_toyTold = 0; }  // the newcomer hears it all again
     // the host gone in the middle of its mission while a dedicated server goes on: its toy or turret goes as with the

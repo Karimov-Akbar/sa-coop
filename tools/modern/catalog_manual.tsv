@@ -1,0 +1,487 @@
+# Hand-written catalog entries: 0xADDRESS<TAB>decorated symbol name<TAB># what the code calls it
+# First batch: the names already passed to mem::Hook/mem::HookFn in the client source, matched against
+# sa_modern v0.5.0 x64 symbols (a name with one candidate symbol only).
+
+0x00405890	?RemoveIplAndIgnore@CIplStore@@SAXH@Z	# CIplStore::RemoveIplAndIgnore
+0x00409D10	?RequestSpecialModel@CStreaming@@SAXHPEBDH@Z	# CStreaming::RequestSpecialModel
+0x00424F80	?PossiblyRemoveVehicle@CCarCtrl@@SAXPEAVCVehicle@@@Z	# CCarCtrl::PossiblyRemoveVehicle
+0x00431F80	?CreateCarForScript@CCarCtrl@@SAPEAVCVehicle@@HVCVector@@E@Z	# CCarCtrl::CreateCarForScript
+0x004341C0	?GenerateRandomCars@CCarCtrl@@SAXXZ	# CCarCtrl::GenerateRandomCars
+0x00437C20	?SteerAICarWithPhysics@CCarCtrl@@SAXPEAVCVehicle@@@Z	# CCarCtrl::SteerAICarWithPhysics
+0x00442060	?RestorePlayerStuffDuringResurrection@CGameLogic@@SAXPEAVCPlayerPed@@VCVector@@M@Z	# CGameLogic::RestorePlayerStuffDuringResurrection
+0x00444530	?TellGangMembersTo@CGangWars@@SAXH@Z	# CGangWars::TellGangMembersTo
+0x00456A70	?PictureTaken@CPickups@@SAXXZ	# CPickups::PictureTaken
+0x00456F20	?GenerateNewOne@CPickups@@SAHVCVector@@IEII_NPEAD@Z	# CPickups::GenerateNewOne
+0x004573D0	?RemovePickUp@CPickups@@SAXH@Z	# CPickups::RemovePickUp
+0x00457410	?Update@CPickup@@QEAA_NPEAVCPlayerPed@@PEAVCVehicle@@H@Z	# CPickup::Update
+0x004600F0	?TriggerPlayback@CReplay@@SAXEMMM_N@Z	# CReplay::TriggerPlayback
+0x00464790	?GetPointerToScriptVariable@CRunningScript@@QEAAPEAHE@Z	# CRunningScript::GetPointerToScriptVariable
+0x0046B270	?StartNewStreamedScriptBrain@CScriptsForBrains@@QEAAXEPEAVCEntity@@E@Z	# CScriptsForBrains::StartNewStreamedScriptBrain
+0x00485E00	?HighlightImportantArea@CTheScripts@@SAX_KMMMMM@Z	# CTheScripts::HighlightImportantArea
+0x00486B00	?ClearSpaceForMissionEntity@CTheScripts@@SAXAEBVCVector@@PEAVCEntity@@@Z	# CTheScripts::ClearSpaceForMissionEntity
+0x004B0020	?CalcForcesAndAnims@CEventKnockOffBike@@QEAA?AW4AnimationId@@PEAVCPed@@@Z	# CEventKnockOffBike::CalcForcesAndAnims
+0x004B0C00	?AffectsPed@CEventInAir@@UEBA_NPEAVCPed@@@Z	# CEventInAir::AffectsPed
+0x004B27D0	?ReportCriminalEvent@CEventVehicleHitAndRun@@UEBAXPEAVCPed@@@Z	# CEventVehicleHitAndRun::ReportCriminalEvent
+0x004B3440	?ReportCriminalEvent@CEventDamage@@UEBAXPEAVCPed@@@Z	# CEventDamage::ReportCriminalEvent
+0x004B4E80	?ReportCriminalEvent@CEventKnockOffBike@@UEBAXPEAVCPed@@@Z	# CEventKnockOffBike::ReportCriminalEvent
+0x004B50B0	?ReportCriminalEvent@CEventVehicleDamage@@UEBAXPEAVCPed@@@Z	# CEventVehicleDamage::ReportCriminalEvent
+0x004B9340	?RegisterKill@CEventHandler@@SAXPEBVCPed@@PEBVCEntity@@W4eWeaponType@@_N@Z	# CEventHandler::RegisterKill
+0x004C0BD0	?ComputeVehiclePotentialCollisionResponse@CEventHandler@@AEAAXPEAVCEvent@@PEAVCTask@@1@Z	# CEventHandler::ComputeVehiclePotentialCollisionResponse
+0x004CF190	?ForAllFrames@CAnimBlendClumpData@@QEAAXP6AXPEAUAnimBlendFrameData@@PEAX@Z1@Z	# CAnimBlendClumpData::ForAllFrames
+0x004D5E80	?LoadCutsceneData@CCutsceneMgr@@SAXPEBD@Z	# CCutsceneMgr::LoadCutsceneData
+0x004E0D20	?GetDataStream@CAETrackLoader@@QEAAPEAVCAEDataStream@@I@Z	# CAETrackLoader::GetDataStream
+0x004E4840	?LoadAndPlaySpeech@CAEPedSpeechAudioEntity@@QEAAXI@Z	# CAEPedSpeechAudioEntity::LoadAndPlaySpeech
+0x004E6550	?AddSayEvent@CAEPedSpeechAudioEntity@@QEAAFHFIMEEE@Z	# CAEPedSpeechAudioEntity::AddSayEvent
+0x004F23D0	?PrepareStream@CAEStreamingChannel@@QEAAHPEAVCAEStreamingDecoder@@C_N@Z	# CAEStreamingChannel::PrepareStream
+0x00500710	?ProcessDummyTrainEngine@CAEVehicleAudioEntity@@AEAAXAEAVcVehicleParams@@@Z	# CAEVehicleAudioEntity::ProcessDummyTrainEngine
+0x00502280	?Service@CAEVehicleAudioEntity@@QEAAXXZ	# CAEVehicleAudioEntity::Service
+0x00507290	?PreloadMissionAudio@CAudioEngine@@QEAAXEH@Z	# CAudioEngine::PreloadMissionAudio
+0x005072B0	?PlayLoadedMissionAudio@CAudioEngine@@QEAAXE@Z	# CAudioEngine::PlayLoadedMissionAudio
+0x005072F0	?ClearMissionAudio@CAudioEngine@@QEAAXE@Z	# CAudioEngine::ClearMissionAudio
+0x00507300	?SetMissionAudioPosition@CAudioEngine@@QEAAXEAEAVCVector@@@Z	# CAudioEngine::SetMissionAudioPosition
+0x00507310	?AttachMissionAudioToPed@CAudioEngine@@QEAAXEPEAVCPed@@@Z	# CAudioEngine::AttachMissionAudioToPed
+0x00507320	?AttachMissionAudioToObject@CAudioEngine@@QEAAXEPEAVCObject@@@Z	# CAudioEngine::AttachMissionAudioToObject
+0x00507330	?AttachMissionAudioToPhysical@CAudioEngine@@QEAAXEPEAVCPhysical@@@Z	# CAudioEngine::AttachMissionAudioToPhysical
+0x00532010	?ReportCrime@CCrime@@SAXW4eCrimeType@@PEAVCEntity@@PEAVCPed@@@Z	# CCrime::ReportCrime
+0x0053A570	?ProcessFire@CFire@@QEAAXXZ	# CFire::ProcessFire
+0x0053BB80	?ShutdownRenderWare@CGame@@SAXXZ	# CGame::ShutdownRenderWare
+0x0053C550	?ShutDownForRestart@CGame@@SAXXZ	# CGame::ShutDownForRestart
+0x0053C680	?InitialiseWhenRestarting@CGame@@SAXXZ	# CGame::InitialiseWhenRestarting
+0x0053F3C0	?UpdateMouse@CPad@@QEAAXXZ	# CPad::UpdateMouse
+0x00557530	?Update@CRope@@QEAAXXZ	# CRope::Update
+0x00561AF0	?StartUserPause@CTimer@@SAXXZ	# CTimer::StartUserPause
+0x005660B0	?UseDetonator@CWorld@@SAXPEAVCEntity@@@Z	# CWorld::UseDetonator
+0x0056E580	?KillPlayer@CPlayerInfo@@QEAAXXZ	# CPlayerInfo::KillPlayer
+0x00588050	?DrawBlips@CRadar@@SAXXZ	# CRadar::DrawBlips
+0x00588BE0	?SetHelpMessage@CHud@@SAXPEBD_N11@Z	# CHud::SetHelpMessage
+0x0058D490	?DrawAfterFade@CHud@@SAXXZ	# CHud::DrawAfterFade
+0x0058FAE0	?Draw@CHud@@SAXXZ	# CHud::Draw
+0x005A0D90	?ObjectDamage@CObject@@QEAAXMPEAVCVector@@0PEAVCEntity@@W4eWeaponType@@@Z	# CObject::ObjectDamage
+0x005A1910	?DeleteAllMissionObjects@CObject@@SAXXZ	# CObject::DeleteAllMissionObjects
+0x005A81E0	?ConstructPedModel@CClothes@@SAXIAEAVCPedClothesDesc@@PEBV2@_N@Z	# CClothes::ConstructPedModel
+0x005B1460	?StartCutscene@CCutsceneMgr@@SAXXZ	# CCutsceneMgr::StartCutscene
+0x005BA160	?InitialiseEssentialsAfterRW@CGame@@SA_NXZ	# CGame::InitialiseEssentialsAfterRW
+0x005D13E0	?GenericSave@CGenericGameStorage@@SA_NH@Z	# CGenericGameStorage::GenericSave
+0x005D17B0	?GenericLoad@CGenericGameStorage@@SA_NAEA_N@Z	# CGenericGameStorage::GenericLoad
+0x005D4940	?SaveObjectPool@CPools@@SA_NXZ	# CPools::SaveObjectPool
+0x005E1FA0	?ProcessBuoyancy@CPed@@QEAAXXZ	# CPed::ProcessBuoyancy
+0x005E47E0	?SetCharCreatedBy@CPed@@QEAAXE@Z	# CPed::SetCharCreatedBy
+0x005E4A00	?SetMoveAnim@CPed@@UEAAXXZ	# CPed::SetMoveAnim
+0x005E6370	?RemoveWeaponWhenEnteringVehicle@CPed@@QEAAXH@Z	# CPed::RemoveWeaponWhenEnteringVehicle
+0x005F0360	?KillPedWithCar@CPed@@QEAAXPEAVCVehicle@@M_N@Z	# CPed::KillPedWithCar
+0x00601E00	?TestForStealthKill@CPedIntelligence@@QEAA_NPEAVCPed@@_N@Z	# CPedIntelligence::TestForStealthKill
+0x00608540	?GetVacantSlot@CPedScriptedTaskRecord@@SAHXZ	# CPedScriptedTaskRecord::GetVacantSlot
+0x00609590	?CanPlayerStartMission@CPlayerPed@@QEAAEXZ	# CPlayerPed::CanPlayerStartMission
+0x00609FF0	?GetPlayerInfoForThisPlayerPed@CPlayerPed@@QEAAPEAVCPlayerInfo@@XZ	# CPlayerPed::GetPlayerInfoForThisPlayerPed
+0x0060EA90	?ProcessControl@CPlayerPed@@UEAAXXZ	# CPlayerPed::ProcessControl
+0x00611FC0	?ManagePed@CPopulation@@SAXPEAVCPed@@AEBVCVector@@@Z	# CPopulation::ManagePed
+0x00615DC0	?ManageObject@CPopulation@@SAXPEAVCObject@@AEBVCVector@@@Z	# CPopulation::ManageObject
+0x00616650	?Update@CPopulation@@SAX_N@Z	# CPopulation::Update
+0x006190A0	?GenerateGameFilename@C_PcSave@@QEAAXHPEAD@Z	# C_PcSave::GenerateGameFilename
+0x00619B60	?RsEventHandler@@YA?AW4RsEventStatus@@W4RsEvent@@PEAX@Z	# RsEventHandler
+0x00624ED0	?SetPedPosition@CTaskSimpleUseGun@@UEAA_NPEAVCPed@@@Z	# CTaskSimpleUseGun::SetPedPosition
+0x0062D3B0	?ProcessPed@CTaskSimpleGangDriveBy@@UEAA_NPEAVCPed@@@Z	# CTaskSimpleGangDriveBy::ProcessPed
+0x00630040	??0CTaskComplexDie@@QEAA@W4eWeaponType@@W4AssocGroupId@@W4AnimationId@@MM_N3H3@Z	# CTaskComplexDie::CTaskComplexDie
+0x0063E040	?CreateSubTask@CTaskComplexEnterCar@@IEAAPEAVCTask@@HPEAVCPed@@@Z	# CTaskComplexEnterCar::CreateSubTask
+0x006528F0	?GetNearestCarDoor@CCarEnterExit@@SA_NAEBVCPed@@AEBVCVehicle@@AEAVCVector@@AEAH@Z	# CCarEnterExit::GetNearestCarDoor
+0x006872C0	?PlayIdleAnimations@CTaskSimplePlayerOnFoot@@AEAAXPEAVCPlayerPed@@@Z	# CTaskSimplePlayerOnFoot::PlayIdleAnimations
+0x0069DCD0	?ClearMessages@CMessages@@SAXE@Z	# CMessages::ClearMessages
+0x0069DD30	?ClearSmallMessagesOnly@CMessages@@SAXXZ	# CMessages::ClearSmallMessagesOnly
+0x0069E360	?AddMessageWithNumber@CMessages@@SAXPEADIGHHHHHH_N@Z	# CMessages::AddMessageWithNumber
+0x0069E4E0	?AddMessageJumpQWithNumber@CMessages@@SAXPEADIGHHHHHH_N@Z	# CMessages::AddMessageJumpQWithNumber
+0x0069E5F0	?AddBigMessageWithNumber@CMessages@@SAXPEADIGHHHHHH@Z	# CMessages::AddBigMessageWithNumber
+0x0069F0B0	?AddMessage@CMessages@@SAXPEADIG_N@Z	# CMessages::AddMessage
+0x0069F1E0	?AddMessageJumpQ@CMessages@@SAXPEADIG_N@Z	# CMessages::AddMessageJumpQ
+0x0069F2B0	?AddBigMessage@CMessages@@SAXPEADIG@Z	# CMessages::AddBigMessage
+0x0069F370	?AddBigMessageQ@CMessages@@SAXPEADIG@Z	# CMessages::AddBigMessageQ
+0x006A3EA0	?NitrousControl@CAutomobile@@QEAAXC@Z	# CAutomobile::NitrousControl
+0x006A7650	?VehicleDamage@CAutomobile@@UEAAXMGPEAVCEntity@@PEAVCVector@@1W4eWeaponType@@@Z	# CAutomobile::VehicleDamage
+0x006B7F90	?FixHandsToBars@CBike@@QEAAXPEAVCPed@@@Z	# CBike::FixHandsToBars
+0x006B8EC0	?VehicleDamage@CBike@@UEAAXMGPEAVCEntity@@PEAVCVector@@1W4eWeaponType@@@Z	# CBike::VehicleDamage
+0x006D1280	?CanVehicleBeDamaged@CVehicle@@QEAAEPEAVCEntity@@W4eWeaponType@@PEAE@Z	# CVehicle::CanVehicleBeDamaged
+0x006D7C90	?InflictDamage@CVehicle@@QEAAXPEAVCEntity@@W4eWeaponType@@MVCVector@@@Z	# CVehicle::InflictDamage
+0x006DFA20	?AddUpgrade@CVehicle@@QEAAXHH@Z	# CVehicle::AddUpgrade
+0x006E3D10	?ComputeAnimDoorOffsets@CVehicleAnimGroup@@QEAA?AVCVector@@H@Z	# CVehicleAnimGroup::ComputeAnimDoorOffsets
+0x006F32E0	?CheckForBlockage@CCarGenerator@@AEAAEH@Z	# CCarGenerator::CheckForBlockage
+0x006F7550	?CreateMissionTrain@CTrain@@SAXVCVector@@_NIPEAPEAV1@2HH1@Z	# CTrain::CreateMissionTrain
+0x00706970	?GetRealTimeShadow@CRealTimeShadowManager@@QEAAPEAVCRealTimeShadow@@PEAVCPhysical@@@Z	# CRealTimeShadowManager::GetRealTimeShadow
+0x00736A50	?AddExplosion@CExplosion@@SA_NPEAVCEntity@@0W4eExplosionType@@VCVector@@IEME@Z	# CExplosion::AddExplosion
+0x00737C00	?RemoveNotAdd@CProjectileInfo@@SAXPEAVCEntity@@W4eWeaponType@@VCVector@@@Z	# CProjectileInfo::RemoveNotAdd
+0x00737C80	?AddProjectile@CProjectileInfo@@SA_NPEAVCEntity@@W4eWeaponType@@VCVector@@MPEAV4@0@Z	# CProjectileInfo::AddProjectile
+0x0073A530	?GenerateDamageEvent@CWeapon@@SAEPEAVCPed@@PEAVCEntity@@W4eWeaponType@@HW4ePedPieceTypes@@H@Z	# CWeapon::GenerateDamageEvent
+0x0073B550	?DoBulletImpact@CWeapon@@QEAAXPEAVCEntity@@0PEAVCVector@@1PEAVCColPoint@@H@Z	# CWeapon::DoBulletImpact
+0x00742300	?Fire@CWeapon@@QEAA_NPEAVCEntity@@PEAVCVector@@1011@Z	# CWeapon::Fire
+0x00746190	?psSelectDevice@@YAHXZ	# psSelectDevice
+
+0x00BA6744	?MousePointerStateHelper@@3VCMousePointerStateHelper@@A	# MousePointerStateHelper (CMousePointerStateHelper fields at base+0/+1)
+0x00B4EA28	?ms_numAnimAssocDefinitions@CAnimManager@@1HA	# CAnimManager::ms_numAnimAssocDefinitions
+0x00B4EA34	?ms_aAnimAssocGroups@CAnimManager@@1PEAVCAnimBlendAssocGroup@@EA	# CAnimManager::ms_aAnimAssocGroups
+0x008AA5A8	?ms_aAnimAssocDefinitions@CAnimManager@@1PAUAnimAssocDefinition@1@A	# CAnimManager::ms_aAnimAssocDefinitions
+0x0096C024	?NumGarages@CGarages@@2IA	# CGarages::NumGarages
+0x00C0B1E8	?ms_scriptedTasks@CPedScriptedTaskRecord@@2PAVCPedScriptedTaskRecordData@@A	# CPedScriptedTaskRecord::ms_scriptedTasks
+0x00A44B70	?UsedObjectArray@CTheScripts@@2PAUUsedObjects@@A	# CTheScripts::UsedObjectArray
+0x00BA3794	?TotalNumberOfNavigationZones@CTheZones@@2GA	# CTheZones::TotalNumberOfNavigationZones
+0x00BA3798	?NavigationZoneArray@CTheZones@@2PAVCZone@@A	# CTheZones::NavigationZoneArray
+0x00469EB0	?Process@CRunningScript@@QEAAEXZ	# CRunningScript::ProcessOneCommand (inlined into Process in sa_modern)
+0x00866F60	??_7CObject@@6B@	# CObject vtable
+0x0086EE28	??_7CTaskSimpleCarSetPedInAsDriver@@6B@	# CTaskSimpleCarSetPedInAsDriver vtable
+0x0086EE04	??_7CTaskSimpleCarSetPedInAsPassenger@@6B@	# CTaskSimpleCarSetPedInAsPassenger vtable
+0x0086EEB8	??_7CTaskSimpleCarSetPedOut@@6B@	# CTaskSimpleCarSetPedOut vtable
+0x00868A60	??_7CCutsceneObject@@6B@	# CCutsceneObject vtable
+0x00B6F028	?TheCamera@@3VCCamera@@A	# TheCamera
+0x00BA6748	?FrontEndMenuManager@@3VCMenuManager@@A	# FrontEndMenuManager
+0x00C17040	?RsGlobal@@3URsGlobalType@@A	# RsGlobal
+0x00C97C28	RwD3DDevice	# RwD3DDevice
+0x00B73458	?Pads@@3PAVCPad@@A	# CPad::Pads
+0x00B72F20	?OldKeyState@CPad@@2VCKeyboardState@@A	# CPad::OldKeyState
+0x00C8D4C0	?gGameState@@3IA	# gGameState
+0x00441E10	?IsPlayerAllowedToGoInThisDirection@CGameLogic@@SA_NPEAVCPlayerPed@@VCVector@@M@Z	# CGameLogic::IsPlayerAllowedToGoInThisDirection
+0x00442020	?IsPlayerUse2PlayerControls@CGameLogic@@SAEPEAVCPlayerPed@@@Z	# CGameLogic::IsPlayerUse2PlayerControls
+0x00539F00	?StartFire@CFireManager@@QEAAPEAVCFire@@VCVector@@MEPEAVCEntity@@ICE@Z	# CFireManager::StartFire (place)
+0x0053A050	?StartFire@CFireManager@@QEAAPEAVCFire@@PEAVCEntity@@0MEIC@Z	# CFireManager::StartFire (entity)
+0x00464C20	?StartNewScript@CTheScripts@@SAPEAVCRunningScript@@PEAE@Z	# CTheScripts::StartNewScript
+0x00B6EC2E	?m_bUseMouse3rdPerson@CCamera@@2_NA	# CCamera::m_bUseMouse3rdPerson
+0x00B6EC48	?ACQUIRED_FREEAIM_INCAR_IDLE_COUNTER@@3HA	# ACQUIRED_FREEAIM_INCAR_IDLE_COUNTER
+0x00BC1C78	?gOldClothesState@@3VCPedClothesDesc@@A	# CClothes::PlayerClothes (static in sa_modern)
+0x00B74490	?ms_pPedPool@CPools@@2PEAV?$CPool@VCPed@@VCCopPed@@@@EA	# manual binding
+0x00B74494	?ms_pVehiclePool@CPools@@2PEAV?$CPool@VCVehicle@@$$BY0MEA@D@@EA	# manual binding
+0x00B7449C	?ms_pObjectPool@CPools@@2PEAV?$CPool@VCObject@@VCCutsceneObject@@@@EA	# manual binding
+0x00B74498	?ms_pBuildingPool@CPools@@2PEAV?$CPool@VCBuilding@@V1@@@EA	# manual binding
+0x00B744A0	?ms_pDummyPool@CPools@@2PEAV?$CPool@VCDummy@@V1@@@EA	# manual binding
+0x00B744A4	?ms_pColModelPool@CPools@@2PEAV?$CPool@VCColModel@@V1@@@EA	# manual binding
+0x00B7448C	?ms_pEntryInfoNodePool@CPools@@2PEAV?$CPool@VCEntryInfoNode@@V1@@@EA	# manual binding
+0x00B74488	?ms_pPtrNodeDoubleLinkPool@CPools@@2PEAV?$CPool@VCPtrNodeDoubleLink@@V1@@@EA	# manual binding
+0x0096A7D8	?mp_poolEntryExits@CEntryExitManager@@2PEAV?$CPool@VCEntryExit@@V1@@@EA	# manual binding
+0x00A9A888	?mp_poolStuntJumps@CStuntJumpManager@@2PEAV?$CPool@VCStuntJump@@V1@@@EA	# manual binding
+0x0096A738	?ms_visibleEntityList@CEntryExitManager@@0PAPEAVCEntity@@A	# manual binding
+0x0096A7DC	?ms_numVisibleEntities@CEntryExitManager@@2HA	# manual binding
+0x0096A734	?ms_oldAreaCode@CEntryExitManager@@0HA	# manual binding
+0x00C8800C	?ms_pTxdPool@CTxdStore@@0PEAV?$CPool@UTxdDef@@U1@@@EA	# manual binding
+0x00B5D4A0	?ms_aAnimBlocks@CAnimManager@@2PAVCAnimBlock@@A	# manual binding
+0x00B4EA40	?ms_aAnimations@CAnimManager@@2PAVCAnimBlendHierarchy@@A	# manual binding
+0x004087E0	?RequestModel@CStreaming@@SAXHH@Z	# manual binding
+0x0040EA10	?LoadAllRequestedModels@CStreaming@@SAX_N@Z	# manual binding
+0x00409C10	?SetModelIsDeletable@CStreaming@@SAXH@Z	# manual binding
+0x0056E210	?FindPlayerPed@@YAPEAVCPlayerPed@@H@Z	# manual binding
+0x0056E0D0	?FindPlayerVehicle@@YAPEAVCVehicle@@H_N@Z	# manual binding
+0x00743C60	?GetWeaponInfo@CWeaponInfo@@SAPEAV1@W4eWeaponType@@C@Z	# manual binding
+0x0054FF60	?GetPedRef@CPools@@SAHPEAVCPed@@@Z	# manual binding
+0x00550020	?GetObjectRef@CPools@@SAHPEAVCObject@@@Z	# manual binding
+0x00532450	?FindItem@CDirectory@@QEAA_NPEBDAEAI1@Z	# CDirectory::FindItem (const char*, pos, size)
+0x005324D0	?FindItem@CDirectory@@QEAA_NIAEAI0@Z	# CDirectory::FindItem (key, pos, size)
+0x00B4EA30	?ms_numAnimBlocks@CAnimManager@@1HA	# CAnimManager::ms_numAnimBlocks
+0x00B4EA2C	?ms_numAnimations@CAnimManager@@1HA	# CAnimManager::ms_numAnimations
+0x00BA1900	?TotalNumberOfMapZones@CTheZones@@2GA	# CTheZones::TotalNumberOfMapZones
+0x008D621C	?ForegroundApp@@3HA	# ForegroundApp
+0x004C5940	?GetModelInfo@CModelInfo@@SAPEAVCBaseModelInfo@@PEBDPEAH@Z	# CModelInfo::GetModelInfo by name
+0x004D42F0	?GetAnimation@CAnimManager@@SAPEAVCAnimBlendHierarchy@@PEBDPEBVCAnimBlock@@@Z	# CAnimManager::GetAnimation
+0x004D4610	?BlendAnimation@CAnimManager@@SAPEAVCAnimBlendAssociation@@PEAURpClump@@W4AssocGroupId@@W4AnimationId@@M@Z	# CAnimManager::BlendAnimation
+0x004D47F0	?LoadAnimFile@CAnimManager@@SAXPEAURwStream@@_NPEAY0CA@$$CBD@Z	# CAnimManager::LoadAnimFile
+0x0054D690	?AttachEntityToEntity@CPhysical@@QEAAPEAVCEntity@@PEAV2@PEAVCVector@@PEAURtQuat@@@Z	# CPhysical::AttachEntityToEntity(to, offset, rotation)
+0x005E6280	?SetCurrentWeapon@CPed@@QEAAXH@Z	# CPed::SetCurrentWeapon: its gun again
+0x00723750	?AddTrace@CBulletTraces@@SAXPEAVCVector@@0MIE@Z	# CBulletTraces::AddTrace
+0x00726AF0	?AddTrace@CBulletTraces@@SAXPEAVCVector@@0HPEAVCEntity@@@Z	# CBulletTraces::AddTrace
+0x00728350	?Draw@CSprite2d@@QEAAXAEBVCRect@@AEBVCRGBA@@@Z	# CSprite2d::Draw(const CRect&, const CRGBA&)
+0x00731DD0	?LoadTxd@CTxdStore@@SA_NHPEBD@Z	# CTxdStore::LoadTxd
+0x00749B70	RpClumpForAllAtomics	# RpClumpForAllAtomics(AtomicRemoveAnimFromSkinCB): the animation made f
+0x00749DC0	RpAtomicDestroy	# RpAtomicDestroy
+0x00749E60	RpAtomicClone	# RpAtomicClone
+0x00749F70	RpClumpClone	# RpClumpClone
+0x0074A310	RpClumpDestroy	# RpClumpDestroy
+0x0074BF20	RpAtomicSetFrame	# RpAtomicSetFrame
+0x00750F20	RpWorldAddCamera	# RpWorldAddCamera
+0x00750F50	RpWorldRemoveCamera	# RpWorldRemoveCamera
+0x007C5120	RpHAnimHierarchyGetMatrixArray	# RpHAnimHierarchyGetMatrixArray: world matrices
+0x007C51A0	RpHAnimIDGetIndex	# RpHAnimIDGetIndex
+0x007C51D0	RpHAnimHierarchyUpdateMatrices	# RpHAnimHierarchyUpdateMatrices
+0x007C7550	RpSkinGeometryGetSkin	# RpSkinGeometryGetSkin(geometry)
+0x007C77E0	RpSkinGetNumBones	# RpSkinGetNumBones
+0x007C7810	RpSkinGetSkinToBoneMatrices	# RpSkinGetSkinToBoneMatrices
+0x007CD5A0	RtAnimInterpolatorSetCurrentAnim	# RtAnimInterpolatorSetCurrentAnim(currentAnim, ...)
+0x007ECE20	RwStreamClose	# RwStreamClose
+0x007ECEF0	RwStreamOpen	# RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD)
+0x007EE180	RwCameraEndUpdate	# RwCameraEndUpdate
+0x007EE190	RwCameraBeginUpdate	# RwCameraBeginUpdate
+0x007EE1D0	RwCameraSetNearClipPlane	# RwCameraSetNearClipPlane
+0x007EE2A0	RwCameraSetFarClipPlane	# RwCameraSetFarClipPlane
+0x007EE340	RwCameraClear	# RwCameraClear(rwCAMERACLEARIMAGE | rwCAMERACLEARZ)
+0x007EE3A0	RwCameraSetProjection	# RwCameraSetProjection(rwPERSPECTIVE)
+0x007EE410	RwCameraSetViewWindow	# RwCameraSetViewWindow
+0x007EE4F0	RwCameraCreate	# RwCameraCreate
+0x007EF450	RwIm3DTransform	# RwIm3DTransform(rwIM3D_VERTEXXYZ | rwIM3D_VERTEXRGBA)
+0x007EF520	RwIm3DEnd	# RwIm3DEnd
+0x007EF6B0	RwIm3DRenderPrimitive	# RwIm3DRenderPrimitive(rwPRIMTYPETRIFAN)
+0x007F0410	RwFrameCreate	# RwFrameCreate
+0x007F05A0	RwFrameDestroy	# RwFrameDestroy
+0x007F0910	RwFrameUpdateObjects	# RwFrameUpdateObjects
+0x007F0990	RwFrameGetLTM	# RwFrameGetLTM
+0x007F2CC0	RwEngineGetNumVideoModes	# RwEngineGetNumVideoModes
+0x007F2CF0	RwEngineGetVideoModeInfo	# RwEngineGetVideoModeInfo
+0x007F2D20	RwEngineGetCurrentVideoMode	# RwEngineGetCurrentVideoMode
+0x007F2D50	RwEngineSetVideoMode	# RwEngineSetVideoMode(0)
+0x007F37C0	RwTextureCreate	# RwTextureCreate
+0x007F3820	RwTextureDestroy	# RwTextureDestroy (its raster with it)
+0x007F39F0	RwTexDictionaryFindNamedTexture	# RwTexDictionaryFindNamedTexture
+0x007FAEC0	RwRasterUnlock	# RwRasterUnlock
+0x007FB230	RwRasterCreate	# RwRasterCreate(rwRASTERTYPECAMERATEXTURE)
+0x007FB2D0	RwRasterLock	# RwRasterLock(rwRASTERLOCKREAD)
+0x00818062	ov_clear	# ov_clear
+0x0081806E	ov_info	# ov_info: vorbis_info {version, channels, rate}
+0x0081807A	ov_time_total	# ov_time_total
+0x00719490	?SetFontStyle@CFont@@SAXE@Z	# CFont::SetFontStyle
+0x00719380	?SetScale@CFont@@SAXMM@Z	# CFont::SetScale
+0x00719430	?SetColor@CFont@@SAXAEBVCRGBA@@@Z	# CFont::SetColor
+0x00719510	?SetDropColor@CFont@@SAXAEBVCRGBA@@@Z	# CFont::SetDropColor
+0x00719590	?SetDropShadowPosition@CFont@@SAXC@Z	# CFont::SetDropShadowPosition
+0x007195B0	?SetProportional@CFont@@SAXE@Z	# CFont::SetProportional
+0x007195C0	?SetBackground@CFont@@SAXEE@Z	# CFont::SetBackground
+0x00719610	?SetJustify@CFont@@SAXE@Z	# CFont::SetJustify
+0x007194D0	?SetWrapx@CFont@@SAXM@Z	# CFont::SetWrapx
+0x00719420	?SetSlant@CFont@@SAXM@Z	# CFont::SetSlant
+0x00719500	?SetAlphaFade@CFont@@SAXM@Z	# CFont::SetAlphaFade
+0x0071A0E0	?GetStringWidth@CFont@@SAMPEADEE@Z	# CFont::GetStringWidth
+0x0071A700	?PrintString@CFont@@SAXMMPEAD@Z	# CFont::PrintString
+0x0071A210	?RenderFontBuffer@CFont@@SAXXZ	# CFont::RenderFontBuffer
+0x005A5F70	?PutOnClothes@CClothesBuilder@@SAPEAURwTexture@@PEAU2@HIPEAH@Z	# CClothesBuilder::PutOnClothes (legacy GetTextureFromTxdAndLoadNextTxd)
+0x005A4220	?RequestTexture@CClothesBuilder@@SAHI@Z	# CClothesBuilder::RequestTexture (legacy RequestTxd)
+0x00710310	?someShittyCrash_afterCarBlownUp@@YA_NPEAVCStencilShadowObject@@AEBVCVector@@@Z	# CStencilShadows::RenderForObject
+0x00C0BBE8	?ms_apPedTypes@CPedType@@0PEAV1@EA	# CPedType::ms_apPedTypes pointer
+0x008A5CC8	?m_aCheatHashKeys@CCheat@@1PAIA	# CCheat::m_aCheatHashKeys
+0x008A6458	?ms_compsToUse@CVehicleModelInfo@@0PACA	# CVehicleModelInfo::ms_compsToUse
+0x00A9B0C8	?ms_modelInfoPtrs@CModelInfo@@0PAPEAVCBaseModelInfo@@A	# CModelInfo::ms_modelInfoPtrs
+0x00B5F84C	?ms_cutsceneLoadStatus@CCutsceneMgr@@0HA	# CCutsceneMgr::ms_cutsceneLoadStatus
+0x00B5F851	?ms_running@CCutsceneMgr@@0_NA	# CCutsceneMgr::ms_running
+0x00B5F852	?ms_cutsceneProcessing@CCutsceneMgr@@0_NA	# CCutsceneMgr::ms_cutsceneProcessing
+0x00BC3F0C	?ms_cutsceneName@CCutsceneMgr@@0PADA	# CCutsceneMgr::ms_cutsceneName
+0x00BC3F18	?ms_pCutsceneObjects@CCutsceneMgr@@0PAPEAVCCutsceneObject@@A	# CCutsceneMgr::ms_pCutsceneObjects
+0x00BC3FE4	CCutsceneMgr::ms_numCutsceneObjs	# CCutsceneMgr::ms_numCutsceneObjs
+0x00BC3FE8	?ms_numLoadObjectNames@CCutsceneMgr@@0HA	# CCutsceneMgr::ms_numLoadObjectNames
+0x00C15FC8	?ms_LoadFileName@CGenericGameStorage@@0PADA	# CGenericGameStorage::ms_LoadFileName
+0x00A43C78	?ScriptParams@@3PAHA	# CTheScripts::ScriptParams
+0x00BAF670	?g_interiorMan@@3VInteriorManager_c@@A	# g_interiorMan
+0x00B78A00	?LastMissionPassedName@CStats@@2PADA	# CStats::LastMissionPassedName
+0x00B5F8B8	?AEAudioHardware@@3VCAEAudioHardware@@A	# AEAudioHardware
+0x004D88C0	?IsSoundBankLoaded@CAEAudioHardware@@QEAAEGF@Z	# CAEAudioHardware::IsSoundBankLoaded
+0x004D88A0	?LoadSoundBank@CAEAudioHardware@@QEAAXGF@Z	# CAEAudioHardware::LoadSoundBank
+0x00B76898	?PlayerControlsCrane@CRopes@@2HA	# CRopes::PlayerControlsCrane
+0x00B768B8	?aRopes@CRopes@@2PAVCRope@@A	# CRopes::aRopes
+0x00A972A0	CShopping::ms_bHasBought	# CShopping::ms_bHasBought
+0x00A97D90	CShopping::ms_keys	# CShopping::ms_keys
+0x00A9A310	CShopping::ms_numBuyableItems	# CShopping::ms_numBuyableItems
+0x00B79000	CStats::StatTypesInt	# CStats::StatTypesInt
+0x00B79380	CStats::StatTypesFloat	# CStats::StatTypesFloat
+0x00BA6718	CTheZones::m_CurrLevel	# CTheZones::m_CurrLevel
+0x005D3A04	?Load@CTheCarGenerators@@SA_NXZ	# auto from inventory raw ref
+0x005D3E8C	?Load@CShopping@@SA_NXZ	# auto from inventory raw ref
+0x005D5514	?Load@CIplStore@@SA_NXZ	# auto from inventory raw ref
+0x00609A1F	?ProcessAnimGroups@CPlayerPed@@QEAAXXZ	# auto from inventory raw ref
+0x006446B6	?ProcessPed@CTaskSimpleCarDrive@@UEAA_NPEAVCPed@@@Z	# auto from inventory raw ref
+0x00858B54	?SetDir@CFileMgr@@SAXPEBD@Z	# auto from inventory raw ref
+0x00BAA258	?DrawRotatingRadarSprite@CRadar@@SAXPEAVCSprite2d@@MMMIIAEBVCRGBA@@@Z	# auto from inventory raw ref
+0x0056E230	?FindPlayerWanted@@YAPEAVCWanted@@H@Z	# FindPlayerWanted
+0x00B6BC90	AudioEngine	# CAudioEngine AudioEngine
+0x00BC31C0	CCutsceneMgr::ms_iModelIndex	# CCutsceneMgr::ms_iModelIndex
+0x00BC38C8	CCutsceneMgr::ms_cLoadObjectName	# CCutsceneMgr::ms_cLoadObjectName
+0x008E4CB4	CStreaming::ms_memoryUsed	# CStreaming::ms_memoryUsed
+0x008A5A80	CStreaming::ms_memoryAvailable	# CStreaming::ms_memoryAvailable
+0x008E4CB8	CStreaming::ms_numModelsRequested	# CStreaming::ms_numModelsRequested
+0x008E4BA0	CStreaming::ms_numPriorityRequests	# CStreaming::ms_numPriorityRequests
+0x008E4A60	CStreaming::ms_channel	# CStreaming::ms_channel
+0x009654B0	CStreaming::ms_disableStreaming	# CStreaming::ms_disableStreaming
+0x00BA86F0	CRadar::ms_RadarTrace	# CRadar::ms_RadarTrace
+0x00B72914	CGame::currArea	# CGame::currArea
+0x00BC12C0	gPlayerImageDir	# CClothesBuilder::gPlayerImageDir
+0x00734A40	?GetAnimHierarchyFromSkinClump@@YAPEAURpHAnimHierarchy@@PEAURpClump@@@Z	# GetAnimHierarchyFromSkinClump
+0x00BAB22C	HudColour	# CHudColours HudColour
+0x00BAA3FB	CHud::bScriptDontDisplayRadar	# CHud::bScriptDontDisplayRadar
+0x00BAA3F9	CHud::bScriptDontDisplayVehicleName	# CHud::bScriptDontDisplayVehicleName
+0x00BA8310	gTransformHeading	# CRadar::gTransformHeading
+0x00C1C96C	?NumberOfSearchLights@CHeli@@2IA	# CHeli::NumberOfSearchLights
+0x00C1CB60	?m_aSpecialHydraulicData@CVehicle@@2PAUtHydraulicData@@A	# CVehicle::m_aSpecialHydraulicData
+0x008A5E48	CGameLogic::bPenaltyForDeathApplies	# CGameLogic::bPenaltyForDeathApplies
+0x008A5E49	CGameLogic::bPenaltyForArrestApplies	# CGameLogic::bPenaltyForArrestApplies
+0x008CDE56	CStats::bShowUpdateStats	# CStats::bShowUpdateStats
+0x008E48D0	?ms_pExtraObjectsDir@CStreaming@@0PEAVCDirectory@@EA	# CStreaming::ms_pExtraObjectsDir
+0x008CDE78	?MAX_HEALTH_MULT@?1??GetFatAndMuscleModifier@CStats@@SAMW4eStatModAbilities@@@Z@4MA	# CStats::MAX_HEALTH_MULT
+0x00BAA250	?RadarBlipSprites@CRadar@@2PAVCSprite2d@@A	# CRadar::RadarBlipSprites
+0x00B5F878	ClumpOffset	# ClumpOffset
+0x00B6EC10	CCamera::m_f3rdPersonCHairMultY	# CCamera::m_f3rdPersonCHairMultY
+0x00B6EC14	CCamera::m_f3rdPersonCHairMultX	# CCamera::m_f3rdPersonCHairMultX
+0x00B6EC18	CCamera::m_fMouseAccelVertical	# CCamera::m_fMouseAccelVertical
+0x00B6EC1C	CCamera::m_fMouseAccelHorzntl	# CCamera::m_fMouseAccelHorzntl
+0x00B6EC2E	CCamera::m_bUseMouse3rdPerson	# CCamera::m_bUseMouse3rdPerson
+0x00C8A838	gCrossHair	# gCrossHair
+0x00C402B8	CPostEffects::m_bNightVision	# CPostEffects::m_bNightVision
+0x00BC4034	CCutsceneMgr::ms_cutsceneOffset	# CCutsceneMgr::ms_cutsceneOffset
+0x00BC3F08	CCutsceneMgr::ms_cutsceneTimer	# CCutsceneMgr::ms_cutsceneTimer
+0x008CDEE4	CWanted::nMaximumWantedLevel	# CWanted::nMaximumWantedLevel
+0x00C6E978	CCredits::CreditsStartTime	# CCredits::CreditsStartTime
+0x00BC1D68	CCutsceneMgr::m_fPrevCarDensity	# CCutsceneMgr::m_fPrevCarDensity
+0x00BC1D6C	CCutsceneMgr::m_fPrevPedDensity	# CCutsceneMgr::m_fPrevPedDensity
+0x00C87ACD	CCullZones::bMilitaryZonesDisabled	# CCullZones::bMilitaryZonesDisabled
+0x008E3FB0	CIplStore::ms_pPool	# CIplStore::ms_pPool
+0x00BAA7A0	CHud::m_HelpMessage	# CHud::m_HelpMessage
+0x00C16DB8	CGenericGameStorage::ms_SaveFileNameJustSaved	# CGenericGameStorage::ms_SaveFileNameJustSaved
+0x00C16F18	DefaultPCSaveFileName	# DefaultPCSaveFileName
+0x00B70154	CClock::ms_nGameClockDays	# CClock::ms_nGameClockDays
+0x00B70155	CClock::ms_nGameClockMonths	# CClock::ms_nGameClockMonths
+0x00A44070	?ScriptCheckpointArray@CTheScripts@@2PAUscript_checkpoint_struct@@A	# CTheScripts::ScriptCheckpointArray
+0x00A91268	?ScriptSphereArray@CTheScripts@@2PAUscript_sphere_struct@@A	# CTheScripts::ScriptSphereArray
+0x004D15E0	?RpAnimBlendClumpGetFirstAssociation@@YAPEAVCAnimBlendAssociation@@PEAURpClump@@@Z	# RpAnimBlendClumpGetFirstAssociation
+0x004D6AB0	?RpAnimBlendGetNextAssociation@@YAPEAVCAnimBlendAssociation@@PEAV1@@Z	# RpAnimBlendGetNextAssociation
+0x004CEA80	?SetCurrentTime@CAnimBlendAssociation@@QEAAXM@Z	# CAnimBlendAssociation::SetCurrentTime
+0x004D4410	?BlendAnimation@CAnimManager@@SAPEAVCAnimBlendAssociation@@PEAURpClump@@PEAVCAnimBlendHierarchy@@HM@Z	# CAnimManager::BlendAnimation (hierarchy)
+0x004D4610	?BlendAnimation@CAnimManager@@SAPEAVCAnimBlendAssociation@@PEAURpClump@@W4AssocGroupId@@W4AnimationId@@M@Z	# CAnimManager::BlendAnimation (group)
+0x00A444B4	CTheScripts::LargestNumberOfMissionScriptLocalVariables	# CTheScripts::LargestNumberOfMissionScriptLocalVariables
+0x00A444B8	CTheScripts::NumberOfExclusiveMissionScripts	# CTheScripts::NumberOfExclusiveMissionScripts
+0x00A444BC	CTheScripts::NumberOfMissionScripts	# CTheScripts::NumberOfMissionScripts
+0x00A444C0	CTheScripts::LargestMissionScriptSize	# CTheScripts::LargestMissionScriptSize
+0x0096A730	CEntryExitManager::ms_bBurglaryHousesEnabled	# CEntryExitManager::ms_bBurglaryHousesEnabled
+0x0096A7C8	CEntryExitManager::ms_bDisabled	# CEntryExitManager::ms_bDisabled
+0x0096A7CC	CEntryExitManager::ms_exitEnterState	# CEntryExitManager::ms_exitEnterState
+0x00BA1DF0	CTheZones::ZoneInfoArray	# CTheZones::ZoneInfoArray
+0x00BA1DE8	CTheZones::TotalNumberOfZoneInfos	# CTheZones::TotalNumberOfZoneInfos
+0x00BA3794	CTheZones::TotalNumberOfNavigationZones	# CTheZones::TotalNumberOfNavigationZones
+0x00BA3798	CTheZones::NavigationZoneArray	# CTheZones::NavigationZoneArray
+0x0096AB5C	CGangWars::Provocation	# CGangWars::Provocation
+0x0096AB64	CGangWars::State	# CGangWars::State
+0x0096AB4C	CGangWars::State2	# CGangWars::State2
+0x0096AB90	CGangWars::bGangWarsActive	# CGangWars::bGangWarsActive
+0x0096AB91	CGangWars::bTrainingMission	# CGangWars::bTrainingMission
+0x0096AB94	CGangWars::NumSpecificZones	# CGangWars::NumSpecificZones
+0x0096AB88	CGangWars::pZoneToFightOver	# CGangWars::pZoneToFightOver
+0x0096AB8C	CGangWars::pZoneInfoToFightOver	# CGangWars::pZoneInfoToFightOver
+0x0096AB84	CGangWars::Gang1	# CGangWars::Gang1
+0x00B70153	CClock::ms_nGameClockHours	# CClock::ms_nGameClockHours
+0x00B70152	CClock::ms_nGameClockMinutes	# CClock::ms_nGameClockMinutes
+0x00B7014E	CClock::CurrentDay	# CClock::CurrentDay
+0x00B70158	CClock::ms_nLastClockTick	# CClock::ms_nLastClockTick
+0x00B7015C	CClock::ms_nMillisecondsPerGameMinute	# CClock::ms_nMillisecondsPerGameMinute
+0x00C81320	CWeather::OldWeatherType	# CWeather::OldWeatherType
+0x00C8131C	CWeather::NewWeatherType	# CWeather::NewWeatherType
+0x00C81318	CWeather::ForcedWeatherType	# CWeather::ForcedWeatherType
+0x00C8130C	CWeather::InterpolationValue	# CWeather::InterpolationValue
+0x008CB6F8	AERadioTrackManager	# AERadioTrackManager
+0x00B6B99C	CAEVehicleAudioEntity::s_pVehicleAudioSettingsForRadio	# CAEVehicleAudioEntity::s_pVehicleAudioSettingsForRadio
+0x00B6B970	AEUserRadioTrackManager	# AEUserRadioTrackManager
+0x00B62CB0	AESoundManager	# AESoundManager
+0x00B613E6	CAEPedSpeechAudioEntity::s_bAllSpeechDisabled	# CAEPedSpeechAudioEntity::s_bAllSpeechDisabled
+0x00C15448	g_ikChainMan	# g_ikChainMan
+0x00BB7CB0	g_procObjMan	# g_procObjMan
+0x00BC4020	CCutsceneMgr::ms_cutsceneAssociations	# CCutsceneMgr::ms_cutsceneAssociations
+0x00A9AE00	g_fx	# g_fx
+0x00C1B340	TheText	# CText TheText
+0x0096F050	ThePaths	# CPathFind ThePaths
+0x00C38014	?NumTrackNodes@@3PAHA	# NumTrackNodes
+0x00C38024	?pTrackNodes@@3PAPEAVCTrainNode@@A	# pTrackNodes
+0x00573330	?DoSettingsBeforeStartingAGame@CMenuManager@@QEAAXXZ	# CMenuManager::DoSettingsBeforeStartingAGame
+0x005D1380	?CheckSlotDataValid@CGenericGameStorage@@SA_NH@Z	# CGenericGameStorage::CheckSlotDataValid
+0x00B71AE0	?ms_rootDirName@CFileMgr@@0PADA	# CFileMgr::ms_rootDirName
+0x004E9800	?IsVehicleRadioActive@CAudioEngine@@QEAAEXZ	# CAudioEngine::IsVehicleRadioActive
+0x00C891A8	?gaProjectileInfo@@3PAVCProjectileInfo@@A	# gaProjectileInfo
+0x00B71F80	?gFireManager@@3VCFireManager@@A	# gFireManager
+0x00601110	?GetTaskJetPack@CPedIntelligence@@QEBAPEAVCTaskSimpleJetPack@@XZ	# x64 mapped from comment/API
+0x00446F90	?UpdateRwMatrix@CEntity@@QEAAXXZ	# x64 mapped from comment/API
+0x00450D70	?MakeRequestForNodesToBeLoaded@CPathFind@@QEAAXMMMM@Z	# x64 mapped from comment/API
+0x004D34F0	?RpAnimBlendClumpUpdateAnimations@@YAXPEAURpClump@@M_N@Z	# x64 mapped from comment/API
+0x004D60E0	?RpAnimBlendCreateAnimationForHierarchy@@YAPEAURtAnimAnimation@@PEAURpHAnimHierarchy@@@Z	# x64 mapped from comment/API
+0x004D6400	?RpAnimBlendClumpFindBone@@YAPEAUAnimBlendFrameData@@PEAURpClump@@I@Z	# x64 mapped from comment/API
+0x004D6720	?RpAnimBlendClumpInit@@YAXPEAURpClump@@@Z	# x64 mapped from comment/API
+0x004D6760	?RpAnimBlendClumpIsInitialized@@YA_NPEAURpClump@@@Z	# x64 mapped from comment/API
+0x004D6870	?RpAnimBlendClumpGetAssociation@@YAPEAVCAnimBlendAssociation@@PEAURpClump@@I@Z	# x64 mapped from comment/API
+0x004E3CD0	?GetVoice@CAEPedSpeechAudioEntity@@SAFPEADF@Z	# x64 mapped from comment/API
+0x004E3FB0	?StopCurrentSpeech@CAEPedSpeechAudioEntity@@QEAAXXZ	# x64 mapped from comment/API
+0x004E4A20	?SetNextPlayTime@CAEPedSpeechAudioEntity@@QEAAXF@Z	# x64 mapped from comment/API
+0x004EFCD0	?CancelSoundsOwnedByAudioEntity@CAESoundManager@@QEAAXPEAVCAEAudioEntity@@E@Z	# x64 mapped from comment/API
+0x004FA630	?PlayTrainBrakeSound@CAEVehicleAudioEntity@@AEAAXFMM@Z	# x64 mapped from comment/API
+0x006181A0	?IsLooking@IKChainManager_c@@QEAAEPEAVCPed@@@Z	# x64 mapped from comment/API
+0x00618280	?AbortLookAt@IKChainManager_c@@QEAAXPEAVCPed@@H@Z	# x64 mapped from comment/API
+0x00618970	?LookAt@IKChainManager_c@@QEAAXPEBDPEAVCPed@@PEAVCEntity@@HHPEAURwV3d@@EMHHE@Z	# x64 mapped from comment/API
+0x0061A5A0	??2CTask@@SAPEAX_K@Z	# x64 mapped from comment/API
+0x006DF3D0	?GetSpecialColModel@CVehicle@@QEAA_NXZ	# x64 mapped from comment/API
+0x00718600	?AsciiToGxtChar@@YAXPEBDPEAD@Z	# x64 mapped from comment/API
+0x0071BC40	?WindowRespondsToCollision@CGlass@@SAXPEAVCEntity@@MVCVector@@1_N@Z	# x64 mapped from comment/API
+0x00734820	?GetFirstAtomic@@YAPEAURpAtomic@@PEAURpClump@@@Z	# x64 mapped from comment/API
+0x00734B10	?GetAnimHierarchyFromClump@@YAPEAURpHAnimHierarchy@@PEAURpClump@@@Z	# x64 mapped from comment/API
+0x00734E50	?RwTexDictionaryFindHashNamedTexture@@YAPEAURwTexture@@PEAURwTexDictionary@@I@Z	# x64 mapped from comment/API
+0x00735840	?AddAnExtraDirectionalLight@@YAXPEAURpWorld@@MMMMMM@Z	# x64 mapped from comment/API
+0x007359E0	?RemoveExtraDirectionalLights@@YAXPEAURpWorld@@@Z	# x64 mapped from comment/API
+0x00735C40	?ReSetAmbientAndDirectionalColours@@YAXXZ	# x64 mapped from comment/API
+0x00735D50	?SetAmbientColours@@YAXPEAURwRGBAReal@@@Z	# x64 mapped from comment/API
+0x00735D70	?SetDirectionalColours@@YAXPEAURwRGBAReal@@@Z	# x64 mapped from comment/API
+0x0073AF00	?FireOneInstantHitRound@@YAXPEAVCVector@@0H@Z	# x64 mapped from comment/API
+0x007EE4B0	RwCameraDestroy	# x64 mapped from comment/API
+0x007FB020	RwRasterDestroy	# x64 mapped from comment/API
+0x00804EF0	_rwObjectHasFrameSetFrame	# x64 mapped from comment/API
+0x008CD5D0	?MI_PICKUP_BRIBE@@3GA	# x64 mapped from comment/API
+0x0053FEE0	?GetHorn@CPad@@QEAAEXZ	# x64 mapped
+0x00540610	?CycleWeaponLeftJustDown@CPad@@QEAA_NXZ	# x64 mapped
+0x00540640	?CycleWeaponRightJustDown@CPad@@QEAA_NXZ	# x64 mapped
+0x00540BD0	?LookAroundLeftRight@CPad@@QEAAFXZ	# x64 mapped
+0x00540CC0	?LookAroundUpDown@CPad@@QEAAFXZ	# x64 mapped
+0x0053A270	?StartScriptFire@CFireManager@@QEAAHAEBVCVector@@PEAVCEntity@@MECH@Z	# x64 mapped
+0x00A447EC	?StoreVehicleIndex@CTheScripts@@2HA	# x64 mapped
+0x00584770	?GetRadarTraceColour@CRadar@@SAIIEE@Z	# x64 mapped
+0x004A0DE0	?TriggerGunshot@Fx_c@@QEAAXPEAVCEntity@@AEAVCVector@@1_N@Z	# x64 mapped
+0x004EB3C0	?StartRadio@CAERadioTrackManager@@QEAAXCCME@Z	# x64 mapped
+0x00725BA0	?PlaceMarkerSet@C3dMarkers@@SAPEAVC3dMarker@@_KGAEAVCVector@@MEEEEGMF@Z	# x64 mapped
+0x004C4EF0	?SetHierarchyForSkinAtomic@@YAPEAURpAtomic@@PEAU1@PEAX@Z	# x64 mapped
+0x00734B90	?AtomicRemoveAnimFromSkinCB@@YAPEAURpAtomic@@PEAU1@PEAX@Z	# x64 mapped
+0x007491C0	AtomicDefaultRenderCallBack	# x64 mapped
+0x007ED2D0	RwStreamFindChunk	# x64 mapped
+0x0074B420	RpClumpStreamRead	# x64 mapped
+0x00818074	ov_open_callbacks	# x64 mapped
+0x0082119A	??2@YAPEAX_K@Z	# x64 mapped
+0x008214BD	??3@YAXPEAX@Z	# x64 mapped
+0x004DC620	??0CAEDataStream@@QEAA@HPEADHH_N@Z	# x64 mapped
+0x004DC2B0	?Initialise@CAEDataStream@@QEAA_NXZ	# x64 mapped
+0x004DC490	?Close@CAEDataStream@@QEAAXXZ	# x64 mapped
+0x004E0280	?GetSoundBuffer@CAEMP3BankLoader@@QEAAPEAXGFPEAIPEAG@Z	# x64 mapped
+0x005073C0	?SayPedless@CAudioEngine@@QEAAXHFPEAVCEntity@@IMEEE@Z	# x64 mapped
+0x0055C180	?IncrementStat@CStats@@SAXGM@Z	# x64 mapped
+0x00558E40	?GetStatValue@CStats@@SAMG@Z	# x64 mapped
+0x004414C0	?PassTime@CGameLogic@@SAXI@Z	# x64 mapped
+0x006D5D70	?SetVehicleCreatedBy@CVehicle@@QEAAXH@Z	# x64 mapped
+0x006C4550	?SetupDamageAfterLoad@CHeli@@UEAAXXZ	# x64 mapped
+0x006CAC10	?SetupDamageAfterLoad@CPlane@@UEAAXXZ	# x64 mapped
+0x006CE340	?SetupDamageAfterLoad@CQuadBike@@UEAAXXZ	# x64 mapped
+0x006B3E90	?SetupDamageAfterLoad@CAutomobile@@UEAAXXZ	# x64 mapped
+0x006225F0	??0CTaskSimpleStealthKill@@QEAA@_NPEAVCPed@@W4AssocGroupId@@@Z	# x64 mapped
+0x00640340	??0CTaskComplexEnterCarAsPassenger@@QEAA@PEAVCVehicle@@H_N@Z	# x64 mapped
+0x006470E0	??0CTaskSimpleCarSetPedInAsDriver@@QEAA@PEAVCVehicle@@PEAVCTaskUtilityLineUpPedWithCar@@@Z	# x64 mapped
+0x0064B950	?ProcessPed@CTaskSimpleCarSetPedInAsDriver@@UEAA_NPEAVCPed@@@Z	# x64 mapped
+0x00659410	??0CTaskComplexUseSwatRope@@QEAA@_J@Z	# x64 mapped
+0x00556B40	?RegisterRope@CRopes@@SAH_KIVCVector@@_NE2PEAVCPhysical@@H@Z	# x64 mapped
+0x004B0A00	??0CEventScriptCommand@@QEAA@HPEAVCTask@@_N@Z	# x64 mapped
+0x004B0A50	??1CEventScriptCommand@@UEAA@XZ	# x64 mapped
+0x006919C0	??0CTaskComplexGoPickUpEntity@@QEAA@PEAVCEntity@@W4AssocGroupId@@@Z	# x64 mapped
+0x00691470	??0CTaskSimpleHoldEntity@@QEAA@PEAVCEntity@@PEBVCVector@@EEW4AnimationId@@W4AssocGroupId@@_N@Z	# x64 mapped
+0x006913A0	??0CTaskSimpleHoldEntity@@QEAA@PEAVCEntity@@PEBVCVector@@EEW4AnimationId@@W4AssocGroupId@@_N@Z	# x64 mapped
+0x00C886EC	?pDirect@@3PEAURpLight@@EA	# x64 mapped
+0x00B4E9E0	RwD3D9RasterExtOffset	# x64 mapped
+0x004CE040	?GetAnimation@CAnimBlendAssocGroup@@QEAAPEAVCAnimBlendStaticAssociation@@PEBD@Z	# x64 mapped
+0x004CEC20	?Init@CAnimBlendStaticAssociation@@QEAAXPEAURpClump@@PEAVCAnimBlendHierarchy@@@Z	# x64 mapped
+0x00A449E0	?InvisibilitySettingArray@CTheScripts@@2PAUinvisibility_setting_struct@@A	# CTheScripts::InvisibilitySettingArray (was mis-mapped to Save)
+0x00A9AE80	g_fxMan	# g_fxMan
+0x008CD57C	?MI_ROADWORKBARRIER1@@3GA	# MI_DYN_ROADBARRIER_6
+0x008CD580	?MI_ROADBLOCKFUCKEDCAR1@@3GA	# MI_LA_FUCKCAR1
+0x008CD750	?MI_OYSTER@@3GA	# pickup collectible oyster
+0x008CD754	?MI_HORSESHOE@@3GA	# pickup collectible horseshoe
+0x00571B70	?RegisterReference@CEntity@@QEAAXPEAPEAV1@@Z	# x64 mapped
+0x00563280	?Remove@CWorld@@SAXPEAVCEntity@@@Z	# x64 mapped
+0x0070CE30	?CalcScreenCoors@CSprite@@SA_NAEBURwV3d@@PEAU2@PEAM2_N3@Z	# x64 mapped
+0x007285B0	?Draw2DPolygon@CSprite2d@@SAXMMMMMMMMAEBVCRGBA@@@Z	# x64 mapped
+0x00741FD0	?DoDriveByShootings@CVehicle@@QEAAXXZ	# x64 mapped
+0x0050AC20	?Fade@CCamera@@QEAAXMF@Z	# x64 mapped
+0x0050C140	?SetWideScreenOn@CCamera@@QEAAXXZ	# x64 mapped
+0x0050C150	?SetWideScreenOff@CCamera@@QEAAXXZ	# x64 mapped
+0x00691230	?SetRequest@CTaskComplexFacial@@QEAAXHHHH@Z	# CTaskComplexFacial::SetRequest
+0x0044F460	?FindNodeClosestToCoors@CPathFind@@QEAA?AVCNodeAddress@@VCVector@@EM_N1111@Z	# CPathFind::FindNodeClosestToCoors
+0x004515D0	?DoPathSearch@CPathFind@@QEAAXEVCVector@@VCNodeAddress@@0PEAV3@PEAFHPEAMM2M_N155@Z	# CPathFind::DoPathSearch
+0x0049CD30	?SetUserValue@CVisibilityPlugins@@SAXPEAURpAtomic@@G@Z	# CTagManager::SetAlpha(RpAtomic*), inlined in sa_modern
+0x0049CEC0	?SetAlpha@CTagManager@@SAXPEAVCEntity@@E@Z	# CTagManager::SetAlpha
+0x004AFCF0	??0CEventKnockOffBike@@QEAA@PEAVCVehicle@@AEBVCVector@@1MMW4eWeaponType@@CHPEAVCPed@@_N4@Z	# CEventKnockOffBike ctor
+0x004C89B0	?GetMaximumNumberOfPassengersFromNumberOfDoors@CVehicleModelInfo@@SAHH@Z	# CVehicleModelInfo::GetMaximumNumberOfPassengersFromNumberOfDoors
+0x006FC580	?RegisterCorona@CCoronas@@SAX_KPEAVCEntity@@EEEEAEBVCVector@@MMEEEEEM_NM3M333@Z	# CCoronas::RegisterCorona
+0x00820C90	RwD3D9RasterIsCompressed	# RwD3D9RasterIsCompressed
+0x00556030	?ReleasePickedUpObject@CRope@@QEAAXXZ	# CRope::ReleasePickedUpObject

@@ -44,7 +44,7 @@ constexpr uint32_t kBdisply = 0x1CDEA;  // main.scm: the arrows' thread
 constexpr int kDanceScript = 35;        // the streamed DANCE (dance.scm)
 constexpr int kLoanerModel = 567, kHydraulics = 1087;  // a Savanna with hydraulics for a partner with no lowrider
 constexpr int kGirlModel = 64;                         // HFYPRO (Cesar's girl in CJ's car is BFYPRO)
-constexpr uintptr_t kStreamThread = 0xB5F8B8 + 0xE14;  // AEAudioHardware.m_pStreamThread
+uintptr_t StreamThread() { return game::ResolveKey(0xB5F8B8) + GAME_FIELD_OFFSET("CAEAudioHardware", "m_streamThread", 0xE14); }  // AEAudioHardware.m_streamThread
 
 // SWEET6's cameras at the meet, for CJ's car there: the opening shot (0x9A41C) and the five it goes round every 5 s or
 // on the camera button, each looking at the car (0x9A771)
@@ -64,7 +64,7 @@ constexpr uint32_t kDanceCams = 21260;
 constexpr int kDanceCamFloats = 30;
 
 std::string ScriptName(void* script) {
-    return script ? std::string(Field<char[8]>(script, 0x08), strnlen(Field<char[8]>(script, 0x08), 8)) : std::string();
+    return script ? std::string(game::ScriptLabel(script), strnlen(game::ScriptLabel(script), 8)) : std::string();
 }
 
 // ---------------------------------------------------------------- host
@@ -93,7 +93,7 @@ void SendBeatTime() {
     lastMs = NowMs();
     int status = 0;
     Cmd(0x0953).Out(&status).Run();  // GET_BEAT_TRACK_STATUS: 3 playing
-    int32_t t = status == 3 ? CallMethod<0x4F1530, int32_t>((void*)kStreamThread) : -1;  // CAEStreamThread::GetTrackPlayTime
+    int32_t t = status == 3 ? CallMethod<0x4F1530, int32_t>((void*)StreamThread()) : -1;  // CAEStreamThread::GetTrackPlayTime
     if (t < 0) return;
     Writer w(proto::G_BEAT);
     w.U8(BEAT_TIME);
@@ -260,6 +260,7 @@ void SpawnGirl() {
 void MoveGirl(int move) {
     int& level = g_part.level;
     if (!g_part.girlOnCar || !GetPed(g_part.girl) || !Cmd(0x04EE).S("LOWRIDER").Run()) return;  // HAS_ANIMATION_LOADED
+    if (level < -1 || level > 5) level = -1;  // bounded state from network/reloads: arrays below hold levels 0..5
     static const char* const kLoop[] = {"LRGIRL_L0_LOOP", "LRGIRL_L1_LOOP", "LRGIRL_L2_LOOP",
                                         "LRGIRL_L3_LOOP", "LRGIRL_L4_LOOP", "LRGIRL_L5_LOOP"};
     static const char* const kUp[] = {"LRGIRL_L0_TO_L1", "LRGIRL_L1_TO_L2", "LRGIRL_L2_TO_L3", "LRGIRL_L3_TO_L4", "LRGIRL_L4_TO_L5"};
@@ -278,7 +279,7 @@ void MoveGirl(int move) {
     if (level != g_part.shown) {
         int from = g_part.shown;
         if (from == -1 && level == 0) GirlPlay("LRGIRL_IDLE_TO_L0", kLoop[0]);
-        else if (from >= 0 && level == from + 1) GirlPlay(kUp[from], kLoop[level]);
+        else if (from >= 0 && from < 5 && level == from + 1) GirlPlay(kUp[from], kLoop[level]);
         else if (from > 1 && level == 1) GirlPlay("LRGIRL_L345_TO_L1", kLoop[1]);
         else if (from == 1 && level == 0) GirlPlay("LRGIRL_L12_TO_L0", kLoop[0]);
         g_part.shown = level;
@@ -286,7 +287,7 @@ void MoveGirl(int move) {
     // a new move: a bounce, unless she is still in the most of a change of level
     if (move && move != g_part.lastMove) {
         g_part.lastMove = move;
-        if (level >= 0 && (!g_part.once || strstr(g_part.once, "_BNCE") || GirlProgress() >= 0.9f))
+        if (level >= 0 && level <= 5 && (!g_part.once || strstr(g_part.once, "_BNCE") || GirlProgress() >= 0.9f))
             GirlPlay(kBounce[level], g_part.loop ? g_part.loop : kLoop[level]);
     }
     if (g_part.slip) {
@@ -325,7 +326,7 @@ void TurnCamera() {
     if ((button && !g_part.camButton) || NowMs() - g_part.camMs > 5000) {
         g_part.cam = (g_part.cam + 1) % 5, g_part.camMs = NowMs();
         PlaceCamera();
-    } else if (Ref<uint8_t>(addr::TheCamera + 0x2B) && NowMs() - g_part.placedMs > 500) {  // m_bLookingAtPlayer: ours was taken back
+    } else if (Ref<uint8_t>(addr::TheCamera + GAME_FIELD_OFFSET("CCamera", "m_bLookingAtPlayer", 0x2B)) && NowMs() - g_part.placedMs > 500) {  // m_bLookingAtPlayer: ours was taken back
         PlaceCamera();
     }
     g_part.camButton = button;
@@ -471,7 +472,7 @@ void StartDance(uint8_t index, const CVector& at, float heading, int16_t track, 
 }
 
 void* DanceThread() {
-    for (void* s = Ref<void*>(0xA8B42C); s; s = Field<void*>(s, 0x00))  // CTheScripts::pActiveScripts
+    for (void* s = Ref<void*>(0xA8B42C); s; s = ScriptNext(s))  // CTheScripts::pActiveScripts
         if (ScriptName(s) == "dance") return s;
     return nullptr;
 }
@@ -564,8 +565,15 @@ public:
     void OnInstallHooks() override {
         Net().SetHandler(proto::G_BEAT, &HandleBeat);
         Net().SetHandler(proto::G_BEAT_SCORE, &HandleScore);
+#ifdef _WIN64
+        if (!mem::RedirectCallInShift<&HookBeatPlayTime>("?GetBeatInfo@CAEAudioHardware@@QEAAXPEAUtBeatInfo@@@Z",
+                                                          "?GetTrackPlayTime@CAEStreamThread@@QEAAJXZ", 0,
+                                                          &g_origPlayTime, "GetBeatInfo -> GetTrackPlayTime"))
+            LOGW("Beat clock hook skipped: no call in GetBeatInfo (another mod?)");
+#else
         if (!mem::RedirectCallFn(0x4D8FEF, &HookBeatPlayTime, &g_origPlayTime))  // CAEAudioHardware::GetBeatInfo
             LOGW("Beat clock hook skipped: no call at 0x4D8FEF (another mod?)");
+#endif
     }
     void OnPostProcess() override {
         if (!Net().Online() || !core::IsPlayerReady()) return;
@@ -616,7 +624,7 @@ static int32_t FirstArg(const uint8_t* ip) {
 }
 
 void AfterCommand(void* script, uint16_t op, const uint8_t* ip, bool story) {
-    const auto* p = (const int32_t*)0xA43C78;  // CTheScripts::ScriptParams, as the command read them
+    const auto* p = game::ScriptParams();  // CTheScripts::ScriptParams, as the command read them
     if (op == 0x0952 && story) {               // PRELOAD_BEAT_TRACK of the mission: the lowrider contest
         CPlayerPed* me = FindPlayerPed(0);
         CVehicle* v = me && me->InVehicle() ? me->Vehicle() : nullptr;
@@ -637,7 +645,7 @@ void AfterCommand(void* script, uint16_t op, const uint8_t* ip, bool story) {
         // (waiting for "dance" here, the partner never danced)
         void* dance = Ref<void*>(0xA8B42C);
         if (!dance || (ScriptName(dance) != "noname" && ScriptName(dance) != "dance")) return;
-        const auto* loc = (const int32_t*)((uint8_t*)dance + 0x3C);  // its locals 0@..5@
+        const int32_t* loc = ScriptLocals(dance);  // its locals 0@..5@
         float x, y, z, heading;
         memcpy(&x, &loc[0], 4), memcpy(&y, &loc[1], 4), memcpy(&z, &loc[2], 4), memcpy(&heading, &loc[3], 4);
         if (loc[5] != -1) return;  // a dance against a club's dancer: the host's own

@@ -128,50 +128,56 @@ VehicleState VehicleState::Capture(game::CVehicle* v) {
     s.health = v->Health();
     // the horn: our player's held button (CPad::GetHorn), a driver of the game's own a honk (CVehicle::m_HornCounter)
     game::CPlayerPed* me = game::FindPlayerPed(0);
-    bool horn = me && v->Driver() == me ? game::CallMethod<0x53FEE0, bool>(game::GetPad(0)) : game::Field<uint32_t>(v, 0x514) > 0;
+    bool horn = me && v->Driver() == me ? game::CallMethod<0x53FEE0, bool>(game::GetPad(0)) : game::Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "m_cHorn", 0x514)) > 0;
     s.flags = (v->EngineOn() ? F_ENGINE : 0) | (v->LightsOn() ? F_LIGHTS : 0) | (v->SirenOn() ? F_SIREN : 0) |
               (horn ? F_HORN : 0) | (v->Status() == 5 ? F_WRECKED : 0) | (v->VehicleFlagsLo() & 0x20 ? F_HANDBRAKE : 0) |
               (v->Flags() & 1 ? 0 : F_NO_COLLISION);  // CEntity::m_bUsesCollision
     int type = v->VehicleSubClass();
     if (type <= game::VEHICLE_TYPE_PLANE || type == game::VEHICLE_TYPE_TRAILER) {  // CAutomobile and its subclasses
         s.extras |= X_MISC;
-        s.misc = game::Field<uint16_t>(v, 0x86C);
+        s.misc = game::Field<uint16_t>(v, GAME_FIELD_OFFSET("CAutomobile", "m_nSuspensionHydraulics", 0x86C));
     }
     // nitro in it (bNosInst) and burning: CAutomobile::NitrousControl (0x6A3EA0) keeps its timer (+0x8A4) below 0 then
-    if (type <= game::VEHICLE_TYPE_QUAD && (game::Field<uint32_t>(v, 0x38C) & 0x80000) && game::Field<float>(v, 0x8A4) < 0.0f)
+    if (type <= game::VEHICLE_TYPE_QUAD && (game::Field<uint32_t>(v, GAME_FIELD_OFFSET("CVehicle", "hFlagsLocal", 0x38C)) & 0x80000) && game::Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "m_fTyreTemp", 0x8A4)) < 0.0f)
         s.extras |= X_NITRO;
     if (type == game::VEHICLE_TYPE_PLANE) {
         s.extras |= X_GEAR;
-        s.gear = game::Field<float>(v, 0x9CC);
+        s.gear = game::Field<float>(v, GAME_FIELD_OFFSET("CPlane", "m_fLGearAngle", 0x9CC));
     }
     int model = v->ModelIndex();
     if (model == 432 || model == 601 || model == 407) {
         s.extras |= X_TURRET;
-        s.turretYaw = game::Field<float>(v, 0x94C);   // CAutomobile::m_fDoomVerticalRotation
-        s.turretPitch = game::Field<float>(v, 0x950);  // m_fDoomHorizontalRotation
+        s.turretYaw = game::Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunOrientation", 0x94C));   // CAutomobile::m_fDoomVerticalRotation
+        s.turretPitch = game::Field<float>(v, GAME_FIELD_OFFSET("CAutomobile", "GunElevation", 0x950));  // m_fDoomHorizontalRotation
     }
     // CBike::ProcessControl works the lean out of the step's sideways speed change (0x6BBA69): a copy's speed is set
     // from every state, and it rocked from side to side with its rider's weight never forward or back
     if (type == game::VEHICLE_TYPE_BIKE || type == game::VEHICLE_TYPE_BMX) {
         s.extras |= X_BIKE;
-        s.lean = game::Field<float>(v, 0x648);     // m_RideAnimData.LeanAngle
-        s.leanFwd = game::Field<float>(v, 0x650);  // LeanFwd
+        s.lean = game::Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fLeanAngle", 0x08));     // m_RideAnimData.LeanAngle
+        s.leanFwd = game::Field<float>(v, GAME_FIELD_OFFSET("CBike", "RideAnimData", 0x640) + GAME_FIELD_OFFSET("CRideAnimData", "m_fLeanFwd", 0x10));  // LeanFwd
         // the rider's quick taps on the pedals: only a player's bike counts them (CBmx::ProcessAI, 0x6C14B2), and
         // CBmx::ProcessDrivingAnims stands its rider up on the pedals by this alone
-        if (type == game::VEHICLE_TYPE_BMX && game::Field<float>(v, 0x818) > 5.0f) s.flags |= F_SPRINT;
+        if (type == game::VEHICLE_TYPE_BMX && game::Field<float>(v, GAME_FIELD_OFFSET("CBmx", "m_fControlPedaling", 0x818)) > 5.0f) s.flags |= F_SPRINT;
     }
     // CHeli::ProcessControl (0x6C7050) lights it for the police AI or a player's Police Maverick (the horn)
-    if (type == game::VEHICLE_TYPE_HELI && game::Field<uint8_t>(v, 0xA11) && game::Field<float>(v, 0xA00) > 0.0f) {
+    if (type == game::VEHICLE_TYPE_HELI && game::Field<uint8_t>(v, GAME_FIELD_OFFSET("CHeli", "m_bSearchLightOn", 0xA11)) && game::Field<float>(v, GAME_FIELD_OFFSET("CHeli", "m_LightBrightness", 0xA00)) > 0.0f) {
         s.extras |= X_LIGHT;
-        s.lightTarget = game::Field<CVector>(v, 0x9F4);
-        s.lightPower = game::Field<float>(v, 0xA00);
+        s.lightTarget = game::Field<CVector>(v, GAME_FIELD_OFFSET("CHeli", "m_SearchLightX", 0x9F4));
+        s.lightPower = game::Field<float>(v, GAME_FIELD_OFFSET("CHeli", "m_LightBrightness", 0xA00));
     } else if (type == game::VEHICLE_TYPE_HELI) {
         // a script's (CREATE_SEARCHLIGHT_ON_VEHICLE, the police helicopter of "Reuniting the Families"): not the
         // helicopter's own, so the other games showed none (23.12)
-        for (uintptr_t l = 0xA94D68; l < 0xA94D68 + 8 * 0x7C; l += 0x7C) {  // CTheScripts::ScriptSearchLightArray
-            if (!game::Ref<uint8_t>(l) || game::Ref<void*>(l + 0x44) != v) continue;  // m_bUsed, m_AttachedEntity
+        // CTheScripts::ScriptSearchLightArray: 0x7C bytes on 32-bit, 0x98 on x86-64 (pointers at 8-byte alignment).
+        const int stride = GAME_CLASS_SIZE("script_searchlight_struct", 0x7C);
+        const int sourceOff = GAME_FIELD_OFFSET("script_searchlight_struct", "pSearchLightSourceEntity", 0x44);
+        const int pointOff = GAME_FIELD_OFFSET("script_searchlight_struct", "SearchLightPointAt", 0x14);
+        uintptr_t lights = game::ResolveKey(0xA94D68);
+        for (int i = 0; lights && i < 8; ++i) {
+            uintptr_t l = lights + (uintptr_t)i * stride;
+            if (!game::Field<uint8_t>((void*)l, 0) || game::Field<void*>((void*)l, sourceOff) != v) continue;
             s.extras |= X_LIGHT;
-            s.lightTarget = game::Ref<CVector>(l + 0x14);  // m_Target
+            s.lightTarget = game::Field<CVector>((void*)l, pointOff);  // SearchLightPointAt
             s.lightPower = kScriptLight;
             break;
         }
