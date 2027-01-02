@@ -16,7 +16,9 @@
 
 #include "common/lib/log/Log.h"
 #include "common/lib/util/Util.h"
+#include "common/lib/save/SaveCheck.h"
 #include "entities/mission/Mission.h"
+#include "entities/profile/Profile.h"
 #include "entities/player/Players.h"
 #include "entities/session/Flow.h"
 #include "features/story/missions/Missions.h"
@@ -28,6 +30,7 @@
 #include "shared/ui/chat/Chat.h"
 #include "shared/ui/renderer/Renderer.h"
 #include "features/anims/Emotes.h"
+#include "features/money/Money.h"
 #include "features/waypoint/Gps.h"
 #include "pages/anims-menu/AnimsMenu.h"
 #include "pages/connect-menu/ConnectMenu.h"
@@ -350,11 +353,21 @@ std::string StateJson() {
         if (!rfirst) remote << ",";
         rfirst = false;
         game::CVehicle* rv = rp.ped->Vehicle();
+        game::CEntity* re = rp.ped->InVehicle() && rv ? (game::CEntity*)rv : (game::CEntity*)rp.ped;
+        float mhead = -999.0f;
+        if (game::CMatrix* mat = re ? re->Matrix() : nullptr) mhead = std::atan2(-mat->forward.x, mat->forward.y);
+        int32_t rmoney = 0; bool hasMoney = coop::money::Of(rid, rmoney);
         remote << "{\"id\":" << (int)rid << ",\"ped\":" << rp.pedHandle << ",\"model\":" << (int)rp.ped->ModelIndex()
                << ",\"x\":" << rpos.x << ",\"y\":" << rpos.y << ",\"z\":" << rpos.z
+               << ",\"money_known\":" << (hasMoney ? "true" : "false") << ",\"money\":" << rmoney
                << ",\"health\":" << rp.ped->Health() << ",\"area\":" << (int)rp.ped->AreaCode()
                << ",\"in_vehicle\":" << (rp.ped->InVehicle() ? "true" : "false")
-               << ",\"veh\":" << (rv ? game::GetVehicleRef(rv) : -1) << "}";
+               << ",\"veh\":" << (rv ? game::GetVehicleRef(rv) : -1)
+               << ",\"rotation\":" << rp.state.rotation << ",\"ped_rotation\":" << rp.ped->CurrentRotation()
+               << ",\"matrix_heading\":" << mhead
+               << ",\"state_vx\":" << rp.state.vel.x << ",\"state_vy\":" << rp.state.vel.y
+               << ",\"pad_lx\":" << (int)rp.state.pad.lx << ",\"pad_ly\":" << (int)rp.state.pad.ly
+               << "}";
     }
     remote << "]";
     std::ostringstream o;
@@ -386,6 +399,7 @@ std::string StateJson() {
       << ",\"players_gift_to\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersGiftTo() : -1)
       << ",\"players_voice_for\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersVoiceFor() : -1)
       << ",\"players_voice_pct\":" << (ui::IsPlayersMenuVisible() ? ui::TestPlayersVoicePct() : -1)
+      << ",\"players_note\":\"" << JsonEscape(ui::TestPlayersNote()) << "\""
       << ",\"anims_menu\":" << (ui::IsAnimsMenuVisible() ? "true" : "false")
       << ",\"skins_menu\":" << (ui::IsSkinsMenuVisible() ? "true" : "false")
       << ",\"chat_lines\":" << ui::TheChat().TestLineCount()
@@ -576,7 +590,7 @@ std::string Exec(const std::string& raw) {
         o << "]}";
         return o.str();
     }
-    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state cheat_match enter_driver tip_vehicle anim_probe connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
+    if (cmd == "help") return "{\"ok\":true,\"commands\":\"ping state help script_global side_call side_call_withdraw launch_mission mission_wait contacts coverage flush_coverage audio_probe script_array_guard true_area_probe set_skin start_script_probe load_cutscene start_cutscene leave join new_game load_save skip_prologue load_anyway pad_reset pad_set pad_clear teleport set_health add_money set_heading set_vehicle_health give_weapon select_weapon spawn_vehicle warp_vehicle spawn_ped ped_info spawn_object occupants radio_type vehicle_info find_vehicle delete_vehicle delete_ped delete_object spawn_pickup spawn_pickup_health explosion gps_route tag_set tag_get tag_send_state cheat_match enter_driver tip_vehicle anim_probe connect_menu connect_tab connect_open_games players_menu players_gift players_give_money players_give_weapon players_voice anims_menu anims_play arrow_angle skins_menu skins_toggle skins_wear radio_probe enter_passenger warp_passenger try_passenger save_check save_check_dir profile_apply profile_capture chat_open chat_close save_snapshot save_slot screenshot chat quit\"}";
     if (cmd == "skip_prologue") {  // test only: clear the intro mission flag so a partner can join a new game
         int cleared = 0;
         uintptr_t scriptsPtr = game::ResolveKey(0xA8B42C);
@@ -640,6 +654,84 @@ std::string Exec(const std::string& raw) {
         std::wstring path = SlotPath(Iarg(slot));
         bool r = LoadSaveFile(path);
         return std::string("{\"ok\":true,\"result\":") + (r ? "true" : "false") + ",\"path\":\"" + JsonEscape(Narrow(path)) + "\"}";
+    }
+    if (cmd == "save_check") {
+        std::string path = Trim(rest);
+        if (path.empty()) return ErrorJson("save_check needs a file path");
+        std::wstring wp(path.begin(), path.end());
+        std::vector<uint8_t> bytes;
+        bool read = ReadFileBytes(wp, bytes);
+        auto room = game::SaveRoom();
+        std::string why = read ? coop::save::Check(bytes, room) : "cannot read file";
+        std::ostringstream o;
+        o << "{\"ok\":" << (read ? "true" : "false") << ",\"accepted\":" << (read && why.empty() ? "true" : "false")
+          << ",\"why\":\"" << JsonEscape(why) << "\",\"bytes\":" << bytes.size()
+          << ",\"script_space_at\":" << room.scriptSpaceAt << ",\"var_space\":" << room.varSpace
+          << ",\"script_space\":" << room.scriptSpace << ",\"tags\":" << room.tags
+          << ",\"ped_pool\":" << room.pedPool << ",\"object_pool\":" << room.objectPool
+          << ",\"vehicle_pool\":" << room.vehiclePool << ",\"building_pool\":" << room.buildingPool
+          << ",\"dummy_pool\":" << room.dummyPool << ",\"enex_pool\":" << room.enexPool
+          << ",\"stunt_pool\":" << room.stuntJumpPool << ",\"garages_room\":" << room.garages
+          << ",\"nav_zones\":" << room.navZones << ",\"zone_infos\":" << room.zoneInfos
+          << ",\"map_zones\":" << room.mapZones << ",\"car_generators\":" << room.carGenerators
+          << ",\"ipl_slots\":" << room.iplSlots << ",\"bought_items\":" << room.boughtItems
+          << ",\"resource_count\":" << room.resources << "}";
+        return o.str();
+    }
+    if (cmd == "profile_capture") {
+        std::string path = Trim(rest);
+        if (path.empty()) return ErrorJson("profile_capture needs a file path");
+        std::vector<uint8_t> blob = coop::TestCaptureProfile();
+        std::wstring wp(path.begin(), path.end());
+        bool wrote = WriteFileBytes(wp, blob.data(), blob.size());
+        return std::string("{\"ok\":") + (wrote ? "true" : "false") + ",\"bytes\":" + std::to_string(blob.size()) + "}";
+    }
+    if (cmd == "profile_apply") {
+        std::string path = Trim(rest);
+        if (path.empty()) return ErrorJson("profile_apply needs a file path");
+        std::wstring wp(path.begin(), path.end());
+        std::vector<uint8_t> bytes;
+        bool read = ReadFileBytes(wp, bytes);
+        bool ok = read && coop::TestApplyProfile(bytes);
+        return std::string("{\"ok\":") + (ok ? "true" : "false") + ",\"bytes\":" + std::to_string(bytes.size()) + "}";
+    }
+    if (cmd == "save_check_dir") {
+        std::string dirS = Trim(rest);
+        if (dirS.empty()) return ErrorJson("save_check_dir needs a directory path");
+        std::wstring dir(dirS.begin(), dirS.end());
+        if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') dir += L'\\';
+        std::vector<std::string> accepted;
+        std::vector<std::pair<std::string, std::string>> errors;
+        int total = 0, filesRead = 0;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((dir + L"*.b").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                std::string name = Utf8(fd.cFileName);
+                std::vector<uint8_t> bytes;
+                ++total;
+                if (!ReadFileBytes(dir + fd.cFileName, bytes)) {
+                    errors.push_back({name, "cannot read"});
+                    continue;
+                }
+                ++filesRead;
+                auto room = game::SaveRoom();
+                std::string why = coop::save::Check(bytes, room);
+                if (why.empty()) accepted.push_back(name);
+                else if (errors.size() < 24) errors.push_back({name, why});
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        std::ostringstream o;
+        o << "{\"ok\":true,\"total\":" << total << ",\"files_read\":" << filesRead
+          << ",\"accepted_count\":" << accepted.size() << ",\"accepted\":[";
+        for (size_t i = 0; i < accepted.size(); ++i) o << (i ? "," : "") << "\"" << JsonEscape(accepted[i]) << "\"";
+        o << "],\"sample_errors\":[";
+        for (size_t i = 0; i < errors.size(); ++i)
+            o << (i ? "," : "") << "{\"file\":\"" << JsonEscape(errors[i].first) << "\",\"why\":\"" << JsonEscape(errors[i].second) << "\"}";
+        o << "]}";
+        return o.str();
     }
     if (cmd == "save_slot") {
         std::string slot;
@@ -1076,6 +1168,14 @@ std::string Exec(const std::string& raw) {
             o << "}";
         }
         o << "]}";
+        return o.str();
+    }
+    if (cmd == "arrow_angle") {
+        auto a = positional();
+        if (a.size() < 4) return ErrorJson("arrow_angle needs heading top_down map_shown transform_heading");
+        float angle = coop::ArrowAngle(Farg(a[0]), Iarg(a[1]) != 0, Iarg(a[2]) != 0, Farg(a[3]));
+        std::ostringstream o; o.setf(std::ios::fixed); o.precision(5);
+        o << "{\"ok\":true,\"angle\":" << angle << "}";
         return o.str();
     }
     if (cmd == "skins_menu") {

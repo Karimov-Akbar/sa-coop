@@ -671,6 +671,7 @@
 {"Enter the amount of ammo.", "Masukkan jumlah peluru."},
 {"You do not have that much ammo. You have %d.", "Pelurumu tidak sebanyak itu. Kamu punya %d."},
 {"You gave a weapon (%s) to %s.", "Kamu memberikan senjata (%s) kepada %s."},
+{"You gave %s to %s.", "Kamu memberikan %s kepada %s."},
 {"%s starts a gang war for a territory.", "%s memulai perang geng untuk sebuah wilayah."},
 {"%s starts a gang war for %s.", "%s memulai perang geng untuk %s."},
 {"%s takes over a territory.", "%s merebut sebuah wilayah."},

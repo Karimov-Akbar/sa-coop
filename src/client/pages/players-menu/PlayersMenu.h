@@ -24,6 +24,7 @@ bool TestGiveWeapon(uint8_t to, int gun, const std::wstring& amount);
 int TestPlayersGiftTo();
 int TestPlayersVoiceFor();
 int TestPlayersVoicePct();
+std::string TestPlayersNote();
 #endif
 
 }  // namespace coop::ui

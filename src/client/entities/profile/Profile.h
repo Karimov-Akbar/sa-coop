@@ -11,4 +11,10 @@ void SaveProfileNow();
 // and the profile will be put over it: money and weapons that come before that would be gone with it.
 bool ProfileApplied();
 
+#ifdef COOP_TESTBOT
+// test only: apply a raw SCPF profile blob into the local player; false when the profile is invalid
+bool TestApplyProfile(const std::vector<uint8_t>& blob);
+std::vector<uint8_t> TestCaptureProfile();
+#endif
+
 }  // namespace coop

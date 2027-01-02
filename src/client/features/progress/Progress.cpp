@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <random>
@@ -629,19 +630,32 @@ struct SideProgress {
     std::vector<std::pair<uint32_t, uint8_t>> jumps;  // the jump's key, done (1) and found (2)
 };
 
-void ReadSideProgress(Reader& r, SideProgress& p) {
-    for (int n = r.U16(); n > 0 && n <= 4096 && r.Ok(); --n) {
+bool ReadSideProgress(Reader& r, SideProgress& p) {
+    uint16_t globals = r.U16();
+    if (!r.Ok() || globals > 4096) return false;
+    for (int n = globals; n > 0; --n) {
         uint16_t g = r.U16();
-        p.globals.push_back({g, r.I32()});
+        int32_t v = r.I32();
+        if (!r.Ok()) return false;
+        p.globals.push_back({g, v});
     }
-    for (int n = r.U8(); n > 0 && r.Ok(); --n) {
+    uint8_t gens = r.U8();
+    if (!r.Ok()) return false;
+    for (int n = gens; n > 0; --n) {
         uint16_t g = r.U16(), count = r.U16();
-        p.generators.push_back({g, count, r.U8()});
+        uint8_t owned = r.U8();
+        if (!r.Ok()) return false;
+        p.generators.push_back({g, count, owned});
     }
-    for (int n = r.U16(); n > 0 && n <= 256 && r.Ok(); --n) {
+    uint16_t jumps = r.U16();
+    if (!r.Ok() || jumps > 256) return false;
+    for (int n = jumps; n > 0; --n) {
         uint32_t key = r.U32();
-        p.jumps.push_back({key, r.U8()});
+        uint8_t bits = r.U8();
+        if (!r.Ok()) return false;
+        p.jumps.push_back({key, bits});
     }
+    return r.Ok();
 }
 
 void ApplySideProgress(const SideProgress& p) {
@@ -753,7 +767,7 @@ void GiveWeapons(int h, const Slot* slots) {
         int model = -1;
         Cmd(0x0781).I(s.type).Out(&model).Run();  // GET_WEAPONTYPE_MODEL
         if (model > 0) LoadModelNow(model);
-        Cmd(0x01B2).I(h).I(s.type).I(std::max(s.ammo, 1)).Run();  // GIVE_WEAPON_TO_CHAR
+        Cmd(0x01B2).I(h).I(s.type).I(std::clamp(s.ammo, 1, 99999)).Run();  // GIVE_WEAPON_TO_CHAR
         guns += " " + std::to_string(s.type) + "x" + std::to_string(s.ammo);
     }
     LOGI("Profile weapons given:%s", guns.empty() ? " none" : guns.c_str());
@@ -799,8 +813,9 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     std::vector<uint8_t> stats = r.Bytes(kStatsSize);
     std::vector<uint8_t> clothes = r.Bytes(kClothesSize);
     uint8_t n = r.U8();
+    if (!r.Ok() || n > NUM_WEAPON_SLOTS) return false;
     Slot slots[NUM_WEAPON_SLOTS] = {};
-    for (int i = 0; i < n && i < NUM_WEAPON_SLOTS; ++i) slots[i] = {r.U8(), r.I32()};
+    for (int i = 0; i < n; ++i) slots[i] = {r.U8(), r.I32()};
     uint8_t fight = r.U8(), maxHealth = r.U8(), maxArmour = r.U8();
     uint8_t perks[5] = {};
     if (version >= 2)
@@ -808,12 +823,27 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     uint8_t own = version >= 3 ? r.U8() : 0;
     uint8_t moves = version >= 4 ? r.U8() : 0;
     SideProgress side;
-    if (version >= 5) ReadSideProgress(r, side);
+    if (version >= 5 && !ReadSideProgress(r, side)) return false;
     std::vector<uint32_t> bought;
     uint32_t boughtCount = version >= 6 ? r.U16() : 0;
-    if (boughtCount > kShopMax) return false;
-    for (uint32_t i = 0; i < boughtCount; ++i) bought.push_back(r.U32());
+    if (!r.Ok() || boughtCount > kShopMax) return false;
+    for (uint32_t i = 0; i < boughtCount; ++i) {
+        bought.push_back(r.U32());
+        if (!r.Ok()) return false;
+    }
     if (!r.Ok() || stats.size() != kStatsSize || clothes.size() != kClothesSize) return false;
+    // The profile is a remote blob (server profile file / S_PROFILE): reject non-finite stat floats,
+    // non-finite body stats and clothing keys this game cannot build before putting them on CJ.
+    for (int i = 0; i < (int)((kStatsSize - kFloatStats) / 4); ++i) {
+        float v;
+        memcpy(&v, stats.data() + kFloatStats + i * 4, 4);
+        if (!std::isfinite(v)) return false;
+    }
+    CPedClothesDesc desc;
+    memcpy(&desc, clothes.data(), kClothesSize);
+    if (!std::isfinite(desc.fatStat) || !std::isfinite(desc.muscleStat)) return false;
+    if (TakeOffUnknownClothes(desc) < 0) return false;
+    memcpy(clothes.data(), &desc, kClothesSize);
     lookOwn = own != 0;
     boughtOwn = version >= 6;
 
@@ -837,7 +867,8 @@ bool ApplyProfile(const std::vector<uint8_t>& blob, bool& lookOwn, bool& boughtO
     info.MaxArmour() = maxArmour;
     if (version >= 2) {  // the host's rewards came with its world: the partner has its own
         uint8_t* own = (uint8_t*)&info + GAME_FIELD_OFFSET("CPlayerInfo", "DoesNotGetTired", 0x14C);
-        own[0] = perks[0], own[1] = perks[1], own[2] = perks[2], own[5] = perks[3], own[6] = perks[4];
+        own[0] = perks[0] ? 1 : 0, own[1] = perks[1] ? 1 : 0, own[2] = perks[2] ? 1 : 0,
+        own[5] = perks[3] ? 1 : 0, own[6] = perks[4] ? 1 : 0;
     }
     if (version >= 5) ApplySideProgress(side);
     if (boughtOwn) SetBought(bought);
@@ -1288,6 +1319,13 @@ struct Reg {
 }  // namespace
 
 void SaveProfileNow() { Progress::Instance().SaveNow(); }
+#ifdef COOP_TESTBOT
+bool TestApplyProfile(const std::vector<uint8_t>& blob) {
+    bool own = false, boughtOwn = false;
+    return ApplyProfile(blob, own, boughtOwn);
+}
+std::vector<uint8_t> TestCaptureProfile() { return CaptureProfile(); }
+#endif
 bool ProfileApplied() { return !Net().Online() || Net().IsHost() || flow::PhoneHost() || Progress::Instance().Applied(); }
 
 }  // namespace coop

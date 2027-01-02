@@ -99,3 +99,30 @@ rather than per-feature checks. Machine-readable records: `docs/DEFECT_LEDGER.js
   warnings are style/false-positive paths reviewed during this pass.
 - RenderWare/Vorbis C API signatures are header-derived; update `c_api_signatures.json` if the
   sa_modern headers change.
+
+
+## Second pass (2027-01-02, user-reported arrow and save-transfer focus)
+
+Tools added: `tools/modern/causal_map.py` (`CODE_MAP.{json,md}`: 289 files, 145 protocol messages,
+137 handled, 210 writers, 52 modules, 178 hooks, 87 TestBot commands, 157 semantic checks, 28
+save blocks), `tools/modern/save_format.py` (`SAVE_FORMAT.{json,md}`: 28 blocks, 1,319 field
+descriptors, 1,923 mutation cases), `tools/modern/profile_format.py` (`PROFILE_FORMAT.{json,md}`:
+SCPF profile fields, 55 mutations), TestBot `arrow_angle`, `save_check`, `save_check_dir`,
+`profile_apply`, `profile_capture`.
+
+Fixes:
+- **Pause-map arrow direction** (`Players.cpp`, `ArrowAngle`): map is north-up, but the remote
+  arrow angle subtracted the stale gameplay-camera `gTransformHeading` (only `MODE_TOPDOWN` was
+  checked). Added `CMenuManager::DisplayingMap` test and permanent paired geometry checks
+  (`partner_arrow_heading_sync`, `partner_arrow_map_formula`).
+- **Host save boundary** (`Game.cpp`, `SaveCheck.cpp`): `SaveRoom.scriptSpaceAt` truncated the x64
+  `ScriptSpace` pointer instead of using PC's `0xA49960`, rejecting valid mission-base saves;
+  `save::Check` now validates pickup collected ring index <20, radar sprite/type/tracking/pickup
+  pool indexes, and radio news-banter index. Mutations (with checksum recomputed) prove 1,573
+  hostile variants rejected; semantic accepted variant loads with money 123456 and tag alpha 55.
+- **Partner profile boundary** (`Progress.cpp`): reject weapon count >13, out-of-range side
+  counts, non-finite stats/fat/muscle floats, unknown body clothing keys; sanitize accessories,
+  normalize perks, clamp weapon ammo. Valid/invalid profile apply tests preserve state.
+- **Players-menu money-gift wording** corrected from weapon text.
+
+Verification pending final full run after this second pass.

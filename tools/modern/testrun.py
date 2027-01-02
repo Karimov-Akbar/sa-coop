@@ -37,6 +37,9 @@ DEFAULT_PARTNER = WORKSPACE / 'test_game_x64_v050_b'
 DEFAULT_INJECTOR = ROOT / 'build/release/bin/SA-COOP-x64.exe'
 DEFAULT_TEST_DLL = ROOT / 'build/release/bin/coop64_test.dll'
 RUNS_DIR = WORKSPACE / 'scratch/testruns'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import save_format as savefmt
+import profile_format as profilefmt
 USER32 = ctypes.windll.user32
 KERNEL32 = ctypes.windll.kernel32
 
@@ -1046,6 +1049,102 @@ def run_feature_paired(args):
         follow = math.hypot(rc['x'] - h1['x'], rc['y'] - h1['y']) if rc else 1e9
         check('movement_sync', hmove > 0.4 and follow < 10, {'host_move': round(hmove, 2), 'copy_dist': round(follow, 2)})
 
+        # Remote radar/map arrow geometry: heading from the remote copy's matrix must track its owner's
+        # rotation and the game's own arrow formula, including the north-up pause map where the radar
+        # transform heading is stale (2027-01-02 arrow-direction bug).
+        partner.send('set_heading 90'); time.sleep(0.5)
+        ps = partner.state()
+        hs = host.wait_for(lambda s: (lambda r: r is not None and abs(r.get('matrix_heading', 99) - 1.5708) < 0.25
+                                      and abs(r.get('matrix_heading', 99) - r.get('rotation', -99)) < 0.35)(remote_of(s, 1)),
+                           'host remote heading synced', timeout=10)
+        rc = remote_of(hs, 1)
+        plain = host.send('arrow_angle 1.5708 0 0 0.75', timeout=5)
+        topdown = host.send('arrow_angle 1.5708 1 0 0.75', timeout=5)
+        mp = host.send('arrow_angle 1.5708 0 1 0.75', timeout=5)
+        # blind map: rotation must be heading + PI, independent of the stale transform heading 0.75;
+        # top-down radar also heading + PI; rotating gameplay radar subtracts transform+PI.
+        check('partner_arrow_heading_sync',
+              rc is not None and abs(rc.get('matrix_heading', 99) - 1.5708) < 0.25
+              and abs(rc.get('matrix_heading', 99) - rc.get('rotation', 0)) < 0.35
+              and abs(plain.get('angle', 0) - (1.5708 - (0.75 + math.pi))) < 0.01
+              and abs(topdown.get('angle', 0) - (1.5708 + math.pi)) < 0.01,
+              {'remote': rc, 'plain': plain, 'topdown': topdown})
+        check('partner_arrow_map_formula',
+              mp.get('ok') and abs(mp.get('angle', 0) - (1.5708 + math.pi)) < 0.01,
+              {'map': mp, 'stale_transform': 0.75})
+
+        # F2 Players window operations: money sync + gift, weapon gift + occupied-slot return, voice strip,
+        # and the success note wording (money used to say it gave a weapon).
+        host.send('add_money 1000'); time.sleep(0.8)
+        h_money0 = host.state().get('money', 0); p_money0 = partner.state().get('money', 0)
+        ps = partner.wait_for(lambda s: (lambda r: r is not None and r.get('money_known') and r.get('money') == h_money0)(remote_of(s, 0)),
+                              'partner sees host money', timeout=12)
+        r0 = remote_of(ps, 0)
+        check('money_sync_to_partner', h_money0 >= 1000 and r0 is not None and r0.get('money') == h_money0,
+              {'host': h_money0, 'partner_sees': r0.get('money') if r0 else None})
+        host.send('players_menu 1'); host.wait_for(lambda s: s.get('players_menu'), 'players menu open', timeout=5)
+        gift = host.send('players_give_money to=1 amount=250', timeout=8)
+        host.wait_for(lambda s: not s.get('players_menu') or s.get('players_note') != '', 'money gift handled', timeout=5)
+        h_note = host.state().get('players_note', '')
+        hs2 = host.state(); ps2 = partner.state()
+        check('money_gift_transfer',
+              gift.get('ok') and hs2.get('money') == h_money0 - 250 and ps2.get('money') == p_money0 + 250
+              and ('$250' in h_note or '250' in h_note) and ('weapon' not in h_note.lower()) and ('оружи' not in h_note.lower()),
+              {'gift': gift, 'host_money': hs2.get('money'), 'partner_money': ps2.get('money'), 'note': h_note})
+        # gift modal selection and voice strip state through the menu commands
+        host.send('players_gift to=1 amount=10'); host.wait_for(lambda s: s.get('players_gift_to') == 1, 'players gift modal', timeout=5)
+        host.send('players_voice to=1 pct=37'); time.sleep(0.2)
+        vst = host.state()
+        check('players_menu_gift_voice',
+              vst.get('players_voice_for') == 1 and vst.get('players_voice_pct') == 37,
+              {k: vst.get(k) for k in ('players_gift_to', 'players_voice_for', 'players_voice_pct')})
+        host.send('players_voice to=1 pct=100'); host.send('players_menu 0')
+
+        # Weapon gift: slot 5 Micro SMG, then slot 2 Desert Eagle; then pistol 22 into occupied slot 2 must
+        # come back to the giver while partner keeps its 24.
+        def give_wep(peer, w, ammo):
+            peer.send(f'give_weapon {w} {ammo}'); time.sleep(0.4)
+        give_wep(host, 28, 100)
+        host.send('select_weapon 28'); time.sleep(0.5); h_pre = host.state()
+        host.send('select_weapon 0')
+        wg1 = host.send('players_give_weapon to=1 gun=28 amount=60', timeout=8)
+        partner.send('select_weapon 28'); time.sleep(0.5)
+        pw1 = partner.state()
+        host.send('select_weapon 28'); time.sleep(0.5); hw1 = host.state()
+        check('weapon_gift_transfer',
+              wg1.get('ok') and pw1.get('weapon_type') == 28 and pw1.get('weapon_ammo', 0) > 0
+              and hw1.get('weapon_type') == 28 and hw1.get('weapon_ammo', 0) < h_pre.get('weapon_ammo', 0),
+              {'gift': wg1, 'pre_host_ammo': h_pre.get('weapon_ammo'),
+               'partner': {k: pw1.get(k) for k in ('weapon_type', 'weapon_ammo')},
+               'host': {k: hw1.get(k) for k in ('weapon_type', 'weapon_ammo')}})
+        host.send('select_weapon 0')
+        give_wep(host, 24, 100)
+        host.send('select_weapon 24'); time.sleep(0.4); h_pre2 = host.state(); host.send('select_weapon 0')
+        wg2 = host.send('players_give_weapon to=1 gun=24 amount=30', timeout=8)
+        partner.send('select_weapon 24'); time.sleep(0.5); pw2 = partner.state()
+        host.send('select_weapon 24'); time.sleep(0.5); hw2 = host.state()
+        check('weapon_gift_second_slot',
+              wg2.get('ok') and pw2.get('weapon_type') == 24 and pw2.get('weapon_ammo', 0) > 0
+              and hw2.get('weapon_type') == 24 and hw2.get('weapon_ammo', 0) < h_pre2.get('weapon_ammo', 0),
+              {'gift': wg2, 'pre_host_ammo': h_pre2.get('weapon_ammo'),
+               'partner': {k: pw2.get(k) for k in ('weapon_type', 'weapon_ammo')},
+               'host': {k: hw2.get(k) for k in ('weapon_type', 'weapon_ammo')}})
+        host.send('select_weapon 0')
+        # partner slot 2 now holds 24; host holds 22 in its own slot 2: the gift must come back to the host
+        give_wep(host, 22, 80)
+        host.send('select_weapon 22'); time.sleep(0.4); h_pre3 = host.state(); host.send('select_weapon 0')
+        wg3 = host.send('players_give_weapon to=1 gun=22 amount=40', timeout=8)
+        time.sleep(1.2)
+        partner.send('select_weapon 24'); time.sleep(0.4); pw3 = partner.state()
+        host.send('select_weapon 22'); time.sleep(0.4); hw3 = host.state()
+        check('weapon_gift_occupied_slot_return',
+              wg3.get('ok') and pw3.get('weapon_type') == 24 and pw3.get('weapon_ammo', 0) >= pw2.get('weapon_ammo', 0)
+              and hw3.get('weapon_type') == 22 and hw3.get('weapon_ammo', 0) >= h_pre3.get('weapon_ammo', 0),
+              {'gift': wg3, 'pre_host_ammo': h_pre3.get('weapon_ammo'),
+               'partner': {k: pw3.get(k) for k in ('weapon_type', 'weapon_ammo')},
+               'host': {k: hw3.get(k) for k in ('weapon_type', 'weapon_ammo')}})
+        host.send('select_weapon 0'); partner.send('select_weapon 0'); host.send('players_menu 0')
+
         # Health state on the host replica.
         host.send('set_health 77')
         ps = partner.wait_for(lambda s: (lambda r: r is not None and 60 <= r.get('health', 0) <= 95)(remote_of(s, 0)),
@@ -1608,6 +1707,106 @@ def run_save_load(args):
         check('pad_moves_after_load', moved > 0.4, round(moved, 2))
         snap = c.send('save_snapshot', timeout=90.0)
         check('world_snapshots_after_load', snap.get('ok') and snap.get('saved') and snap.get('bytes', 0) > 1024, snap)
+
+        # Save format boundary: decompose the PC save, validate a semantic variant with the real
+        # save::Check and load it (money, tag alpha, clock, radio news banter, script base), then
+        # prove hostile out-of-bounds values are rejected before the game reads them.
+        slot_path = Path(saved['path'])
+        base_save = slot_path.read_bytes()
+        w = savefmt.parse_walk(base_save)
+        def sf_off(bi, name):
+            return next(f['offset'] for b in w.blocks if b['index'] == bi for f in b['fields'] if f['name'] == name)
+        valid = bytearray(base_save)
+        struct.pack_into('<i', valid, sf_off(15, 'score'), 123456)
+        struct.pack_into('<B', valid, sf_off(20, 'tag[0].alpha'), 55)
+        struct.pack_into('<B', valid, sf_off(0, 'GameClockHours'), 12)
+        struct.pack_into('<B', valid, sf_off(26, 'radio.specialDJBanterPending'), 2)
+        struct.pack_into('<B', valid, sf_off(26, 'radio.specialDJBanterIndex'), 0)
+        struct.pack_into('<I', valid, sf_off(1, 'script[0].base'), 0xA49960 + 60055)
+        savefmt.fix_checksum(valid)
+        vpath = run_dir / 'save_valid_semantic.b'
+        vpath.write_bytes(valid)
+        chk = c.send(f'save_check {vpath.as_posix()}', timeout=10.0)
+        check('save_check_script_space_base',
+              chk.get('ok') and chk.get('accepted') and chk.get('script_space_at') == 0xA49960,
+              {k: chk.get(k) for k in ('accepted', 'why', 'script_space_at', 'var_space')})
+        slot_path.write_bytes(valid)
+        ld2 = c.send('load_save slot=6', timeout=15.0)
+        check('save_semantic_variant_load_accepted', ld2.get('ok') and ld2.get('result'), ld2)
+        c.wait_for(lambda s: s.get('player_ready') and not s.get('in_prologue'), 'semantic save loaded', timeout=90)
+        time.sleep(0.8)
+        st_sem = c.state()
+        tag0 = c.send('tag_get 0')
+        check('save_semantic_valid_load',
+              st_sem.get('money') == 123456 and tag0.get('alpha') == 55 and c.alive and not c.crash_new(),
+              {'money': st_sem.get('money'), 'tag0': tag0})
+        # hostile save mutations: each must be refused by coop::save::Check (checksum fixed so only
+        # the semantic validator can reject them)
+        hostile = []
+        def hostile_case(name, changes):
+            m = bytearray(base_save)
+            for off, raw in changes: m[off:off + len(raw)] = raw
+            savefmt.fix_checksum(m)
+            q = run_dir / f'save_hostile_{name}.b'
+            q.write_bytes(m)
+            r = c.send(f'save_check {q.as_posix()}', timeout=10.0)
+            hostile.append({'name': name, 'accepted': r.get('accepted'), 'why': r.get('why')})
+            return r
+        rad_display = sf_off(9, 'radar[0].display_type')
+        rad_pool = sf_off(9, 'radar[0].poolIndex')
+        hostile_cases = [
+            ('waypoint_blip', [(sf_off(0, 'waypoint_blip'), struct.pack('<i', 999))]),
+            ('script_base', [(sf_off(1, 'script[0].base'), struct.pack('<I', 0x1234))]),
+            ('collected_pickup_index', [(sf_off(6, 'collected_pickup_index'), struct.pack('<H', 20))]),
+            ('radar_sprite', [(sf_off(9, 'radar[0].sprite'), struct.pack('<b', 64))]),
+            ('radar_tracking_car', [(rad_display, bytes([(1 << 2) | 1])), (rad_display - 1, bytes([0x07]))]),
+            ('radar_pickup_pool', [(rad_pool, struct.pack('<i', 0xFFFF)), (rad_display, bytes([(7 << 2)]))]),
+            ('tag_count', [(sf_off(20, 'tag_count'), struct.pack('<I', 99))]),
+            ('radio_news_index', [(sf_off(26, 'radio.specialDJBanterPending'), bytes([2])),
+                                  (sf_off(26, 'radio.specialDJBanterIndex'), bytes([100]))]),
+        ]
+        for nm, changes in hostile_cases:
+            hostile_case(nm, changes)
+        check('save_check_rejects_hostile_fields',
+              c.alive and not c.crash_new() and all(h['accepted'] is False and h['why'] for h in hostile),
+              hostile)
+
+        # Partner profile boundary (C_PROFILE_SAVE/S_PROFILE): capture the real profile, apply a valid
+        # money variant, then malformed variants must be rejected without changing state.
+        prof_path = run_dir / 'profile_captured.bin'
+        cap = c.send(f'profile_capture {prof_path.as_posix()}', timeout=10.0)
+        pbase = prof_path.read_bytes() if cap.get('ok') else b''
+        pp = profilefmt.parse(pbase) if pbase else None
+        check('profile_capture_valid', cap.get('ok') and pp is not None and len(pbase) > 100, cap)
+        def pf_off(name):
+            return next(f['offset'] for f in pp.fields if f['name'] == name)
+        pm = bytearray(pbase); struct.pack_into('<i', pm, pf_off('money'), 777)
+        pfile = run_dir / 'profile_valid_money.bin'; pfile.write_bytes(pm)
+        pa = c.send(f'profile_apply {pfile.as_posix()}', timeout=15.0)
+        stp = c.state()
+        check('profile_accepts_valid_variant', pa.get('ok') and stp.get('money') == 777 and c.alive and not c.crash_new(),
+              {'apply': pa, 'money': stp.get('money')})
+        prof_hostile = []
+        p_cases = [
+            ('magic', [(0, struct.pack('<I', 0x12345678))]),
+            ('version', [(4, struct.pack('<H', 7))]),
+            ('weapon_count', [(pf_off('weapon_count'), bytes([14]))]),
+            ('stat_nan', [(pf_off('statFloat[0]'), struct.pack('<f', float('nan')))]),
+            ('body_clothes', [(pf_off('clothes_model[0]'), struct.pack('<I', 0xDEADBEEF))]),
+            ('fat_inf', [(pf_off('clothes_fat'), struct.pack('<f', float('inf')))]),
+            ('side_count', [(pf_off('side_globals_count'), struct.pack('<H', 4097))]),
+        ]
+        for nm, changes in p_cases:
+            m = bytearray(pbase)
+            for off, raw in changes: m[off:off + len(raw)] = raw
+            q = run_dir / f'profile_hostile_{nm}.bin'; q.write_bytes(m)
+            r = c.send(f'profile_apply {q.as_posix()}', timeout=15.0)
+            prof_hostile.append({'name': nm, 'ok': r.get('ok')})
+        stp2 = c.state()
+        check('profile_rejects_malformed',
+              c.alive and not c.crash_new() and all(h['ok'] is False for h in prof_hostile), prof_hostile)
+        check('profile_state_preserved', stp2.get('money') == 777 and c.alive and not c.crash_new(),
+              {'money': stp2.get('money')})
         check('no_crash_logs', not c.crash_new())
         report['final_state'] = c.state()
         report['ok'] = True

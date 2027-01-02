@@ -249,6 +249,10 @@ bool FarFromUs(const game::CVector& at, int8_t area, float within);
 float RemoteViewDistance(const game::CVector& p, int8_t area);
 // the copy here of the remote-controlled toy that player drives (RcToys), or null
 game::CVehicle* RemoteToy(const RemotePlayer& rp);
+// Direction the radar/map arrow of a remote player is drawn at: top-down radar and the pause map are north-up;
+// only the rotating gameplay radar subtracts the radar transform heading. Exposed for the semantic regression.
+float ArrowAngle(float heading, bool topDown, bool mapShown, float transformHeading);
+
 // the colour that player chose for its mark on the others' radar (its arrow), the allies' blue for none
 game::CRGBA MarkRgba(const RemotePlayer& rp);
 game::CRGBA MarkRgba(const std::string& colour);

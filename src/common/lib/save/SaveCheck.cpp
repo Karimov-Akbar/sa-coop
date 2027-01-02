@@ -56,7 +56,7 @@ public:
             case 23: GangWars(); break;
             case 24: Count<int32_t>(m_room.stuntJumpPool, "stunt jumps", 0x44); break;
             case 25: EntryExits(); break;
-            case 26: Take(14 * 272 + 28); break;
+            case 26: Radio(); break;
             case 27: Take(5 * 0x1C); break;
             default: break;  // 7, 13, 14: nothing past the tag
             }
@@ -252,7 +252,9 @@ private:
             if (!m_room.dropsPickupObjects && p[0x1C] == 0 && At<uint32_t>(p, 4)) return Bad("an unused pickup's object");
             if (p[0x1C] != 0 && !Model(At<int16_t>(p, 0x18), '*')) return Bad("a pickup's model");
         }
-        Take(2 + 1 + 20 * 4);
+        if (Get<uint16_t>() >= 20) return Bad("the collected pickup ring index");
+        Get<uint8_t>();  // DisplayHelpMessage
+        for (int i = 0; i < 20; ++i) Get<int32_t>();
     }
 
     void Restarts() {
@@ -264,7 +266,20 @@ private:
     void Radar() {
         for (int i = 0; i < kRadarTraces; ++i) {  // a door's index becomes a pointer into the pool (0x5D53E4)
             const uint8_t* t = Take(0x28);
-            if (t && At<uint32_t>(t, 0x20) && At<uint32_t>(t, 0x20) - 1 >= m_room.enexPool) return Bad("a blip's door");
+            if (!t) return;
+            int8_t sprite = (int8_t)t[0x24];
+            if (sprite < 0 || sprite >= 64) return Bad("a blip's sprite");
+            uint8_t flags = t[0x25], dispType = t[0x26];
+            bool tracking = (flags >> 1) & 1;
+            uint8_t blipType = (dispType >> 2) & 0xF;
+            int32_t pool = At<int32_t>(t, 4);
+            if (blipType > 8) return Bad("a blip's type");
+            // PC's save writes tracking only for coordinate/contact traces; other tracking types
+            // make Draw3dMarkers dereference a missing entity or index outside a pool.
+            if (tracking && blipType != 4 /*COORDS*/ && blipType != 5 /*CONTACT*/) return Bad("a tracking blip's type");
+            // pickup blips index aPickUps[PoolIndex & 0xffff] with no bound in the game's loader/draw.
+            if (blipType == 7 /*PICKUP*/ && (pool & 0xFFFF) >= 620) return Bad("a blip's pickup");
+            if (At<uint32_t>(t, 0x20) && At<uint32_t>(t, 0x20) - 1 >= m_room.enexPool) return Bad("a blip's door");
         }
     }
 
@@ -334,6 +349,17 @@ private:
         if ((info != 0xFFFFFFFF && info >= m_room.zoneInfos) || (nav != 0xFFFFFFFF && nav >= m_room.navZones) ||
             gang1 >= (uint32_t)kGangs || gang2 >= (uint32_t)kGangs || (blip && (uint32_t)(blip & 0xFFFF) >= (uint32_t)kRadarTraces))
             Bad("the gang war");
+    }
+
+    void Radio() {
+        Take(14 * 272);
+        const uint8_t* tail = Take(28);
+        if (!tail) return;
+        int pending = (int8_t)tail[26];
+        int index = (int8_t)tail[27];
+        // The news banter indexes gnRadioStationSpecificNewsLookup[station][index] (width 22)
+        // in ChooseDJBanterIndex with no bound.
+        if (pending == 2 /*DJ_BANTER_TYPE_NEWS*/ && (index < 0 || index >= 22)) return Bad("a radio news-banter index");
     }
 
     void EntryExits() {

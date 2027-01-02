@@ -169,8 +169,8 @@ void Submit() {
              false);
     } else {
         if (!money::Give(g_giveTo, (int32_t)amount, error)) return Note(error, true);
-        Note(Format(TR("Вы передали оружие (%s) игроку %s.", "You gave a weapon (%s) to %s."), MoneyText((int32_t)amount).c_str(),
-                    Net().PeerName(g_giveTo).c_str()),
+        std::string cash = MoneyText((int32_t)amount);
+        Note(Format(TR("Вы передали %s игроку %s.", "You gave %s to %s."), cash.c_str(), Net().PeerName(g_giveTo).c_str()),
              false);
     }
     g_giveTo = 0xFF;
@@ -232,6 +232,7 @@ bool TestGiveWeapon(uint8_t to, int gun, const std::wstring& amount) {
 int TestPlayersGiftTo() { return g_giveTo == 0xFF ? -1 : (int)g_giveTo; }
 int TestPlayersVoiceFor() { return g_mixFor == 0xFF ? -1 : (int)g_mixFor; }
 int TestPlayersVoicePct() { return g_mixFor == 0xFF ? -1 : VoiceVolumeOf(Net().PeerName(g_mixFor)); }
+std::string TestPlayersNote() { return g_note; }
 #endif
 
 void TogglePlayersMenu() {

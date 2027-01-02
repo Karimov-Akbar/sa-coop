@@ -244,7 +244,10 @@ uint32_t ScriptVariables() {  // cached once read: one main.scm a run
 coop::save::Room SaveRoom() {
     coop::save::Room r;
 #ifdef _WIN64
-    r.scriptSpaceAt = (uint32_t)addr::ScriptSpace;
+    // PC-format saves write script pointers as PC_SCRIPT_SPACE (0xA49960) + offset, not as this
+    // process's ScriptSpace address: truncating addr::ScriptSpace made save::Check reject every
+    // valid mission/base script save (2027-01-02 save-format audit).
+    r.scriptSpaceAt = 0xA49960;
     r.varSpace = ScriptVariables();
     r.pedPool = PoolSize(addr::PedPool, r.pedPool);
     r.vehiclePool = PoolSize(addr::VehiclePool, r.vehiclePool);

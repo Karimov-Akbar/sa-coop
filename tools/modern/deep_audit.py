@@ -1038,9 +1038,12 @@ def main() -> int:
         'bike_anim_group_preserved', 'cheat_key_length_semantics', 'tag_state_sync_layout',
         'remote_rocket_explosion_fire_abi', 'emote_smoke_intro_to_main',
         'emote_menu_started', 'emote_smoke_stop_cleanup',
+        'partner_arrow_heading_sync', 'partner_arrow_map_formula',
+        'save_check_script_space_base', 'save_check_rejects_hostile_fields', 'save_semantic_valid_load',
+        'profile_accepts_valid_variant', 'profile_rejects_malformed', 'profile_state_preserved',
     ]
     required_commands = ['anim_probe', 'tip_vehicle', 'enter_driver', 'cheat_match', 'gps_route', 'tag_set', 'tag_send_state',
-                         'anims_menu', 'anims_play']
+                         'anims_menu', 'anims_play', 'arrow_angle', 'save_check', 'profile_capture', 'profile_apply']
     for cname in required_checks:
         if not re.search(r"check\(\s*['\"]" + re.escape(cname) + r"['\"]", testrun_txt):
             add('test_coverage', 'error', 'tools/modern/testrun.py', 1, f'required semantic regression check missing: {cname}')

@@ -671,6 +671,7 @@
 {"Enter the amount of ammo.", "Wpisz ilość amunicji."},
 {"You do not have that much ammo. You have %d.", "Nie masz tyle amunicji. Masz %d."},
 {"You gave a weapon (%s) to %s.", "Dajesz broń (%s) graczowi %s."},
+{"You gave %s to %s.", "Dajesz %s graczowi %s."},
 {"%s starts a gang war for a territory.", "%s zaczyna wojnę gangów o teren."},
 {"%s starts a gang war for %s.", "%s zaczyna wojnę gangów o %s."},
 {"%s takes over a territory.", "%s przejmuje teren."},

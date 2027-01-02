@@ -14,7 +14,11 @@
     "memory_safe": "unbounded string operations and analyzer-detected null/dangling/overflow hazards",
     "script_vm": "ScriptSpace accesses (stock main.scm globals or bounds-validated dynamic offsets)",
     "test_coverage": "required real-path semantic regression checks and TestBot commands",
-    "field_binding": "Field<T> type/name semantic binding: pointer/float Field reading a boolean-named GAME_FIELD_OFFSET member (resolves to a valid but wrong x64 field offset)"
+    "field_binding": "Field<T> type/name semantic binding: pointer/float Field reading a boolean-named GAME_FIELD_OFFSET member (resolves to a valid but wrong x64 field offset)",
+    "save_boundary": "Host world save (PC 28-block format) boundary: layout fields, counts, handles, indexes, table IDs, script-space bases, pickup ring and radio/radar state validated by coop::save::Check before LoadHostWorld",
+    "profile_boundary": "Partner profile blob (SCPF C_PROFILE_SAVE/S_PROFILE) validation before Progress::ApplyProfile mutates local game state",
+    "visual_direction": "Radar/map marker/arrow geometry against actual entity heading, game formulas and map/radar orientation",
+    "ui_semantics": "User-facing action text/state matching what the action actually did"
   },
   "tools": {
     "deep_audit": "tools/modern/deep_audit.py (--json writes the machine-readable scan ledger)",
@@ -27,7 +31,10 @@
       "tools/fsd_check.py",
       "tools/i18n_check.py",
       "gta_toolkit/tools/check_layout_contract.py"
-    ]
+    ],
+    "causal_map": "tools/modern/causal_map.py -> docs/CODE_MAP.{json,md} (protocol handlers/writers, modules, hooks, TestBot commands, checks, save blocks)",
+    "save_format": "tools/modern/save_format.py -> docs/SAVE_FORMAT.{json,md} + boundary mutation generator",
+    "profile_format": "tools/modern/profile_format.py -> docs/PROFILE_FORMAT.{json,md} + SCPF mutation generator"
   },
   "fixed_issues": [
     {
@@ -272,6 +279,105 @@
       "problem": "The Smoke emote (id 201) crashed in game::anim::CurrentTime because GAME_FIELD_OFFSET(\"CTaskSimpleAnim\", \"m_bIsFinished\", 0x08) was meant to be m_pAnim (legacy 0x08, x64 0x10) but resolved the named boolean field m_bIsFinished at x64 offset 0x18 (24). Reading 8 bytes there produced a non-canonical pointer and CurrentTime read a+0x38. Same wrong member name existed in Anims.cpp CurrentActivity.",
       "fix": "Use \"m_pAnim\" in Emotes INTRO/MAIN and Anims CurrentActivity (x64 16, legacy fallback 8); add field_binding guard to deep_audit.py; add TestBot emote stage probes and feature-host menu Play checks.",
       "test": "Pre-fix testbot repro crashed at CurrentTime; post-fix feature-host emote_menu_started, emote_smoke_intro_to_main (stage 3, total 3.333, at>0, health/pos preserved) and emote_smoke_stop_cleanup PASS; full runtime suite PASS; deep_audit 0 errors"
+    },
+    {
+      "id": "DEEP-2027-01-02-016",
+      "class": "visual_direction",
+      "status": "fixed",
+      "files": [
+        "src/client/entities/player/Players.cpp",
+        "src/client/entities/player/Players.h",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [],
+      "problem": "Players.cpp radial arrows on the pause map used the stale gameplay-camera gTransformHeading while DisplayingMap is north-up, rotating remote arrows wrong; DisplayThing check was only MODE_TOPDOWN.",
+      "fix": "Check CMenuManager::DisplayingMap (layout field) and use ArrowAngle(topDown || mapShown, transformHeading); added heading sync + map formula runtime checks and TestBot arrow_angle.",
+      "test": "feature-paired partner_arrow_heading_sync + partner_arrow_map_formula PASS"
+    },
+    {
+      "id": "DEEP-2027-01-02-017",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/client/shared/game/Game.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "SaveRoom set scriptSpaceAt to (uint32_t)addr::ScriptSpace (runtime x64 pointer low bits) instead of PC_SCRIPT_SPACE 0xA49960, so coop::save::Check rejected every valid save with a mission/base script.",
+      "fix": "Use constant 0xA49960 (both targets); synthetic nonzero-base save accepted; TestBot save_check reports script_space_at and save-load verifies load with money/tag/clock/radio/script base.",
+      "test": "save-check accepts base save with script base and loads semantic variant: money 123456, tag alpha 55"
+    },
+    {
+      "id": "DEEP-2027-01-02-018",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/common/lib/save/SaveCheck.cpp",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "CPickups::Load loads u16 CollectedPickUpIndex with no validation; later pickup collection writes aPickUpsCollected[CollectedPickUpIndex] (ring size 20) out of bounds.",
+      "fix": "save::Check rejects CollectedPickUpIndex >=20 and hostile mutation; save_format decomposes all 28 blocks and mutates 1923 fields (1573 expected-reject rejected).",
+      "test": "save_check_rejects_hostile_fields collected_pickup_index rejected"
+    },
+    {
+      "id": "DEEP-2027-01-02-019",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/common/lib/save/SaveCheck.cpp",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "CRadar save fields were only checked for pEntryExit; nBlipSprite, tracking BlipType, and PICKUP PoolIndex were unvalidated. Malformed saves could index RadarBlipSprites[64]/RadarBlipSprites table, dereference null pEntity/pVehicle in Draw3dMarkers, or index aPickUps[PoolIndex & 0xffff] in GetActualPickupIndex.",
+      "fix": "SaveCheck validates sprite 0..63, BlipType 0..8, tracking only COORDS/CONTACT, PICKUP low16 index <620; hostile radar mutation cases added.",
+      "test": "save_check_rejects_hostile_fields radar_sprite/radar_tracking_car/radar_pickup_pool"
+    },
+    {
+      "id": "DEEP-2027-01-02-020",
+      "class": "save_boundary",
+      "status": "fixed",
+      "files": [
+        "src/common/lib/save/SaveCheck.cpp",
+        "tools/modern/save_format.py"
+      ],
+      "symbols": [],
+      "problem": "CAERadioTrackManager::Load loads m_nSpecialDJBanterPending/m_nSpecialDJBanterIndex unchecked; ChooseDJBanterIndex indexes gnRadioStationSpecificNewsLookup[13][22] with the signed Int8 index when NEWS is pending.",
+      "fix": "SaveCheck validates pending=NEWS index in 0..21; hostile radio mutation rejected.",
+      "test": "save_check_rejects_hostile_fields radio_news_index"
+    },
+    {
+      "id": "DEEP-2027-01-02-021",
+      "class": "profile_boundary",
+      "status": "fixed",
+      "files": [
+        "src/client/features/progress/Progress.cpp",
+        "src/client/entities/profile/Profile.h",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/profile_format.py",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [],
+      "problem": "ApplyProfile accepted profiles with weapon slot count >13, malformed side-progress counts, non-finite stat/clothes floats, and unknown body clothes keys (could leave malformed parsing/unbuildable look).",
+      "fix": "ApplyProfile rejects n>13, bounds side counts via bool ReadSideProgress, checks finite stat/fat/muscle floats, sanitizes/validates clothes with TakeOffUnknownClothes, normalizes perk bools, clamps weapon ammo; profile_format decomposes SCPF and profile apply/capture tests cover valid/invalid variants and state preservation.",
+      "test": "profile_accepts_valid_variant money 777; profile_rejects_malformed all false; profile_state_preserved money 777"
+    },
+    {
+      "id": "DEEP-2027-01-02-022",
+      "class": "ui_semantics",
+      "status": "fixed",
+      "files": [
+        "src/client/pages/players-menu/PlayersMenu.cpp",
+        "test/testbot/TestBot.cpp",
+        "tools/modern/testrun.py"
+      ],
+      "symbols": [],
+      "problem": "Players menu money gift success note used the weapon-gift text (You gave a weapon...).",
+      "fix": "Use the cash text (\"You gave %s to %s\") and test the note in feature-paired money_gift_transfer.",
+      "test": "feature-paired money_gift_transfer note contains $250 and no weapon word"
     }
   ],
   "reviewed_exception_policy": {

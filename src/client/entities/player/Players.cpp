@@ -902,6 +902,11 @@ CRGBA MarkRgba(const std::string& colour) {
 CRGBA MarkRgba(const RemotePlayer& rp) { return MarkRgba(rp.markColour); }
 bool MarkColourChosen(const std::string& colour) { return BlipColour(colour) >= 0; }
 
+float ArrowAngle(float heading, bool topDown, bool mapShown, float transformHeading) {
+    constexpr float kPi = 3.14159265f;
+    return (topDown || mapShown) ? heading + kPi : heading - (transformHeading + kPi);
+}
+
 // The colour a player chose for its mark: its nickname, its mark and its waypoint in one colour, whose is whose (the
 // players' wish, 10.11), the host's as well. None chosen: the host's light blue, a partner's light green.
 uint32_t NameColour(uint8_t id) {
@@ -919,6 +924,12 @@ namespace {
 // Waypoints' hook of CRadar::DrawBlips: a second hook of ours on it was refused (MH_ERROR_ALREADY_CREATED).
 bool g_arrowHook = false;
 bool Arrows() { return g_arrowHook && Cfg().partnerArrow; }
+// DrawRotatingRadarSprite is fed a world heading resolved for the view. The pause map is north-up even
+// when the gameplay camera's transform heading is stale (CRadar::CalculateCachedSinCos sets sin/cos to
+// 0/1 when FrontEndMenuManager.DisplayingMap is set and leaves gTransformHeading untouched); the game's
+// own map arrow therefore uses FindPlayerHeading + PI, not the radar-rotated formula. The old code only
+// checked MODE_TOPDOWN, so on the map with a normal camera the remote arrows were rotated by the stale
+// camera heading.
 void DrawArrows() {
     CPlayerPed* me = FindPlayerPed(0);
     if (!Arrows() || !Net().Online() || !me) return;
@@ -938,7 +949,8 @@ void DrawArrows() {
         Call<0x5832F0, float>(&radar);    // CRadar::LimitRadarPoint: on the edge when farther
         Call<0x583480>(&screen, &radar);  // CRadar::TransformRadarPointToScreenSpace
         float heading = std::atan2(-m->forward.x, m->forward.y);  // CPlaceable::GetHeading
-        float angle = topDown ? heading + 3.14159265f : heading - (Ref<float>(0xBA8310) + 3.14159265f);  // m_fRadarOrientation
+        bool mapShown = Ref<uint8_t>(addr::MenuManager + GAME_FIELD_OFFSET("CMenuManager", "DisplayingMap", 0x59)) != 0;
+        float angle = ArrowAngle(heading, topDown, mapShown, Ref<float>(0xBA8310));
         // CRadar::RadarBlipSprites[RADAR_SPRITE_CENTRE]
         #ifdef _WIN64
         void* sprite = (void*)((uint8_t*)game::binding::Symbol("?RadarBlipSprites@CRadar@@2PAVCSprite2d@@A") +
