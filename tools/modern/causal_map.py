@@ -16,6 +16,36 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SRC_DIRS = ('src/client', 'src/common', 'src/server', 'src/launcher')
 # Protocol ids that are intentionally declared but retired (never written or handled in current code).
+
+# TestBot helper commands not directly named in testrun.py: reviewed as test-only probes/helpers,
+# not separate gameplay operations; the underlying game/network path is checked by the scenario suite
+# or the named manual campaign helper (kept explicit so none becomes a silent shadow).
+REVIEWED_HELPER_COMMANDS = {
+    'anims_close': 'test-only animation menu close (menu Play path tested by anims_menu/anims_play)',
+    'connect_open_games': 'test-only connect menu page probe (open/close covered)',
+    'connect_tab': 'test-only connect menu tab probe (open/close covered)',
+    'contacts': 'host contact-marker probe used by mission campaigns',
+    'enter_passenger': 'script passenger-entry test helper (tip-bike/driver path in feature-host)',
+    'help': 'TestBot command listing',
+    'launch_mission': 'mission test helper (probe script path covered by mission-playthrough)',
+    'mission_wait': 'mission marker-wait helper used by mission campaigns',
+    'new_game': 'TestBot new-game helper (smoke-host starts a new game)',
+    'occupants': 'TestBot vehicle occupant probe',
+    'quit': 'terminates the test client',
+    'radio_probe': 'radio state probe (audio_probe covered in feature-host)',
+    'radio_type': 'radio retune test helper',
+    'save_check_dir': 'bulk save_format mutation validator (save_check covered in save-load; sweep run manually)',
+    'script_global': 'script VM global test helper used by campaigns',
+    'side_call': 'side-activity call UI helper used by side-activity campaigns',
+    'side_call_withdraw': 'side-activity withdraw UI helper used by side-activity campaigns',
+    'skins_menu': 'test-only skin menu selection probe',
+    'skins_toggle': 'test-only skin menu toggle probe',
+    'skins_wear': 'test-only skin wear probe (set_skin/cutscene-skin covers model apply)',
+    'spawn_pickup': 'test helper for generic pickup spawn (spawn_pickup_health covered in feature-host)',
+    'try_passenger': 'vehicle passenger attempt helper',
+    'warp_passenger': 'teleport shortcut for passenger setup only; passenger entry path covered by enter_passenger/try_passenger campaign',
+}
+
 RETIRED_MESSAGES = {
     'G_PLAYER_SPAWN', 'G_PLAYER_WEAPONS', 'G_PED_STATUS', 'G_WANTED', 'G_SCRIPT_VARS', 'G_GAME_EVENT',
     'G_FIRST', 'G_LAST',
@@ -215,6 +245,7 @@ def main():
     cmd_used = sorted(c for c in commands if re.search(r'["\']\s*' + re.escape(c) + r'\b|\b' + re.escape(c) + r'\s', '\n'.join(sources.get(ROOT / ('tools/modern/testrun.py'), Path())) if False else ''))
     testrun_txt = (ROOT / 'tools/modern/testrun.py').read_text(encoding='utf-8', errors='ignore') if (ROOT / 'tools/modern/testrun.py').exists() else ''
     commands_without_test = [c for c in commands if not re.search(r"['\"]\s*" + re.escape(c) + r"[\s'\"]", testrun_txt)]
+    commands_without_test = [c for c in commands_without_test if c not in REVIEWED_HELPER_COMMANDS]
     # messages without any protocol name mention in testrun
     messages_in_tests = [m['name'] for m in msgs if re.search(r'\b' + re.escape(m['name']) + r'\b', testrun_txt)]
     report = {
@@ -231,6 +262,7 @@ def main():
         'save_blocks': blocks,
         'coverage': {
             'testbot_commands_without_test_mention': commands_without_test,
+            'reviewed_helper_commands': {c: REVIEWED_HELPER_COMMANDS[c] for c in sorted(set(REVIEWED_HELPER_COMMANDS))},
             'protocol_messages_named_in_testrun': sorted(set(messages_in_tests)),
             'structural_gaps': gaps,
             'errors': errors,
